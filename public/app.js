@@ -263,6 +263,7 @@ function viewChecklist() {
   <div class="seg">
     ${keys.map((k) => `<button class="${k === S.sector ? 'on' : ''}" data-act="sector" data-key="${k}">${esc(sectorLabel(k))}</button>`).join('')}
   </div>` : ''}
+  <div class="pad-top"><button class="btn primary block" data-act="reviewRequest">🧾 Revisar e confirmar solicitação</button></div>
   <div class="progress-wrap">
     <div class="progress"><div style="width:${pct}%"></div></div>
     <p class="muted">${done} de ${items.length} marcados · ${fmtDate(S.date)}${isToday ? ' (hoje)' : ''} · ${WD[(new Date(S.date + 'T12:00:00').getDay() + 6) % 7]}</p>
@@ -291,7 +292,9 @@ function itemCard(i) {
   const badges = [
     i.personal ? '<span class="tag">Pessoal</span>' : '',
     i.bought ? '<span class="tag green">Comprado ✔</span>' : '',
-    !i.bought && !isTask && i.status === 'comprar' ? '<span class="tag orange">Pedir compra</span>' : '',
+    !i.bought && !isTask && i.status === 'comprar'
+      ? (i.confirmed ? '<span class="tag orange">Confirmado</span>' : '<span class="tag">Rascunho</span>')
+      : '',
   ].join('');
   const who = i.status && i.checkedBy ? `<div class="who">${esc(i.checkedBy)} · ${fmtDateTime(i.checkedAt)}</div>` : '';
   return `
@@ -318,7 +321,7 @@ function purchaseText() {
   return lines.join('\n').trim();
 }
 
-const SECTOR_NAMES = { cozinha: 'Cozinha', recepcao: 'Recepção / Frente de caixa' };
+const SECTOR_NAMES = { cozinha: 'Cozinha', recepcao: 'Recepção / Frente de caixa', producao: 'Produção Cozinha' };
 const SECTOR_KEYS_UI = Object.keys(SECTOR_NAMES);
 function sectorLabel(key) {
   return SECTOR_NAMES[key] || key;
@@ -504,7 +507,7 @@ function closeModal() {
   document.querySelectorAll('.modal').forEach((m) => m.remove());
 }
 
-function openModal(title, bodyHtml, onSave) {
+function openModal(title, bodyHtml, onSave, saveLabel = 'Salvar') {
   closeModal();
   const m = document.createElement('div');
   m.className = 'modal';
@@ -515,7 +518,7 @@ function openModal(title, bodyHtml, onSave) {
         ${bodyHtml}
         <div class="actions">
           <button type="button" class="btn" data-act="closeModal">Cancelar</button>
-          <button class="btn primary" type="submit">Salvar</button>
+          <button class="btn primary" type="submit">${esc(saveLabel)}</button>
         </div>
       </form>
     </div>`;
@@ -610,7 +613,7 @@ function userForm(u) {
     </label>
     <fieldset>
       <legend>Setores que confere</legend>
-      ${['cozinha', 'recepcao'].map((k) => `<label class="chk"><input type="checkbox" name="sectors" value="${k}" ${v.sectors.includes(k) ? 'checked' : ''}> ${esc(k === 'cozinha' ? 'Cozinha' : 'Recepção / Frente de caixa')}</label>`).join('')}
+      ${SECTOR_KEYS_UI.map((k) => `<label class="chk"><input type="checkbox" name="sectors" value="${k}" ${v.sectors.includes(k) ? 'checked' : ''}> ${esc(sectorLabel(k))}</label>`).join('')}
     </fieldset>
     <label class="chk"><input type="checkbox" name="canBuy" ${v.canBuy ? 'checked' : ''}> Pode dar baixa nas compras (marcar “Comprado”)</label>
     ${u ? `<label class="chk"><input type="checkbox" name="active" ${v.active ? 'checked' : ''}> Ativo (pode entrar no sistema)</label>` : ''}
@@ -871,7 +874,7 @@ const TASK_STATUS = {
   feito: { label: 'Feito', cls: 'tag green' },
   nao_realizado: { label: 'Não realizado', cls: 'tag red' },
 };
-const REC_LABEL = { none: 'Uma vez', weekly: 'Semanal', monthly: 'Mensal' };
+const REC_LABEL = { daily: 'Todos os dias', none: 'Uma vez', weekly: 'Semanal', monthly: 'Mensal' };
 
 function defaultTab(user) {
   if (user.role === 'superadmin') return 'platform';
@@ -1163,6 +1166,28 @@ Object.assign(ACT, {
       await api('PUT', `/api/admin/tasks/${t.id}`, { ...taskBody(fd), active: fd.has('active') });
       await loadTab();
     });
+  },
+
+  // Revisão da solicitação: o funcionário confere o que marcou e confirma. Só então vai ao supervisor.
+  reviewRequest: async () => {
+    const { drafts } = await api('GET', '/api/requests/draft');
+    if (!drafts.length) return toast('Nada marcado para confirmar. Marque "Comprar" no checklist primeiro.', 'error');
+    const body = `
+      <p class="muted">Confira a lista. Para tirar algum item, desmarque-o no checklist. Ao confirmar, a lista vai para o supervisor.</p>
+      <div class="card list">
+        ${drafts.map((d) => `<div class="log"><b>${esc(d.name)}</b> <span class="tag">${esc(sectorLabel(d.sector))}</span>
+          <div class="min">${esc(d.qty || 'sem quantidade')}${d.note ? ` · ${esc(d.note)}` : ''}</div>
+          <div class="when">checklist de ${fmtDate(d.date)}</div></div>`).join('')}
+      </div>`;
+    openModal(
+      `Confirmar solicitação (${drafts.length})`,
+      body,
+      async () => {
+        await api('POST', '/api/requests/confirm', {});
+        await loadTab();
+      },
+      'Confirmar solicitação'
+    );
   },
 
   enableNotify: async () => {

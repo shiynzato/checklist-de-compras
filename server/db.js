@@ -67,6 +67,10 @@ CREATE INDEX IF NOT EXISTS checks_company_date ON checks (company_id, check_date
 -- Pedido enviado (WhatsApp) fica marcado; continua na lista até ser comprado
 ALTER TABLE checks ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ;
 
+-- Solicitação: vira "confirmada" quando o funcionário revisa e confirma; só então vai ao supervisor
+ALTER TABLE checks ADD COLUMN IF NOT EXISTS confirmed_at TIMESTAMPTZ;
+ALTER TABLE checks ADD COLUMN IF NOT EXISTS confirmed_by TEXT REFERENCES users(id) ON DELETE SET NULL;
+
 -- Bancos criados antes do perfil supervisor: amplia a regra de função
 ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
 ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('superadmin', 'admin', 'supervisor', 'user'));
@@ -80,12 +84,16 @@ CREATE TABLE IF NOT EXISTS tasks (
   sector           TEXT,
   assigned_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   start_date       DATE NOT NULL,
-  recurrence       TEXT NOT NULL DEFAULT 'none' CHECK (recurrence IN ('none', 'weekly', 'monthly')),
+  recurrence       TEXT NOT NULL DEFAULT 'none' CHECK (recurrence IN ('none', 'daily', 'weekly', 'monthly')),
   urgent           BOOLEAN NOT NULL DEFAULT FALSE,
   active           BOOLEAN NOT NULL DEFAULT TRUE,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS tasks_company ON tasks (company_id);
+
+-- Bancos criados antes da tarefa diária: amplia a regra de repetição
+ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_recurrence_check;
+ALTER TABLE tasks ADD CONSTRAINT tasks_recurrence_check CHECK (recurrence IN ('none', 'daily', 'weekly', 'monthly'));
 
 -- Registro do que aconteceu em cada data de uma tarefa (feito, em andamento, não realizado...)
 CREATE TABLE IF NOT EXISTS task_records (

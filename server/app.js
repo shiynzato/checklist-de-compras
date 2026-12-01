@@ -203,7 +203,7 @@ function createApp({ pool }) {
     const { rows } = await pool.query(
       `SELECT i.id, i.sector, i.group_name, i.kind, i.name, i.minimum,
               (i.assigned_user_id IS NOT NULL) AS personal,
-              c.status, c.qty, c.note, c.checked_at, c.bought, u.name AS checked_by_name
+              c.status, c.qty, c.note, c.checked_at, c.bought, c.confirmed_at, u.name AS checked_by_name
          FROM items i
          LEFT JOIN checks c ON c.item_id = i.id AND c.check_date = $2
          LEFT JOIN users u ON u.id = c.checked_by
@@ -230,6 +230,7 @@ function createApp({ pool }) {
         checkedBy: r.checked_by_name,
         checkedAt: r.checked_at,
         bought: r.bought,
+        confirmed: !!r.confirmed_at,
       })),
     });
   });
@@ -271,7 +272,10 @@ function createApp({ pool }) {
          qty        = EXCLUDED.qty,
          note       = EXCLUDED.note,
          checked_by = EXCLUDED.checked_by,
-         checked_at = now()`,
+         checked_at = now(),
+         confirmed_at = NULL, -- qualquer alteração precisa ser confirmada de novo
+         confirmed_by = NULL,
+         sent_at      = NULL`,
       [newId(), req.user.companyId, itemId, date, status, qty, note, req.user.id]
     );
     const label = status === 'tem' ? (item.kind === 'tarefa' ? 'feito' : 'tem') : 'comprar';
@@ -287,7 +291,7 @@ function createApp({ pool }) {
       `SELECT x.* FROM (
          SELECT DISTINCT ON (c.item_id)
                 c.id AS check_id, c.item_id, c.check_date, c.status, c.qty, c.note,
-                c.checked_at, c.bought, c.sent_at, i.name, i.group_name, i.sector, i.minimum, i.active,
+                c.checked_at, c.bought, c.sent_at, c.confirmed_at, i.name, i.group_name, i.sector, i.minimum, i.active,
                 u.name AS requested_by
            FROM checks c
            JOIN items i ON i.id = c.item_id
@@ -295,7 +299,7 @@ function createApp({ pool }) {
           WHERE c.company_id = $1
           ORDER BY c.item_id, c.check_date DESC, c.checked_at DESC
        ) x
-        WHERE x.status = 'comprar' AND NOT x.bought AND x.active
+        WHERE x.status = 'comprar' AND NOT x.bought AND x.active AND x.confirmed_at IS NOT NULL
         ORDER BY x.sector, x.group_name, x.name`,
       [req.user.companyId]
     );
@@ -317,17 +321,51 @@ function createApp({ pool }) {
     sentAt: r.sent_at,
   });
 
+  // ---------- solicitação: rascunho até o funcionário confirmar ----------
+  // Rascunho = itens marcados "Comprar" por mim e ainda não confirmados
+  app.get('/api/requests/draft', auth, async (req, res) => {
+    requireCompany(req);
+    const { rows } = await pool.query(
+      `SELECT c.id AS check_id, c.check_date, c.qty, c.note, i.name, i.sector
+         FROM checks c JOIN items i ON i.id = c.item_id
+        WHERE c.company_id = $1 AND c.checked_by = $2 AND c.status = 'comprar'
+          AND c.confirmed_at IS NULL AND NOT c.bought AND i.active
+        ORDER BY c.check_date, i.sector, i.name`,
+      [req.user.companyId, req.user.id]
+    );
+    res.json({
+      drafts: rows.map((r) => ({
+        checkId: r.check_id, date: r.check_date, qty: r.qty, note: r.note, name: r.name, sector: r.sector,
+      })),
+    });
+  });
+
+  // Confirmação: envia ao supervisor tudo o que eu marquei como "Comprar" e ainda não foi confirmado
+  app.post('/api/requests/confirm', auth, async (req, res) => {
+    requireCompany(req);
+    const { rows } = await pool.query(
+      `UPDATE checks SET confirmed_at = now(), confirmed_by = $2
+        WHERE company_id = $1 AND checked_by = $2 AND status = 'comprar'
+          AND confirmed_at IS NULL AND NOT bought
+        RETURNING id`,
+      [req.user.companyId, req.user.id]
+    );
+    if (!rows.length) throw httpError(400, 'Não há solicitações para confirmar');
+    await audit(req.user, 'solicitacao_confirmada', `${rows.length} item(ns)`);
+    res.json({ ok: true, count: rows.length });
+  });
+
   // Confirma o envio da lista (o botão abre o WhatsApp; aqui fica o registro)
   app.post('/api/purchases/send', auth, async (req, res) => {
     requireCompany(req);
     if (!req.user.canBuy) throw httpError(403, 'Você não tem permissão para enviar pedidos de compra');
     const { rows } = await pool.query(
       `SELECT x.check_id FROM (
-         SELECT DISTINCT ON (c.item_id) c.id AS check_id, c.status, c.bought, i.active
+         SELECT DISTINCT ON (c.item_id) c.id AS check_id, c.status, c.bought, c.confirmed_at, i.active
            FROM checks c JOIN items i ON i.id = c.item_id
           WHERE c.company_id = $1
           ORDER BY c.item_id, c.check_date DESC, c.checked_at DESC
-       ) x WHERE x.status = 'comprar' AND NOT x.bought AND x.active`,
+       ) x WHERE x.status = 'comprar' AND NOT x.bought AND x.active AND x.confirmed_at IS NOT NULL`,
       [req.user.companyId]
     );
     if (!rows.length) throw httpError(400, 'Não há itens para enviar');

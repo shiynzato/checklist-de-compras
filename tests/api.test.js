@@ -204,9 +204,16 @@ test('marcar TEM / COMPRAR, validações e pedido de compras', async () => {
   assert.equal(after1.items.find((i) => i.id === personalItemId).qty, '2 pacotes');
   assert.ok(macarrao);
 
+  // Antes de confirmar, o pedido é só rascunho e não chega ao supervisor/recepção
+  const antes = (await call('GET', '/api/purchases', ana)).data.purchases;
+  assert.ok(!antes.some((x) => x.itemId === personalItemId), 'rascunho não aparece para o supervisor');
+  const drafts = (await call('GET', '/api/requests/draft', joao)).data.drafts;
+  assert.ok(drafts.some((x) => x.name === 'Macarrão de teste (pessoal)'), 'aparece no rascunho do João');
+  assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 200);
+
   const purchases = (await call('GET', '/api/purchases', ana)).data.purchases;
   const p = purchases.find((x) => x.itemId === personalItemId);
-  assert.ok(p, 'pedido aparece para a recepção também');
+  assert.ok(p, 'pedido confirmado aparece para a recepção também');
   assert.equal(p.qty, '2 pacotes');
   assert.equal(p.requestedBy, 'João Cozinha');
   assert.ok(!purchases.some((x) => x.name === 'Ovo'));
@@ -439,6 +446,7 @@ test('envio do pedido: quem pode dá o envio e fica registrado; sem permissão �
   itemComprado = jc.items.find((i) => i.kind === 'estoque' && !i.personal && i.status === null);
   assert.ok(itemComprado, 'há item de estoque disponível');
   assert.equal((await call('PUT', '/api/checks', joao, { itemId: itemComprado.id, date: todayISO(), status: 'comprar', qty: '3' })).status, 200);
+  assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 200);
 
   assert.equal((await call('POST', '/api/purchases/send', liaToken, {})).status, 403);
   const sent = await call('POST', '/api/purchases/send', joao, {});
@@ -470,4 +478,50 @@ test('relatórios: produtos pedidos, comprados, mais pedidos e tarefas', async (
   assert.equal((await call('POST', `/api/purchases/${purchase.checkId}`, joao, { bought: true })).status, 200);
   const r2 = (await call('GET', `/api/reports?from=${today}&to=${today}`, caldinAdmin)).data;
   assert.ok(r2.bought.some((x) => x.name === itemComprado.name));
+});
+
+test('tarefa diária aparece todos os dias a partir do início', async () => {
+  const t = await call('POST', '/api/admin/tasks', caldinAdmin, {
+    title: 'Ver estoque de bebidas', assignedUserId: joaoUserId, startDate: todayISO(), recurrence: 'daily',
+  });
+  assert.equal(t.status, 201, JSON.stringify(t.data));
+  for (const n of [0, 1, 6]) {
+    const day = (await call('GET', `/api/tasks/mine?date=${shiftDays(n)}`, joao)).data.tasks;
+    assert.ok(day.some((x) => x.taskId === t.data.id), `aparece no dia +${n}`);
+  }
+  const antes = (await call('GET', `/api/tasks/mine?date=${shiftDays(-1)}`, joao)).data.tasks;
+  assert.ok(!antes.some((x) => x.taskId === t.data.id), 'não aparece antes da data de início');
+});
+
+test('produção cozinha é um setor próprio', async () => {
+  const pedro = (await call('POST', '/api/admin/users', caldinAdmin, {
+    username: 'pedro', name: 'Pedro Produção', password: 'pedro123', role: 'user', sectors: ['producao'],
+  })).status;
+  assert.equal(pedro, 201);
+  const pedroToken = (await call('POST', '/api/login', null, { company: 'caldin', username: 'pedro', password: 'pedro123' })).data.token;
+  const made = await call('POST', '/api/admin/items', caldinAdmin, {
+    sector: 'producao', kind: 'estoque', name: 'Massa de pizza pronta', group: 'Produção', days: [0, 1, 2, 3, 4, 5, 6],
+  });
+  assert.equal(made.status, 201);
+  const pc = (await call('GET', `/api/checklist?date=${todayISO()}`, pedroToken)).data;
+  assert.ok(pc.items.some((i) => i.name === 'Massa de pizza pronta'));
+  assert.ok(pc.items.every((i) => i.sector === 'producao'));
+  assert.deepEqual(pc.sectors.map((s) => s.key), ['producao']);
+});
+
+test('solicitação: alterar depois de confirmar volta para rascunho; confirmar sem rascunho é recusado', async () => {
+  const today = todayISO();
+  // Usa um item ainda não comprado e sem marcação (o item do teste anterior já foi comprado)
+  const jc = (await call('GET', `/api/checklist?date=${today}`, joao)).data;
+  const alvo = jc.items.find((i) => i.kind === 'estoque' && !i.personal && i.status === null && i.id !== itemComprado.id);
+  assert.ok(alvo, 'há um item livre para o teste');
+  const itemOf = async () => (await call('GET', `/api/checklist?date=${today}`, joao)).data.items.find((i) => i.id === alvo.id);
+  assert.equal((await call('PUT', '/api/checks', joao, { itemId: alvo.id, date: today, status: 'comprar', qty: '5' })).status, 200);
+  assert.equal((await itemOf()).confirmed, false, 'marcado ainda é rascunho');
+  assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 200);
+  assert.equal((await itemOf()).confirmed, true, 'confirmado');
+  assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 400, 'nada novo para confirmar');
+  assert.equal((await call('PUT', '/api/checks', joao, { itemId: alvo.id, date: today, status: 'comprar', qty: '6' })).status, 200);
+  assert.equal((await itemOf()).confirmed, false, 'alteração volta para rascunho');
+  await call('POST', '/api/requests/confirm', joao, {});
 });

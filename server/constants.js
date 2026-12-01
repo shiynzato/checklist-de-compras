@@ -4,6 +4,7 @@
 const SECTORS = [
   { key: 'cozinha', label: 'Cozinha' },
   { key: 'recepcao', label: 'Recepção / Frente de caixa' },
+  { key: 'producao', label: 'Produção Cozinha' },
 ];
 const SECTOR_KEYS = SECTORS.map((s) => s.key);
 

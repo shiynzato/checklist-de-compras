@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { SECTOR_KEYS } = require('./constants');
 
 const STATUSES = ['pendente', 'em_andamento', 'feito', 'nao_realizado'];
-const RECURRENCES = ['none', 'weekly', 'monthly'];
+const RECURRENCES = ['none', 'daily', 'weekly', 'monthly'];
 const MANAGER_ROLES = ['admin', 'supervisor'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ALERT_WINDOW_DAYS = 7;
@@ -45,6 +45,7 @@ function taskOccursOn(task, date) {
   const start = task.start_date;
   if (date < start) return false;
   if (task.recurrence === 'none') return date === start;
+  if (task.recurrence === 'daily') return true;
   if (task.recurrence === 'weekly') return weekdayOf(date) === weekdayOf(start);
   if (task.recurrence === 'monthly') return date.slice(8) === start.slice(8);
   return false;
@@ -306,7 +307,8 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
     const requested = await pool.query(
       `SELECT i.name, i.sector, c.check_date, c.qty, c.note, c.bought, c.sent_at, u.name AS requested_by
          FROM checks c JOIN items i ON i.id = c.item_id LEFT JOIN users u ON u.id = c.checked_by
-        WHERE c.company_id = $1 AND c.status = 'comprar' AND c.check_date BETWEEN $2 AND $3
+        WHERE c.company_id = $1 AND c.status = 'comprar' AND c.confirmed_at IS NOT NULL
+          AND c.check_date BETWEEN $2 AND $3
         ORDER BY c.check_date DESC, i.name`,
       [companyId, from, to]
     );
@@ -321,7 +323,8 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
     const top = await pool.query(
       `SELECT i.name, i.sector, COUNT(*)::int AS vezes
          FROM checks c JOIN items i ON i.id = c.item_id
-        WHERE c.company_id = $1 AND c.status = 'comprar' AND c.check_date BETWEEN $2 AND $3
+        WHERE c.company_id = $1 AND c.status = 'comprar' AND c.confirmed_at IS NOT NULL
+          AND c.check_date BETWEEN $2 AND $3
         GROUP BY i.name, i.sector ORDER BY vezes DESC, i.name LIMIT 15`,
       [companyId, from, to]
     );
