@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.6.0',
+    date: '2026-12-01',
+    time: '14:00',
+    changes: [
+      'Botão "Compartilhar" nos relatórios e impressos: no celular abre o menu do aparelho com o arquivo CSV (ex.: WhatsApp, e-mail).',
+      'Se o aparelho não enviar arquivo, compartilha o texto do relatório; no computador, abre o WhatsApp com o texto.',
+    ],
+  },
+  {
     version: '2.5.0',
     date: '2026-12-01',
     time: '13:30',

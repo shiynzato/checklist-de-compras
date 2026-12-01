@@ -2134,12 +2134,39 @@ function paperTable(headers, rows) {
 
 const paperSign = (label) => `<div class="paper-sign">${esc(label)}: ______________________________________________</div>`;
 
-function downloadCsv(name, rows) {
+function csvText(rows) {
   const cell = (v) => {
     const s = String(v ?? '');
     return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const text = '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
+  return '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
+}
+
+// Compartilhar o relatório: no celular abre o menu do aparelho (WhatsApp, e-mail etc.) com o CSV;
+// se o aparelho não envia arquivo, manda o texto do relatório; no computador abre o WhatsApp Web com o texto.
+async function shareReport() {
+  const title = S.impFile.replace(/\.csv$/, '').replace(/[-_]/g, ' ');
+  const area = document.getElementById('printArea');
+  const summary = (area ? area.innerText : '').replace(/\n{3,}/g, '\n\n').trim();
+  const file = S.impCsv ? new File([csvText(S.impCsv)], S.impFile, { type: 'text/csv' }) : null;
+  try {
+    if (navigator.share && file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ title, files: [file] });
+      return;
+    }
+    if (navigator.share) {
+      await navigator.share({ title, text: summary.slice(0, 4000) });
+      return;
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return; // a pessoa cancelou
+  }
+  window.open(`https://wa.me/?text=${encodeURIComponent(`${title}\n\n${summary}`.slice(0, 3000))}`, '_blank');
+  toast('Abriu o WhatsApp com o texto do relatório. Para o arquivo, use Exportar CSV.');
+}
+
+function downloadCsv(name, rows) {
+  const text = csvText(rows);
   const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
   const a = document.createElement('a');
   a.href = url;
@@ -2325,6 +2352,7 @@ function viewImpressos() {
       <button class="btn primary" data-act="impGen">Gerar folha</button>
       ${S.impHtml ? '<button class="btn" data-act="impPrint">🖨️ Imprimir (A4)</button>' : ''}
       ${S.impCsv ? '<button class="btn" data-act="impCsv">⬇️ Exportar CSV (Excel)</button>' : ''}
+      ${S.impHtml ? '<button class="btn ok" data-act="impShare">📤 Compartilhar</button>' : ''}
     </div>
   </div>
   <div id="printArea" class="paper">${S.impHtml || '<p class="paper-muted center">Escolha um modelo e toque em "Gerar folha".</p>'}</div>`;
@@ -2354,6 +2382,7 @@ Object.assign(ACT, {
   impGen: () => generatePrint(),
   impPrint: () => window.print(),
   impCsv: () => downloadCsv(S.impFile, S.impCsv),
+  impShare: () => shareReport(),
   presPrint: async (el) => {
     if (el.dataset.kind === 'dia') {
       S.impTpl = 'presenca-dia';
