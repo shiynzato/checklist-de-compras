@@ -64,6 +64,12 @@ const S = {
   users: null, // admin: usuários
   logs: null,
   companies: null,
+  mine: null, // funcionário: tarefas de hoje + não verificadas
+  alerts: null, // gestor: alertas
+  board: null, // gestor: tarefas de hoje com status
+  taskList: null, // gestor: tarefas cadastradas
+  reportRange: { from: `${todayISO().slice(0, 8)}01`, to: todayISO() },
+  reports: null,
 };
 try {
   S.token = localStorage.getItem('cl_token');
@@ -139,6 +145,26 @@ async function loadTab() {
     case 'logs':
       S.logs = (await api('GET', '/api/admin/logs?limit=300')).logs;
       break;
+    case 'hoje':
+      S.mine = await api('GET', '/api/tasks/mine');
+      break;
+    case 'painel': {
+      const [alerts, board, tasks, users] = await Promise.all([
+        api('GET', '/api/tasks/alerts'),
+        api('GET', `/api/tasks/board?date=${todayISO()}`),
+        api('GET', '/api/admin/tasks'),
+        api('GET', '/api/admin/users'),
+      ]);
+      S.alerts = alerts;
+      S.board = board;
+      S.taskList = tasks.tasks;
+      S.users = users.users;
+      maybeNotifyUrgent(alerts.alerts);
+      break;
+    }
+    case 'reports':
+      S.reports = await api('GET', `/api/reports?from=${S.reportRange.from}&to=${S.reportRange.to}`);
+      break;
     case 'platform':
       S.companies = (await api('GET', '/api/platform/companies')).companies;
       break;
@@ -165,12 +191,24 @@ function tabsFor(user) {
       ['account', 'Conta', '👤'],
     ];
   }
+  if (user.role === 'user') {
+    return [
+      ['hoje', 'Hoje', '📋'],
+      ['checklist', 'Checklist', '✅'],
+      ['purchases', 'Compras', '🛒'],
+      ['account', 'Conta', '👤'],
+    ];
+  }
+  // admin e supervisor
   const tabs = [
+    ['painel', 'Painel', '🚨'],
     ['checklist', 'Checklist', '✅'],
     ['purchases', 'Compras', '🛒'],
+    ['items', 'Itens', '🧩'],
+    ['reports', 'Relatórios', '📊'],
   ];
   if (user.role === 'admin') {
-    tabs.push(['items', 'Itens', '🧩'], ['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
+    tabs.push(['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
   }
   tabs.push(['account', 'Conta', '👤']);
   return tabs;
@@ -294,6 +332,7 @@ function viewPurchases() {
   <div class="row-between pad-top">
     <h2>Pedidos de compra <span class="count">${list.length}</span></h2>
     ${list.length ? '<button class="btn small" data-act="copyList">Copiar lista</button>' : ''}
+    ${list.length && S.user.canBuy ? '<button class="btn primary small" data-act="sendOrder">📤 Enviar WhatsApp</button>' : ''}
   </div>
   <p class="muted">Itens marcados como “Comprar” no checklist e ainda não comprados.</p>
   ${list.length ? groupBy(list, (p) => p.sector).map(([sector, rows]) => `
@@ -301,7 +340,7 @@ function viewPurchases() {
       <h3>${esc(sectorLabel(sector))} <span>${rows.length}</span></h3>
       ${rows.map((p) => `
         <article class="item st-comprar">
-          <div class="name">${esc(p.name)}</div>
+          <div class="name">${esc(p.name)} ${p.sentAt ? `<span class="tag orange">Enviado ${fmtDateTime(p.sentAt)}</span>` : ''}</div>
           ${p.minimum ? `<div class="min">Mínimo: ${esc(p.minimum)}</div>` : ''}
           ${p.qty || p.note ? `<div class="extra-text">Qtd.: <b>${esc(p.qty || '—')}</b>${p.note ? ` · ${esc(p.note)}` : ''}</div>` : ''}
           <div class="who">${esc(p.group)} · pedido por ${esc(p.requestedBy || '—')} em ${fmtDate(p.date)}</div>
@@ -356,7 +395,7 @@ function viewUsers() {
   ${list.map((u) => `
     <div class="row ${u.active ? '' : 'off'}" data-act="editUser" data-id="${u.id}">
       <div>
-        <div class="name">${esc(u.name)} <span class="tag">${u.role === 'admin' ? 'administrador' : 'funcionário'}</span> ${u.canBuy ? '<span class="tag green">baixa compras</span>' : ''} ${u.active ? '' : '<span class="tag red">inativo</span>'}</div>
+        <div class="name">${esc(u.name)} <span class="tag">${u.role === 'admin' ? 'administrador' : u.role === 'supervisor' ? 'supervisor' : 'funcionário'}</span> ${u.canBuy ? '<span class="tag green">baixa compras</span>' : ''} ${u.active ? '' : '<span class="tag red">inativo</span>'}</div>
         <div class="min">@${esc(u.username)} · ${u.sectors.map((s) => sectorLabel(s)).join(', ') || 'sem setor'}</div>
       </div>
     </div>`).join('')}
@@ -413,7 +452,7 @@ function viewAccount() {
     <div class="card pad">
       <div><b>${esc(u.name)}</b></div>
       <div class="muted">@${esc(u.username)}${u.companyName ? ` · ${esc(u.companyName)}` : ''}</div>
-      <div class="muted">${u.role === 'superadmin' ? 'Administrador da plataforma' : u.role === 'admin' ? 'Administrador da empresa' : 'Funcionário'}</div>
+      <div class="muted">${u.role === 'superadmin' ? 'Administrador da plataforma' : u.role === 'admin' ? 'Administrador da empresa' : u.role === 'supervisor' ? 'Supervisor' : 'Funcionário'}</div>
     </div>
     <form id="passForm" class="card pad form">
       <h3>Trocar senha</h3>
@@ -565,7 +604,8 @@ function userForm(u) {
     <label>Função
       <select name="role">
         <option value="user" ${v.role === 'user' ? 'selected' : ''}>Funcionário (confere o checklist)</option>
-        <option value="admin" ${v.role === 'admin' ? 'selected' : ''}>Administrador (gerencia itens e usuários)</option>
+        <option value="admin" ${v.role === 'admin' ? 'selected' : ''}>Administrador (gerencia tudo)</option>
+        <option value="supervisor" ${v.role === 'supervisor' ? 'selected' : ''}>Supervisor (cria tarefas, listas e alertas)</option>
       </select>
     </label>
     <fieldset>
@@ -805,7 +845,7 @@ document.addEventListener('submit', async (e) => {
       setToken(data.token);
       S.user = data.user;
       S.sector = null;
-      S.tab = data.user.role === 'superadmin' ? 'platform' : 'checklist';
+      S.tab = defaultTab(data.user);
       await goTo(S.tab);
     } catch (err) {
       toast(err.message, 'error');
@@ -823,6 +863,328 @@ document.addEventListener('submit', async (e) => {
   }
 });
 
+// ================= tarefas, painel, alertas, relatórios e envio do pedido =================
+const MANAGER = ['admin', 'supervisor'];
+const TASK_STATUS = {
+  pendente: { label: 'Pendente', cls: 'tag' },
+  em_andamento: { label: 'Em andamento', cls: 'tag orange' },
+  feito: { label: 'Feito', cls: 'tag green' },
+  nao_realizado: { label: 'Não realizado', cls: 'tag red' },
+};
+const REC_LABEL = { none: 'Uma vez', weekly: 'Semanal', monthly: 'Mensal' };
+
+function defaultTab(user) {
+  if (user.role === 'superadmin') return 'platform';
+  if (user.role === 'user') return 'hoje';
+  return 'painel';
+}
+
+Object.assign(ACTION_LABELS, {
+  tarefa_criada: 'Criou tarefa',
+  tarefa_editada: 'Editou tarefa',
+  tarefa_desativada: 'Desativou tarefa',
+  tarefa_atualizada: 'Atualizou tarefa',
+  pedido_enviado: 'Enviou pedido de compra',
+});
+
+// Aviso no navegador para tarefas urgentes não verificadas (aparece enquanto o app estiver aberto)
+function maybeNotifyUrgent(alerts) {
+  const urgent = alerts.filter((a) => a.urgent);
+  if (!urgent.length || !('Notification' in window) || Notification.permission !== 'granted') return;
+  const key = `cl_urgent_${todayISO()}_${urgent.length}`;
+  try {
+    if (sessionStorage.getItem(key)) return;
+    sessionStorage.setItem(key, '1');
+  } catch {
+    /* sem armazenamento: avisa de novo ao recarregar */
+  }
+  new Notification('Tarefa urgente não verificada', {
+    body: urgent.map((a) => a.title).join('\n').slice(0, 200),
+    tag: 'urgente',
+  });
+}
+
+function findOcc(taskId, date) {
+  const pool = [...(S.mine?.tasks || []), ...(S.mine?.overdue || []), ...(S.board?.tasks || [])];
+  return pool.find((o) => o.taskId === taskId && o.dueDate === date);
+}
+
+function taskBtns(o) {
+  const btn = (st, label, cls) =>
+    `<button class="btn small ${cls} ${o.status === st ? 'on' : ''}" data-act="taskStatus" data-task="${o.taskId}" data-date="${o.dueDate}" data-status="${st}">${label}</button>`;
+  return `<div class="btns">${btn('em_andamento', '▶ Em andamento', 'buy')}${btn('feito', '✓ Feito', 'ok')}${btn('nao_realizado', '✕ Não realizado', '')}</div>`;
+}
+
+function taskItem(o) {
+  const st = TASK_STATUS[o.status] || TASK_STATUS.pendente;
+  const badges = [
+    o.urgent ? '<span class="tag red">URGENTE</span>' : '',
+    `<span class="${st.cls}">${st.label}</span>`,
+    o.recurrence !== 'none' ? `<span class="tag">${REC_LABEL[o.recurrence]}</span>` : '',
+    o.rescheduledFrom ? `<span class="tag">Remarcada de ${fmtDate(o.rescheduledFrom)}</span>` : '',
+    o.rescheduleTo ? `<span class="tag orange">Remarcada para ${fmtDate(o.rescheduleTo)}</span>` : '',
+  ].join(' ');
+  const who = o.doneAt
+    ? `<div class="who">${esc(o.doneBy || '')} · ${fmtDateTime(o.doneAt)}${o.note ? ` · ${esc(o.note)}` : ''}</div>`
+    : o.note ? `<div class="who">${esc(o.note)}</div>` : '';
+  return `
+  <article class="item ${o.urgent ? 'st-urgent' : ''} ${o.status === 'feito' ? 'st-tem' : o.status === 'nao_realizado' ? 'st-comprar' : ''}">
+    <div class="name">${esc(o.title)} ${badges}</div>
+    ${o.details ? `<div class="min">${esc(o.details)}</div>` : ''}
+    <div class="min">${esc(o.assignedName || sectorLabel(o.sector) || '')}</div>
+    ${taskBtns(o)}
+    ${who}
+  </article>`;
+}
+
+function viewHoje() {
+  const d = S.mine;
+  if (!d) return '<p class="muted pad">Carregando suas tarefas…</p>';
+  const overdue = d.overdue || [];
+  return `
+  <div class="pad-top">
+    <h2>Hoje <span class="count">${d.tasks.length}</span></h2>
+    <p class="muted">${fmtDate(d.date)} · marque o que você já fez ou o que ainda não foi possível fazer.</p>
+  </div>
+  ${overdue.length ? `<section class="group"><h3 class="danger-title">Não verificadas <span>${overdue.length}</span></h3>${overdue.map(taskItem).join('')}</section>` : ''}
+  ${d.tasks.length
+    ? `<section class="group">${d.tasks.map(taskItem).join('')}</section>`
+    : '<div class="card pad center">Nenhuma tarefa para hoje. 🎉</div>'}
+  `;
+}
+
+function alertCard(x) {
+  const late = x.kind === 'nao_verificado';
+  return `
+  <article class="alert ${late ? 'red' : 'orange'}">
+    <div class="name">${x.urgent ? '🚨 ' : ''}${esc(x.title)}</div>
+    <div class="min">${esc(x.assignedName || sectorLabel(x.sector) || '')} · data ${fmtDate(x.dueDate)}</div>
+    <div class="alert-msg">${late
+      ? 'NÃO VERIFICADO: a data passou sem ser feito'
+      : `NÃO REALIZADO${x.rescheduleTo ? ` · remarcado para ${fmtDate(x.rescheduleTo)}` : ''}`}${x.note ? ` · ${esc(x.note)}` : ''}</div>
+  </article>`;
+}
+
+function boardRow(o) {
+  const st = TASK_STATUS[o.status] || TASK_STATUS.pendente;
+  return `
+  <div class="row ${o.status === 'feito' ? 'off' : ''}">
+    <div>
+      <div class="name">${o.urgent ? '🚨 ' : ''}${esc(o.title)} <span class="${st.cls}">${st.label}</span></div>
+      <div class="min">${esc(o.assignedName || sectorLabel(o.sector) || '')}${o.doneAt ? ` · ${esc(o.doneBy || '')} em ${fmtDateTime(o.doneAt)}` : ''}${o.rescheduleTo ? ` · remarcada para ${fmtDate(o.rescheduleTo)}` : ''}</div>
+    </div>
+  </div>`;
+}
+
+function taskAdminRow(t) {
+  return `
+  <div class="row ${t.active ? '' : 'off'}" data-act="editTask" data-id="${t.id}">
+    <div>
+      <div class="name">${t.urgent ? '🚨 ' : ''}${esc(t.title)} ${t.active ? '' : '<span class="tag red">inativa</span>'}</div>
+      <div class="min">${esc(t.assignedName || sectorLabel(t.sector) || '—')} · ${REC_LABEL[t.recurrence]} · a partir de ${fmtDate(t.startDate)}</div>
+    </div>
+  </div>`;
+}
+
+function viewPainel() {
+  const a = S.alerts;
+  const b = S.board;
+  if (!a || !b) return '<p class="muted pad">Carregando painel…</p>';
+  const late = a.alerts.filter((x) => x.kind === 'nao_verificado');
+  const notDone = a.alerts.filter((x) => x.kind === 'nao_realizado');
+  const canNotify = 'Notification' in window && Notification.permission === 'default';
+  return `
+  <div class="row-between pad-top">
+    <h2>Painel</h2>
+    ${canNotify ? '<button class="btn small" data-act="enableNotify">🔔 Avisos urgentes</button>' : ''}
+  </div>
+  ${a.alerts.length
+    ? `<section class="group"><h3 class="danger-title">⚠ Não verificado <span>${late.length}</span></h3>
+         ${late.map(alertCard).join('') || '<p class="muted">Nenhuma tarefa atrasada. ✔</p>'}
+       </section>
+       <section class="group"><h3>Não realizado <span>${notDone.length}</span></h3>
+         ${notDone.map(alertCard).join('') || '<p class="muted">Nada remarcado.</p>'}
+       </section>`
+    : '<div class="card pad center">Nenhuma tarefa atrasada. ✔</div>'}
+  <section class="group"><h3>Hoje <span>${b.tasks.length}</span></h3>
+    ${b.tasks.map(boardRow).join('') || '<p class="muted">Sem tarefas hoje.</p>'}
+  </section>
+  <section class="group">
+    <div class="row-between"><h3>Tarefas cadastradas</h3><button class="btn primary small" data-act="newTask">+ Nova</button></div>
+    <p class="muted">Toque em uma tarefa para editar. Tarefas inativas não aparecem para os funcionários.</p>
+    ${S.taskList ? S.taskList.map(taskAdminRow).join('') || '<p class="muted">Nenhuma tarefa cadastrada.</p>' : ''}
+  </section>`;
+}
+
+function taskForm(t) {
+  const v = t || { title: '', details: '', assignedUserId: '', sector: '', startDate: todayISO(), recurrence: 'none', urgent: false, active: true };
+  const people = (S.users || []).filter((u) => u.active);
+  return `
+    <label>Título
+      <input name="title" required maxlength="150" value="${esc(v.title)}" placeholder="ex.: Conferir validade dos extintores">
+    </label>
+    <label>Detalhes (opcional)
+      <input name="details" maxlength="500" value="${esc(v.details)}">
+    </label>
+    <label>Funcionário responsável
+      <select name="assignedUserId">
+        <option value="">— nenhum (vale para o setor abaixo)</option>
+        ${people.map((u) => `<option value="${esc(u.id)}" ${u.id === v.assignedUserId ? 'selected' : ''}>👤 ${esc(u.name)}</option>`).join('')}
+      </select>
+    </label>
+    <label>Setor (usado se não houver funcionário)
+      <select name="sector">
+        <option value="">—</option>
+        ${SECTOR_KEYS_UI.map((k) => `<option value="${k}" ${k === v.sector ? 'selected' : ''}>${esc(sectorLabel(k))}</option>`).join('')}
+      </select>
+    </label>
+    <label>Data de início
+      <input name="startDate" type="date" required value="${esc(v.startDate)}">
+    </label>
+    <label>Repetição
+      <select name="recurrence">
+        ${Object.entries(REC_LABEL).map(([k, l]) => `<option value="${k}" ${k === v.recurrence ? 'selected' : ''}>${l}</option>`).join('')}
+      </select>
+    </label>
+    <label class="chk"><input type="checkbox" name="urgent" ${v.urgent ? 'checked' : ''}> Urgente (fica em destaque e gera aviso)</label>
+    ${t ? `<label class="chk"><input type="checkbox" name="active" ${v.active ? 'checked' : ''}> Ativa</label>` : ''}
+  `;
+}
+
+function taskBody(fd) {
+  return {
+    title: fd.get('title'),
+    details: fd.get('details') || '',
+    assignedUserId: fd.get('assignedUserId') || null,
+    sector: fd.get('sector') || null,
+    startDate: fd.get('startDate'),
+    recurrence: fd.get('recurrence'),
+    urgent: fd.has('urgent'),
+  };
+}
+
+function openNotDone(taskId, date) {
+  const next = shiftDate(date, 1);
+  openModal(
+    'Não realizada',
+    `<p class="muted">Quando a tarefa será feita?</p>
+     <label>Nova data
+       <input name="newDate" type="date" required min="${next}" value="${next}">
+     </label>
+     <label>Motivo (opcional)
+       <input name="note" maxlength="300" placeholder="ex.: falta de material">
+     </label>`,
+    async (fd) => {
+      await api('PUT', `/api/tasks/${taskId}/occurrence`, {
+        date,
+        status: 'nao_realizado',
+        newDate: fd.get('newDate'),
+        note: fd.get('note') || '',
+      });
+      await loadTab();
+    }
+  );
+}
+
+function viewReports() {
+  const range = S.reportRange;
+  const form = `
+  <form id="reportForm" class="card pad form pad-top">
+    <h2>Relatórios</h2>
+    <label>De <input name="from" type="date" required value="${esc(range.from)}"></label>
+    <label>Até <input name="to" type="date" required value="${esc(range.to)}"></label>
+    <button class="btn primary block" type="submit">Gerar relatório</button>
+  </form>`;
+  const r = S.reports;
+  if (!r) return `${form}<p class="muted pad">Carregando…</p>`;
+  const list = (rows, fn, empty) =>
+    rows.length ? `<div class="card list">${rows.map(fn).join('')}</div>` : `<div class="card pad muted">${empty}</div>`;
+  return `${form}
+  <section class="group"><h3>Mais pedidos <span>${r.topItems.length}</span></h3>
+    ${list(r.topItems, (t, i) => `<div class="log"><b>${i + 1}. ${esc(t.name)}</b> <span class="tag">${esc(sectorLabel(t.sector))}</span><div class="when">pedido ${t.times} vez(es) no período</div></div>`, 'Nenhum pedido no período.')}
+  </section>
+  <section class="group"><h3>Produtos pedidos para comprar <span>${r.requested.length}</span></h3>
+    ${list(r.requested, (x) => `<div class="log"><b>${esc(x.name)}</b>
+      ${x.bought ? '<span class="tag green">comprado</span>' : x.sentAt ? '<span class="tag orange">enviado</span>' : '<span class="tag">aguardando</span>'}
+      <div class="min">${esc(x.qty || '')}${x.note ? ` · ${esc(x.note)}` : ''}</div>
+      <div class="when">${fmtDate(x.date)} · pedido por ${esc(x.requestedBy || '—')}</div></div>`, 'Nenhum pedido no período.')}
+  </section>
+  <section class="group"><h3>Itens comprados <span>${r.bought.length}</span></h3>
+    ${list(r.bought, (x) => `<div class="log"><b>${esc(x.name)}</b>${x.qty ? ` · ${esc(x.qty)}` : ''}
+      <div class="when">comprado em ${fmtDateTime(x.boughtAt)} por ${esc(x.boughtBy || '—')}</div></div>`, 'Nenhuma compra no período.')}
+  </section>
+  <section class="group"><h3>Tarefas feitas <span>${r.tasks.done.length}</span></h3>
+    ${list(r.tasks.done, (o) => `<div class="log"><b>${esc(o.title)}</b> <span class="tag green">feito</span>
+      <div class="when">data ${fmtDate(o.dueDate)} · ${esc(o.doneBy || '—')} · ${fmtDateTime(o.doneAt)}</div></div>`, 'Nenhuma tarefa feita no período.')}
+  </section>
+  <section class="group"><h3>Tarefas não feitas <span>${r.tasks.notDone.length}</span></h3>
+    ${list(r.tasks.notDone, (o) => {
+      const st = TASK_STATUS[o.status] || TASK_STATUS.pendente;
+      return `<div class="log"><b>${esc(o.title)}</b> <span class="${st.cls}">${st.label}</span>
+        <div class="when">data ${fmtDate(o.dueDate)} · ${esc(o.assignedName || sectorLabel(o.sector) || '—')}${o.rescheduleTo ? ` · remarcada para ${fmtDate(o.rescheduleTo)}` : ''}</div></div>`;
+    }, 'Nenhuma tarefa atrasada no período.')}
+  </section>`;
+}
+
+Object.assign(VIEWS, { hoje: viewHoje, painel: viewPainel, reports: viewReports });
+
+Object.assign(ACT, {
+  taskStatus: async (el) => {
+    const { task: taskId, date, status } = el.dataset;
+    if (status === 'nao_realizado') return openNotDone(taskId, date);
+    const o = findOcc(taskId, date);
+    const next = o && o.status === status ? 'pendente' : status; // clicar de novo desmarca
+    await api('PUT', `/api/tasks/${taskId}/occurrence`, { date, status: next });
+    await loadTab();
+    render();
+  },
+
+  sendOrder: async () => {
+    const list = S.purchases?.purchases || [];
+    if (!list.length) return toast('Não há itens para enviar', 'error');
+    if (!confirm(`Enviar a lista com ${list.length} item(ns) pelo WhatsApp?`)) return;
+    // Abre o WhatsApp direto no clique (evita bloqueio de pop-up) e depois registra o envio
+    window.open(`https://wa.me/?text=${encodeURIComponent(purchaseText())}`, '_blank');
+    await api('POST', '/api/purchases/send', {});
+    S.purchases = await api('GET', '/api/purchases');
+    toast('Pedido enviado');
+    render();
+  },
+
+  newTask: () => {
+    openModal('Nova tarefa', taskForm(null), async (fd) => {
+      await api('POST', '/api/admin/tasks', taskBody(fd));
+      await loadTab();
+    });
+  },
+  editTask: (el) => {
+    const t = S.taskList.find((x) => x.id === el.dataset.id);
+    openModal('Editar tarefa', taskForm(t), async (fd) => {
+      await api('PUT', `/api/admin/tasks/${t.id}`, { ...taskBody(fd), active: fd.has('active') });
+      await loadTab();
+    });
+  },
+
+  enableNotify: async () => {
+    if (!('Notification' in window)) return toast('Este navegador não suporta avisos', 'error');
+    await Notification.requestPermission();
+    render();
+  },
+});
+
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'reportForm') return;
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  S.reportRange = { from: fd.get('from'), to: fd.get('to') };
+  try {
+    await loadTab();
+    render();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+});
+
 // ---------- início ----------
 async function start() {
   if ('serviceWorker' in navigator) {
@@ -832,7 +1194,7 @@ async function start() {
     try {
       const { user } = await api('GET', '/api/me');
       S.user = user;
-      S.tab = user.role === 'superadmin' ? 'platform' : 'checklist';
+      S.tab = defaultTab(user);
       await goTo(S.tab);
       return;
     } catch {

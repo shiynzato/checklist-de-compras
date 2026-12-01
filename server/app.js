@@ -14,6 +14,10 @@ const {
   maskToDays,
 } = require('./constants');
 const { TEMPLATE } = require('./template');
+const { registerTaskRoutes } = require('./tasks');
+
+// Admin e supervisor veem tudo da empresa; supervisor não gerencia usuários nem registros
+const SEES_ALL = ['admin', 'supervisor'];
 
 const SESSION_DAYS = 30;
 const USERNAME_RE = /^[a-z0-9._-]{2,30}$/;
@@ -71,7 +75,7 @@ async function insertTemplate(client, companyId) {
 // Monta o filtro de quais itens o usuário enxerga:
 // admin vê tudo; demais veem os itens do(s) setor(es) dele + os itens personalizados para ele.
 function visibility(user, params, alias = 'i') {
-  if (user.role === 'admin') return 'TRUE';
+  if (SEES_ALL.includes(user.role)) return 'TRUE';
   params.push(user.id);
   const pUser = params.length;
   params.push(user.sectors);
@@ -109,7 +113,7 @@ function createApp({ pool }) {
       name: r.name,
       role: r.role,
       sectors: parseSectors(r.sectors),
-      canBuy: r.role === 'admin' || r.can_buy,
+      canBuy: SEES_ALL.includes(r.role) || r.can_buy,
       companyName: r.company_name,
       token,
     };
@@ -211,7 +215,7 @@ function createApp({ pool }) {
 
     res.json({
       date,
-      sectors: req.user.role === 'admin' ? SECTORS : SECTORS.filter((s) => req.user.sectors.includes(s.key)),
+      sectors: SEES_ALL.includes(req.user.role) ? SECTORS : SECTORS.filter((s) => req.user.sectors.includes(s.key)),
       items: rows.map((r) => ({
         id: r.id,
         sector: r.sector,
@@ -283,7 +287,7 @@ function createApp({ pool }) {
       `SELECT x.* FROM (
          SELECT DISTINCT ON (c.item_id)
                 c.id AS check_id, c.item_id, c.check_date, c.status, c.qty, c.note,
-                c.checked_at, c.bought, i.name, i.group_name, i.sector, i.minimum, i.active,
+                c.checked_at, c.bought, c.sent_at, i.name, i.group_name, i.sector, i.minimum, i.active,
                 u.name AS requested_by
            FROM checks c
            JOIN items i ON i.id = c.item_id
@@ -295,21 +299,41 @@ function createApp({ pool }) {
         ORDER BY x.sector, x.group_name, x.name`,
       [req.user.companyId]
     );
-    res.json({
-      purchases: rows.map((r) => ({
-        checkId: r.check_id,
-        itemId: r.item_id,
-        sector: r.sector,
-        group: r.group_name,
-        name: r.name,
-        minimum: r.minimum,
-        qty: r.qty,
-        note: r.note,
-        date: r.check_date,
-        requestedBy: r.requested_by,
-        requestedAt: r.checked_at,
-      })),
-    });
+    res.json({ purchases: rows.map(purchaseRow) });
+  });
+
+  const purchaseRow = (r) => ({
+    checkId: r.check_id,
+    itemId: r.item_id,
+    sector: r.sector,
+    group: r.group_name,
+    name: r.name,
+    minimum: r.minimum,
+    qty: r.qty,
+    note: r.note,
+    date: r.check_date,
+    requestedBy: r.requested_by,
+    requestedAt: r.checked_at,
+    sentAt: r.sent_at,
+  });
+
+  // Confirma o envio da lista (o botão abre o WhatsApp; aqui fica o registro)
+  app.post('/api/purchases/send', auth, async (req, res) => {
+    requireCompany(req);
+    if (!req.user.canBuy) throw httpError(403, 'Você não tem permissão para enviar pedidos de compra');
+    const { rows } = await pool.query(
+      `SELECT x.check_id FROM (
+         SELECT DISTINCT ON (c.item_id) c.id AS check_id, c.status, c.bought, i.active
+           FROM checks c JOIN items i ON i.id = c.item_id
+          WHERE c.company_id = $1
+          ORDER BY c.item_id, c.check_date DESC, c.checked_at DESC
+       ) x WHERE x.status = 'comprar' AND NOT x.bought AND x.active`,
+      [req.user.companyId]
+    );
+    if (!rows.length) throw httpError(400, 'Não há itens para enviar');
+    await pool.query('UPDATE checks SET sent_at = now() WHERE id = ANY($1::text[])', [rows.map((r) => r.check_id)]);
+    await audit(req.user, 'pedido_enviado', `${rows.length} item(ns)`);
+    res.json({ ok: true, count: rows.length });
   });
 
   app.post('/api/purchases/:checkId', auth, async (req, res) => {
@@ -362,7 +386,7 @@ function createApp({ pool }) {
     if (!days.length) throw httpError(400, 'Escolha ao menos um dia da semana');
     if (assignedUserId) {
       const { rows } = await pool.query(
-        'SELECT 1 FROM users WHERE id = $1 AND company_id = $2 AND role IN (\'admin\',\'user\')',
+        'SELECT 1 FROM users WHERE id = $1 AND company_id = $2 AND role IN (\'admin\',\'supervisor\',\'user\')',
         [assignedUserId, companyId]
       );
       if (!rows[0]) throw httpError(400, 'Funcionário inválido');
@@ -370,7 +394,7 @@ function createApp({ pool }) {
     return { sector, kind, name, group, minimum, days: daysToMask(days), assignedUserId };
   }
 
-  app.get('/api/admin/items', auth, requireRole('admin'), async (req, res) => {
+  app.get('/api/admin/items', auth, requireRole(...SEES_ALL), async (req, res) => {
     const { rows } = await pool.query(
       `SELECT i.*, u.name AS assigned_user_name
          FROM items i LEFT JOIN users u ON u.id = i.assigned_user_id
@@ -381,7 +405,7 @@ function createApp({ pool }) {
     res.json({ items: rows.map(itemRow), sectors: SECTORS });
   });
 
-  app.post('/api/admin/items', auth, requireRole('admin'), async (req, res) => {
+  app.post('/api/admin/items', auth, requireRole(...SEES_ALL), async (req, res) => {
     const v = await validateItem(req.user.companyId, req.body);
     const { rows } = await pool.query(
       `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order)
@@ -394,7 +418,7 @@ function createApp({ pool }) {
     res.status(201).json({ id: rows[0].id });
   });
 
-  app.put('/api/admin/items/:id', auth, requireRole('admin'), async (req, res) => {
+  app.put('/api/admin/items/:id', auth, requireRole(...SEES_ALL), async (req, res) => {
     const v = await validateItem(req.user.companyId, req.body);
     const active = req.body.active !== false;
     const { rowCount } = await pool.query(
@@ -419,9 +443,10 @@ function createApp({ pool }) {
     active: r.active,
   });
 
-  app.get('/api/admin/users', auth, requireRole('admin'), async (req, res) => {
+  // Supervisor pode ver a lista (para atribuir tarefas), mas só o administrador cria ou edita usuários
+  app.get('/api/admin/users', auth, requireRole(...SEES_ALL), async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT * FROM users WHERE company_id = $1 AND role IN ('admin','user') ORDER BY name`,
+      `SELECT * FROM users WHERE company_id = $1 AND role IN ('admin','supervisor','user') ORDER BY name`,
       [req.user.companyId]
     );
     res.json({ users: rows.map(userRow) });
@@ -429,7 +454,7 @@ function createApp({ pool }) {
 
   function validateUser(body, { creating }) {
     const name = String(body.name || '').trim().slice(0, 100);
-    const role = body.role === 'admin' ? 'admin' : 'user';
+    const role = ['admin', 'supervisor'].includes(body.role) ? body.role : 'user';
     const sectors = Array.isArray(body.sectors) ? body.sectors.filter((s) => SECTOR_KEYS.includes(s)) : [];
     const canBuy = !!body.canBuy;
     if (!name) throw httpError(400, 'Informe o nome');
@@ -475,7 +500,7 @@ function createApp({ pool }) {
     const { rowCount } = await pool.query(
       `UPDATE users SET name=$1, role=$2, sectors=$3, can_buy=$4, active=$5,
                         password_hash = COALESCE($6, password_hash)
-        WHERE id=$7 AND company_id=$8 AND role IN ('admin','user')`,
+        WHERE id=$7 AND company_id=$8 AND role IN ('admin','supervisor','user')`,
       [v.name, v.role, v.sectors, v.canBuy, active, v.passwordHash || null, req.params.id, req.user.companyId]
     );
     if (!rowCount) throw httpError(404, 'Usuário não encontrado');
@@ -571,6 +596,9 @@ function createApp({ pool }) {
     await audit(req.user, 'senha_redefinida_plataforma', `${username} (empresa ${req.params.id})`);
     res.json({ ok: true });
   });
+
+  // ---------- tarefas, alertas e relatórios ----------
+  registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audit });
 
   // ---------- erros ----------
   app.use((req, res) => res.status(404).json({ error: 'Não encontrado' }));

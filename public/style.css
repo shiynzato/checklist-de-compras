@@ -219,6 +219,21 @@ b { font-weight: 700; }
 .toast.error { background: var(--danger); }
 @keyframes pop { from { opacity: 0; transform: translate(-50%, 8px); } to { opacity: 1; transform: translate(-50%, 0); } }
 
+/* ----- tarefas e alertas ----- */
+.alert {
+  background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--buy);
+  border-radius: var(--radius); padding: 12px; margin: 8px 0; box-shadow: var(--shadow);
+}
+.alert.red { border-left-color: var(--danger); background: var(--danger-soft); }
+.alert .name { font-weight: 700; }
+.alert .min { color: var(--muted); font-size: .85rem; }
+.alert .alert-msg { font-weight: 700; font-size: .9rem; margin-top: 4px; color: var(--buy); }
+.alert.red .alert-msg { color: var(--danger); }
+.danger-title { color: var(--danger); }
+.item.st-urgent { border-left: 4px solid var(--danger); }
+.bottom { overflow-x: auto; }
+.bottom button { min-width: 64px; }
+
 /* ----- telas pequenas ----- */
 @media (max-width: 380px) {
   .item .extra { grid-template-columns: 1fr; }

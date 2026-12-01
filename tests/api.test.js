@@ -319,3 +319,155 @@ test('superadmin redefine senha de admin de empresa', async () => {
   assert.equal(r.status, 200);
   assert.equal((await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'nova-maria1' })).status, 200);
 });
+
+// ---------- tarefas, alertas, supervisor, envio do pedido e relatórios ----------
+
+function shiftDays(n) {
+  const d = new Date();
+  d.setDate(d.getDate() + n);
+  const p = (x) => String(x).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+let liaToken;
+let joaoUserId;
+let extintorId;
+let remarcadaId;
+let atrasadaId;
+let supervisorToken;
+let itemComprado;
+
+test('tarefas: admin cria; só o responsável vê; status com quem fez e data/hora', async () => {
+  // O teste de redefinição de senha acima encerra as sessões da Maria: entra de novo
+  caldinAdmin = (await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'nova-maria1' })).data.token;
+  // "joao" aqui é o token de sessão; o id do usuário é necessário para atribuir tarefas
+  joaoUserId = (await call('GET', '/api/admin/users', caldinAdmin)).data.users.find((u) => u.username === 'joao').id;
+  const bad = await call('POST', '/api/admin/tasks', caldinAdmin, { title: 'x', startDate: 'nao-data', recurrence: 'none', sector: 'cozinha' });
+  assert.equal(bad.status, 400);
+  const semDestino = await call('POST', '/api/admin/tasks', caldinAdmin, { title: 'x', startDate: todayISO(), recurrence: 'none' });
+  assert.equal(semDestino.status, 400);
+
+  const t = await call('POST', '/api/admin/tasks', caldinAdmin, {
+    title: 'Conferir validade dos extintores', details: 'Ver a data no rótulo', assignedUserId: joaoUserId,
+    startDate: todayISO(), recurrence: 'none', urgent: true,
+  });
+  assert.equal(t.status, 201, JSON.stringify(t.data));
+  extintorId = t.data.id;
+
+  await call('POST', '/api/admin/users', caldinAdmin, {
+    username: 'lia', name: 'Lia Recepção', password: 'lia12345', role: 'user', sectors: ['recepcao'],
+  });
+  liaToken = (await call('POST', '/api/login', null, { company: 'caldin', username: 'lia', password: 'lia12345' })).data.token;
+
+  const jm = (await call('GET', '/api/tasks/mine', joao)).data;
+  const mine = jm.tasks.find((x) => x.taskId === extintorId);
+  assert.ok(mine && mine.urgent, 'João vê a tarefa urgente');
+  assert.ok(!(await call('GET', '/api/tasks/mine', liaToken)).data.tasks.some((x) => x.taskId === extintorId), 'Lia não vê');
+  assert.equal((await call('PUT', `/api/tasks/${extintorId}/occurrence`, liaToken, { date: todayISO(), status: 'feito' })).status, 404);
+
+  assert.equal((await call('PUT', `/api/tasks/${extintorId}/occurrence`, joao, { date: todayISO(), status: 'em_andamento' })).status, 200);
+  assert.equal((await call('PUT', `/api/tasks/${extintorId}/occurrence`, joao, { date: todayISO(), status: 'feito', note: 'todos ok' })).status, 200);
+  const feito = (await call('GET', '/api/tasks/mine', joao)).data.tasks.find((x) => x.taskId === extintorId);
+  assert.equal(feito.status, 'feito');
+  assert.equal(feito.doneBy, 'João Cozinha');
+  assert.ok(feito.doneAt, 'registra data e hora');
+});
+
+test('não realizado com nova data: aparece no dia remarcado para o responsável', async () => {
+  const t = await call('POST', '/api/admin/tasks', caldinAdmin, {
+    title: 'Trocar filtro do exaustor', assignedUserId: joaoUserId, startDate: todayISO(), recurrence: 'none',
+  });
+  remarcadaId = t.data.id;
+  const newDate = shiftDays(3);
+  assert.equal((await call('PUT', `/api/tasks/${remarcadaId}/occurrence`, joao, { date: todayISO(), status: 'nao_realizado', note: 'sem peça' })).status, 400, 'precisa da nova data');
+  assert.equal((await call('PUT', `/api/tasks/${remarcadaId}/occurrence`, joao, { date: todayISO(), status: 'nao_realizado', newDate: todayISO() })).status, 400, 'nova data depois da atual');
+  assert.equal((await call('PUT', `/api/tasks/${remarcadaId}/occurrence`, joao, { date: todayISO(), status: 'nao_realizado', newDate, note: 'sem peça' })).status, 200);
+
+  const hoje = (await call('GET', '/api/tasks/mine', joao)).data.tasks.find((x) => x.taskId === remarcadaId);
+  assert.equal(hoje.status, 'nao_realizado');
+  assert.equal(hoje.rescheduleTo, newDate);
+
+  const naData = (await call('GET', `/api/tasks/mine?date=${newDate}`, joao)).data.tasks.find((x) => x.taskId === remarcadaId);
+  assert.ok(naData, 'aparece na nova data');
+  assert.equal(naData.status, 'pendente');
+  assert.equal(naData.rescheduledFrom, todayISO());
+});
+
+test('alertas: tarefa atrasada vira "não verificado" em destaque; urgente é contado', async () => {
+  const t = await call('POST', '/api/admin/tasks', caldinAdmin, {
+    title: 'Limpar banheiro dos funcionários', assignedUserId: joaoUserId, startDate: shiftDays(-2), recurrence: 'none', urgent: true,
+  });
+  atrasadaId = t.data.id;
+
+  await call('POST', '/api/admin/users', caldinAdmin, {
+    username: 'carlos', name: 'Carlos Supervisor', password: 'carlos12', role: 'supervisor', sectors: ['cozinha', 'recepcao'], canBuy: false,
+  });
+  supervisorToken = (await call('POST', '/api/login', null, { company: 'caldin', username: 'carlos', password: 'carlos12' })).data.token;
+  assert.equal((await call('GET', '/api/tasks/alerts', supervisorToken)).status, 200);
+
+  const alerts = (await call('GET', '/api/tasks/alerts', supervisorToken)).data;
+  const a = alerts.alerts.find((x) => x.taskId === atrasadaId);
+  assert.ok(a, 'aparece nos alertas');
+  assert.equal(a.kind, 'nao_verificado');
+  assert.ok(alerts.urgentCount >= 1);
+  assert.ok(!alerts.alerts.some((x) => x.taskId === extintorId), 'tarefa feita não é alerta');
+  const naoRealizada = alerts.alerts.find((x) => x.taskId === remarcadaId);
+  assert.ok(naoRealizada && naoRealizada.kind === 'nao_realizado', 'não realizado aparece ao supervisor');
+  // Funcionário não vê alertas
+  assert.equal((await call('GET', '/api/tasks/alerts', joao)).status, 403);
+});
+
+test('supervisor cria tarefas e listas, mas não gerencia usuários nem registros', async () => {
+  const t = await call('POST', '/api/admin/tasks', supervisorToken, {
+    title: 'Conferir caixa', sector: 'recepcao', startDate: todayISO(), recurrence: 'weekly',
+  });
+  assert.equal(t.status, 201);
+  const items = await call('POST', '/api/admin/items', supervisorToken, {
+    sector: 'recepcao', kind: 'estoque', name: 'Sacolas teste', group: 'Frente de caixa', days: [0, 1, 2, 3, 4, 5, 6],
+  });
+  assert.equal(items.status, 201);
+  assert.equal((await call('GET', '/api/admin/users', supervisorToken)).status, 200, 'supervisor vê a lista para atribuir tarefas');
+  assert.equal((await call('POST', '/api/admin/users', supervisorToken, {
+    username: 'intruso', name: 'Intruso', password: 'intruso1', role: 'user',
+  })).status, 403, 'supervisor não cria usuários');
+  assert.equal((await call('GET', '/api/admin/logs', supervisorToken)).status, 403);
+  assert.equal((await call('GET', '/api/reports', supervisorToken)).status, 200);
+});
+
+test('envio do pedido: quem pode dá o envio e fica registrado; sem permissão é recusado', async () => {
+  const jc = (await call('GET', `/api/checklist?date=${todayISO()}`, joao)).data;
+  itemComprado = jc.items.find((i) => i.kind === 'estoque' && !i.personal && i.status === null);
+  assert.ok(itemComprado, 'há item de estoque disponível');
+  assert.equal((await call('PUT', '/api/checks', joao, { itemId: itemComprado.id, date: todayISO(), status: 'comprar', qty: '3' })).status, 200);
+
+  assert.equal((await call('POST', '/api/purchases/send', liaToken, {})).status, 403);
+  const sent = await call('POST', '/api/purchases/send', joao, {});
+  assert.equal(sent.status, 200);
+  assert.ok(sent.data.count >= 1);
+
+  const list = (await call('GET', '/api/purchases', joao)).data.purchases;
+  const p = list.find((x) => x.itemId === itemComprado.id);
+  assert.ok(p.sentAt, 'marca a hora do envio');
+
+  const logs = (await call('GET', '/api/admin/logs?limit=500', caldinAdmin)).data.logs.map((l) => l.action);
+  assert.ok(logs.includes('pedido_enviado'));
+});
+
+test('relatórios: produtos pedidos, comprados, mais pedidos e tarefas', async () => {
+  const today = todayISO();
+  const r = await call('GET', `/api/reports?from=${shiftDays(-3)}&to=${today}`, caldinAdmin);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.ok(r.data.requested.some((x) => x.name === itemComprado.name));
+  assert.ok(r.data.topItems.some((x) => x.name === itemComprado.name));
+  assert.ok(r.data.tasks.done.some((x) => x.taskId === extintorId));
+  assert.ok(r.data.tasks.notDone.some((x) => x.taskId === atrasadaId));
+
+  assert.equal((await call('GET', `/api/reports?from=${today}&to=${shiftDays(-5)}`, caldinAdmin)).status, 400);
+  assert.equal((await call('GET', `/api/reports`, joao)).status, 403);
+
+  // Baixa de compra aparece em "comprados"
+  const purchase = (await call('GET', '/api/purchases', joao)).data.purchases.find((x) => x.itemId === itemComprado.id);
+  assert.equal((await call('POST', `/api/purchases/${purchase.checkId}`, joao, { bought: true })).status, 200);
+  const r2 = (await call('GET', `/api/reports?from=${today}&to=${today}`, caldinAdmin)).data;
+  assert.ok(r2.bought.some((x) => x.name === itemComprado.name));
+});

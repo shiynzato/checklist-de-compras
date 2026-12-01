@@ -21,7 +21,7 @@ CREATE TABLE IF NOT EXISTS users (
   username      TEXT NOT NULL,
   name          TEXT NOT NULL,
   password_hash TEXT NOT NULL,
-  role          TEXT NOT NULL CHECK (role IN ('superadmin', 'admin', 'user')),
+  role          TEXT NOT NULL CHECK (role IN ('superadmin', 'admin', 'supervisor', 'user')),
   sectors       TEXT NOT NULL DEFAULT '',
   can_buy       BOOLEAN NOT NULL DEFAULT FALSE,
   active        BOOLEAN NOT NULL DEFAULT TRUE,
@@ -63,6 +63,46 @@ CREATE TABLE IF NOT EXISTS checks (
   UNIQUE (item_id, check_date)
 );
 CREATE INDEX IF NOT EXISTS checks_company_date ON checks (company_id, check_date);
+
+-- Pedido enviado (WhatsApp) fica marcado; continua na lista até ser comprado
+ALTER TABLE checks ADD COLUMN IF NOT EXISTS sent_at TIMESTAMPTZ;
+
+-- Bancos criados antes do perfil supervisor: amplia a regra de função
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+ALTER TABLE users ADD CONSTRAINT users_role_check CHECK (role IN ('superadmin', 'admin', 'supervisor', 'user'));
+
+-- Tarefas agendadas (ex.: conferir extintores, limpar banheiro)
+CREATE TABLE IF NOT EXISTS tasks (
+  id               TEXT PRIMARY KEY,
+  company_id       TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  title            TEXT NOT NULL,
+  details          TEXT NOT NULL DEFAULT '',
+  sector           TEXT,
+  assigned_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  start_date       DATE NOT NULL,
+  recurrence       TEXT NOT NULL DEFAULT 'none' CHECK (recurrence IN ('none', 'weekly', 'monthly')),
+  urgent           BOOLEAN NOT NULL DEFAULT FALSE,
+  active           BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS tasks_company ON tasks (company_id);
+
+-- Registro do que aconteceu em cada data de uma tarefa (feito, em andamento, não realizado...)
+CREATE TABLE IF NOT EXISTS task_records (
+  id            TEXT PRIMARY KEY,
+  company_id    TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  task_id       TEXT NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+  due_date      DATE NOT NULL,
+  status        TEXT NOT NULL DEFAULT 'pendente'
+                CHECK (status IN ('pendente', 'em_andamento', 'feito', 'nao_realizado')),
+  note          TEXT NOT NULL DEFAULT '',
+  origin_date   DATE,
+  reschedule_to DATE,
+  done_by       TEXT REFERENCES users(id) ON DELETE SET NULL,
+  done_at       TIMESTAMPTZ,
+  UNIQUE (task_id, due_date)
+);
+CREATE INDEX IF NOT EXISTS task_records_company_date ON task_records (company_id, due_date);
 
 CREATE TABLE IF NOT EXISTS sessions (
   token_hash  TEXT PRIMARY KEY,
