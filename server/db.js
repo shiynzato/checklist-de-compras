@@ -84,7 +84,8 @@ CREATE TABLE IF NOT EXISTS tasks (
   sector           TEXT,
   assigned_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
   start_date       DATE NOT NULL,
-  recurrence       TEXT NOT NULL DEFAULT 'none' CHECK (recurrence IN ('none', 'daily', 'weekly', 'monthly')),
+  recurrence       TEXT NOT NULL DEFAULT 'none' CHECK (recurrence IN ('none', 'daily', 'weekly', 'monthly', 'period')),
+  end_date         DATE, -- data final (só para tarefas por período)
   urgent           BOOLEAN NOT NULL DEFAULT FALSE,
   active           BOOLEAN NOT NULL DEFAULT TRUE,
   created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -93,7 +94,18 @@ CREATE INDEX IF NOT EXISTS tasks_company ON tasks (company_id);
 
 -- Bancos criados antes da tarefa diária: amplia a regra de repetição
 ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_recurrence_check;
-ALTER TABLE tasks ADD CONSTRAINT tasks_recurrence_check CHECK (recurrence IN ('none', 'daily', 'weekly', 'monthly'));
+ALTER TABLE tasks ADD CONSTRAINT tasks_recurrence_check CHECK (recurrence IN ('none', 'daily', 'weekly', 'monthly', 'period'));
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS end_date DATE;
+
+-- Catálogo de tarefas: cada ação tem um nome só (evita nomes repetidos)
+CREATE TABLE IF NOT EXISTS task_types (
+  id          TEXT PRIMARY KEY,
+  company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  title       TEXT NOT NULL,
+  details     TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS task_types_unique ON task_types (company_id, lower(title));
 
 -- Registro do que aconteceu em cada data de uma tarefa (feito, em andamento, não realizado...)
 CREATE TABLE IF NOT EXISTS task_records (

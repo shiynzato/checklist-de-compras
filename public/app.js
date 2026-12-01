@@ -159,12 +159,14 @@ async function loadTab() {
       S.fichas = await api('GET', '/api/fichas');
       break;
     case 'painel': {
-      const [alerts, board, tasks, users] = await Promise.all([
+      const [alerts, board, tasks, users, types] = await Promise.all([
         api('GET', '/api/tasks/alerts'),
         api('GET', `/api/tasks/board?date=${todayISO()}`),
         api('GET', '/api/admin/tasks'),
         api('GET', '/api/admin/users'),
+        api('GET', '/api/admin/task-types'),
       ]);
+      S.taskTypes = types.types;
       S.alerts = alerts;
       S.board = board;
       S.taskList = tasks.tasks;
@@ -882,7 +884,13 @@ const TASK_STATUS = {
   feito: { label: 'Feito', cls: 'tag green' },
   nao_realizado: { label: 'Não realizado', cls: 'tag red' },
 };
-const REC_LABEL = { daily: 'Todos os dias', none: 'Uma vez', weekly: 'Semanal', monthly: 'Mensal' };
+const REC_LABEL = {
+  daily: 'Todos os dias',
+  none: 'Uma vez',
+  weekly: 'Semanal',
+  monthly: 'Mensal',
+  period: 'Período (vários dias)',
+};
 
 function defaultTab(user) {
   if (user.role === 'superadmin') return 'platform';
@@ -924,7 +932,7 @@ function findOcc(taskId, date) {
 function taskBtns(o) {
   const btn = (st, label, cls) =>
     `<button class="btn small ${cls} ${o.status === st ? 'on' : ''}" data-act="taskStatus" data-task="${o.taskId}" data-date="${o.dueDate}" data-status="${st}">${label}</button>`;
-  return `<div class="btns">${btn('em_andamento', '▶ Em andamento', 'buy')}${btn('feito', '✓ Feito', 'ok')}${btn('nao_realizado', '✕ Não realizado', '')}</div>`;
+  return `<div class="btns">${btn('em_andamento', '▶ Em andamento', 'buy')}${btn('feito', '✓ Feito', 'ok')}${o.recurrence === 'period' ? '' : btn('nao_realizado', '✕ Não realizado', '')}</div>`;
 }
 
 function taskItem(o) {
@@ -933,6 +941,7 @@ function taskItem(o) {
     o.urgent ? '<span class="tag red">URGENTE</span>' : '',
     `<span class="${st.cls}">${st.label}</span>`,
     o.recurrence !== 'none' ? `<span class="tag">${REC_LABEL[o.recurrence]}</span>` : '',
+    o.endDate ? `<span class="tag">Até ${fmtDate(o.endDate)}</span>` : '',
     o.rescheduledFrom ? `<span class="tag">Remarcada de ${fmtDate(o.rescheduledFrom)}</span>` : '',
     o.rescheduleTo ? `<span class="tag orange">Remarcada para ${fmtDate(o.rescheduleTo)}</span>` : '',
   ].join(' ');
@@ -993,7 +1002,7 @@ function taskAdminRow(t) {
   <div class="row ${t.active ? '' : 'off'}" data-act="editTask" data-id="${t.id}">
     <div>
       <div class="name">${t.urgent ? '🚨 ' : ''}${esc(t.title)} ${t.active ? '' : '<span class="tag red">inativa</span>'}</div>
-      <div class="min">${esc(t.assignedName || sectorLabel(t.sector) || '—')} · ${REC_LABEL[t.recurrence]} · a partir de ${fmtDate(t.startDate)}</div>
+      <div class="min">${esc(t.assignedName || sectorLabel(t.sector) || '—')} · ${REC_LABEL[t.recurrence]} · a partir de ${fmtDate(t.startDate)}${t.endDate ? ` até ${fmtDate(t.endDate)}` : ''}</div>
     </div>
   </div>`;
 }
@@ -1031,9 +1040,17 @@ function viewPainel() {
 function taskForm(t) {
   const v = t || { title: '', details: '', assignedUserId: '', sector: '', startDate: todayISO(), recurrence: 'none', urgent: false, active: true };
   const people = (S.users || []).filter((u) => u.active);
+  const types = S.taskTypes || [];
+  const inList = types.some((x) => x.title === v.title);
   return `
-    <label>Título
-      <input name="title" required maxlength="150" value="${esc(v.title)}" placeholder="ex.: Conferir validade dos extintores">
+    <label>Tarefa
+      <select name="typeTitle">
+        ${types.map((t) => `<option value="${esc(t.title)}" ${inList && t.title === v.title ? 'selected' : ''}>${esc(t.title)}</option>`).join('')}
+        <option value="__nova__" ${!types.length || (!inList && v.title) ? 'selected' : ''}>➕ Nova tarefa (digitar abaixo)</option>
+      </select>
+    </label>
+    <label>Nome da nova tarefa (use só se escolheu "Nova tarefa")
+      <input name="newTitle" maxlength="150" value="${inList ? '' : esc(v.title)}" placeholder="ex.: Conferir validade dos extintores">
     </label>
     <label>Detalhes (opcional)
       <input name="details" maxlength="500" value="${esc(v.details)}">
@@ -1053,6 +1070,9 @@ function taskForm(t) {
     <label>Data de início
       <input name="startDate" type="date" required value="${esc(v.startDate)}">
     </label>
+    <label>Até quando (data final, só para tarefa por período)
+      <input name="endDate" type="date" value="${esc(v.endDate || '')}">
+    </label>
     <label>Repetição
       <select name="recurrence">
         ${Object.entries(REC_LABEL).map(([k, l]) => `<option value="${k}" ${k === v.recurrence ? 'selected' : ''}>${l}</option>`).join('')}
@@ -1065,8 +1085,10 @@ function taskForm(t) {
 }
 
 function taskBody(fd) {
+  const pick = fd.get('typeTitle');
   return {
-    title: fd.get('title'),
+    title: pick && pick !== '__nova__' ? pick : fd.get('newTitle'),
+    endDate: fd.get('endDate') || null,
     details: fd.get('details') || '',
     assignedUserId: fd.get('assignedUserId') || null,
     sector: fd.get('sector') || null,

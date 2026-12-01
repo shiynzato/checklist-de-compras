@@ -30,10 +30,9 @@ async function call(method, url, token, body) {
   return { status: res.status, data };
 }
 
+// "Hoje" no mesmo fuso do servidor (Brasília), para o teste não errar o dia
 function todayISO() {
-  const d = new Date();
-  const p = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 }
 
 before(async () => {
@@ -330,10 +329,8 @@ test('superadmin redefine senha de admin de empresa', async () => {
 // ---------- tarefas, alertas, supervisor, envio do pedido e relatórios ----------
 
 function shiftDays(n) {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  const p = (x) => String(x).padStart(2, '0');
-  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+  const [y, m, d] = todayISO().split('-').map(Number);
+  return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
 let liaToken;
@@ -594,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '1.2.1');
+  assert.equal(r.data.version, '1.3.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.2.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.3.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -651,4 +648,38 @@ test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e 
   // Excluir a ficha
   assert.equal((await call('DELETE', `/api/admin/fichas/${fichaId}`, caldinAdmin)).status, 200);
   assert.ok(!(await call('GET', '/api/fichas', joao)).data.products.some((p) => p.id === fichaId));
+});
+
+test('catálogo de tarefas: mesmo nome (sem diferenciar maiúsculas) não é cadastrado de novo', async () => {
+  const base = { assignedUserId: joaoUserId, startDate: todayISO(), recurrence: 'none' };
+  assert.equal((await call('POST', '/api/admin/tasks', caldinAdmin, { ...base, title: 'Limpar a caixa de gordura' })).status, 201);
+  assert.equal((await call('POST', '/api/admin/tasks', caldinAdmin, { ...base, title: 'LIMPAR A CAIXA DE GORDURA' })).status, 201);
+  const tipos = (await call('GET', '/api/admin/task-types', caldinAdmin)).data.types;
+  assert.equal(tipos.filter((t) => t.title.toLowerCase() === 'limpar a caixa de gordura').length, 1);
+});
+
+test('tarefa por período: fica em andamento até ser feita e alerta só no último dia', async () => {
+  const hoje = todayISO();
+  const p = await call('POST', '/api/admin/tasks', caldinAdmin, {
+    title: 'Reforma do balcão', assignedUserId: joaoUserId, startDate: hoje, endDate: shiftDays(3), recurrence: 'period',
+  });
+  assert.equal(p.status, 201, JSON.stringify(p.data));
+  const dia = async (n) => (await call('GET', `/api/tasks/mine?date=${shiftDays(n)}`, joao)).data.tasks.find((x) => x.taskId === p.data.id);
+
+  assert.equal((await dia(2)).status, 'pendente');
+  assert.equal((await dia(4)), undefined, 'depois da data final não aparece');
+  assert.equal((await call('PUT', `/api/tasks/${p.data.id}/occurrence`, joao, { date: hoje, status: 'em_andamento' })).status, 200);
+  assert.equal((await dia(2)).status, 'em_andamento', 'continua em andamento nos dias seguintes');
+  assert.equal((await call('PUT', `/api/tasks/${p.data.id}/occurrence`, joao, { date: shiftDays(1), status: 'nao_realizado', newDate: shiftDays(5) })).status, 400, 'período não é remarcado');
+  assert.equal((await call('PUT', `/api/tasks/${p.data.id}/occurrence`, joao, { date: shiftDays(1), status: 'feito' })).status, 200);
+  assert.equal((await dia(3)).status, 'feito', 'depois de feita, todos os dias mostram feito');
+
+  // Período que terminou sem ser feito: um único alerta, no último dia
+  const antigo = await call('POST', '/api/admin/tasks', caldinAdmin, {
+    title: 'Pintura da parede', assignedUserId: joaoUserId, startDate: shiftDays(-4), endDate: shiftDays(-1), recurrence: 'period',
+  });
+  const alertas = (await call('GET', '/api/tasks/alerts', caldinAdmin)).data.alerts.filter((a) => a.taskId === antigo.data.id);
+  assert.equal(alertas.length, 1, 'um só alerta');
+  assert.equal(alertas[0].dueDate, shiftDays(-1));
+  assert.equal(alertas[0].kind, 'nao_verificado');
 });

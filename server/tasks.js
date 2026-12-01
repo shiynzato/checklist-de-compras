@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { SECTOR_KEYS } = require('./constants');
 
 const STATUSES = ['pendente', 'em_andamento', 'feito', 'nao_realizado'];
-const RECURRENCES = ['none', 'daily', 'weekly', 'monthly'];
+const RECURRENCES = ['none', 'daily', 'weekly', 'monthly', 'period'];
 const MANAGER_ROLES = ['admin', 'supervisor'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const ALERT_WINDOW_DAYS = 7;
@@ -48,6 +48,8 @@ function taskOccursOn(task, date) {
   if (task.recurrence === 'daily') return true;
   if (task.recurrence === 'weekly') return weekdayOf(date) === weekdayOf(start);
   if (task.recurrence === 'monthly') return date.slice(8) === start.slice(8);
+  // Por período: aparece todos os dias entre a data inicial e a final
+  if (task.recurrence === 'period') return date <= task.end_date;
   return false;
 }
 
@@ -65,6 +67,7 @@ function toOccurrence(t, date, rec) {
     details: t.details,
     urgent: !!t.urgent,
     recurrence: t.recurrence,
+    endDate: t.end_date || null,
     sector: t.sector,
     assignedUserId: t.assigned_user_id,
     assignedName: t.assigned_name || null,
@@ -86,18 +89,22 @@ async function loadOccurrences(pool, companyId, from, to) {
       WHERE t.company_id = $1 AND t.active`,
     [companyId]
   );
+  // Tarefas por período guardam o status num único registro (na data inicial), que vale para o período todo
   const { rows: recs } = await pool.query(
     `SELECT r.*, u.name AS done_name FROM task_records r
        LEFT JOIN users u ON u.id = r.done_by
-      WHERE r.company_id = $1 AND r.due_date BETWEEN $2 AND $3`,
+      WHERE r.company_id = $1
+        AND (r.due_date BETWEEN $2 AND $3
+             OR r.task_id IN (SELECT id FROM tasks WHERE company_id = $1 AND recurrence = 'period'))`,
     [companyId, from, to]
   );
   const recMap = new Map(recs.map((r) => [`${r.task_id}|${r.due_date}`, r]));
   const out = [];
   for (let d = from; d <= to; d = addDays(d, 1)) {
     for (const t of tasks) {
-      const rec = recMap.get(`${t.id}|${d}`);
-      if (!rec && !taskOccursOn(t, d)) continue;
+      const period = t.recurrence === 'period';
+      const rec = recMap.get(`${t.id}|${period ? t.start_date : d}`);
+      if (!taskOccursOn(t, d) && !(rec && !period)) continue;
       out.push(toOccurrence(t, d, rec));
     }
   }
@@ -112,12 +119,34 @@ function validateTask(body) {
   const startDate = String(body.startDate || '');
   const recurrence = String(body.recurrence || 'none');
   const urgent = !!body.urgent;
+  const endDate = body.endDate ? String(body.endDate) : null;
   if (!title) throw httpError(400, 'Informe o título da tarefa');
   if (!isValidDate(startDate)) throw httpError(400, 'Data inicial inválida');
   if (!RECURRENCES.includes(recurrence)) throw httpError(400, 'Repetição inválida');
+  if (recurrence === 'period' && (!isValidDate(endDate) || endDate < startDate)) {
+    throw httpError(400, 'Para tarefa por período, informe a data final (igual ou depois da inicial)');
+  }
   if (sector && !SECTOR_KEYS.includes(sector)) throw httpError(400, 'Setor inválido');
   if (!assignedUserId && !sector) throw httpError(400, 'Escolha um funcionário ou um setor');
-  return { title, details, sector: assignedUserId ? null : sector, assignedUserId, startDate, recurrence, urgent };
+  return {
+    title,
+    details,
+    sector: assignedUserId ? null : sector,
+    assignedUserId,
+    startDate,
+    recurrence,
+    urgent,
+    endDate: recurrence === 'period' ? endDate : null,
+  };
+}
+
+// Guarda a tarefa no catálogo (sem repetir o nome, sem diferenciar maiúsculas)
+async function upsertTaskType(pool, companyId, title, details) {
+  await pool.query(
+    `INSERT INTO task_types (id, company_id, title, details) VALUES ($1,$2,$3,$4)
+     ON CONFLICT (company_id, lower(title)) DO NOTHING`,
+    [newId(), companyId, title, details]
+  );
 }
 
 async function assertAssignee(pool, companyId, userId) {
@@ -141,7 +170,13 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
     // Pendências de dias anteriores (não verificadas) para o funcionário ver
     const overdue = (
       await loadOccurrences(pool, req.user.companyId, addDays(today, -ALERT_WINDOW_DAYS), addDays(today, -1))
-    ).filter((o) => canSeeTask(req.user, o) && o.status !== 'feito' && o.status !== 'nao_realizado');
+    ).filter(
+      (o) =>
+        canSeeTask(req.user, o) &&
+        o.status !== 'feito' &&
+        o.status !== 'nao_realizado' &&
+        (!o.endDate || o.dueDate === o.endDate) // tarefa por período: aparece como pendência só no último dia
+    );
     res.json({ date, tasks: occ, overdue });
   });
 
@@ -165,12 +200,17 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
     const occ = toOccurrence(task, date, null);
     if (!canSeeTask(req.user, occ)) throw httpError(404, 'Tarefa não encontrada para você');
 
+    // Tarefa por período tem um único status (guardado na data inicial)
+    const key = task.recurrence === 'period' ? task.start_date : date;
     const { rows: existing } = await pool.query(
       'SELECT * FROM task_records WHERE task_id = $1 AND due_date = $2',
-      [task.id, date]
+      [task.id, key]
     );
     if (!taskOccursOn(task, date) && !existing[0]) throw httpError(404, 'Esta tarefa não existe nesta data');
 
+    if (status === 'nao_realizado' && task.recurrence === 'period') {
+      throw httpError(400, 'Tarefa por período não é remarcada: marque como em andamento ou feito');
+    }
     if (status === 'nao_realizado') {
       if (!isValidDate(newDate)) throw httpError(400, 'Informe a nova data em que a tarefa será feita');
       if (newDate <= date) throw httpError(400, 'A nova data precisa ser depois da data atual');
@@ -185,7 +225,7 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
       // Remove a cópia pendente criada por uma remarcação anterior, se ainda não foi mexida
       await client.query(
         `DELETE FROM task_records WHERE task_id = $1 AND origin_date = $2 AND status = 'pendente' AND due_date <> $2`,
-        [task.id, date]
+        [task.id, key]
       );
       await client.query(
         `INSERT INTO task_records (id, company_id, task_id, due_date, status, note, reschedule_to, done_by, done_at)
@@ -193,7 +233,7 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
          ON CONFLICT (task_id, due_date) DO UPDATE SET
            status = EXCLUDED.status, note = EXCLUDED.note, reschedule_to = EXCLUDED.reschedule_to,
            done_by = EXCLUDED.done_by, done_at = EXCLUDED.done_at`,
-        [newId(), req.user.companyId, task.id, date, status, note, reschedule, doneBy, doneAt]
+        [newId(), req.user.companyId, task.id, key, status, note, reschedule, doneBy, doneAt]
       );
       if (reschedule) {
         await client.query(
@@ -217,6 +257,16 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
   });
 
   // ---------- gestão (admin e supervisor) ----------
+  // Catálogo: tarefas já cadastradas, para escolher em vez de criar outra com o mesmo nome
+  app.get('/api/admin/task-types', auth, manager, async (req, res) => {
+    requireCompany(req);
+    const { rows } = await pool.query(
+      'SELECT id, title, details FROM task_types WHERE company_id = $1 ORDER BY lower(title)',
+      [req.user.companyId]
+    );
+    res.json({ types: rows.map((r) => ({ id: r.id, title: r.title, details: r.details })) });
+  });
+
   app.get('/api/admin/tasks', auth, manager, async (req, res) => {
     requireCompany(req);
     const { rows } = await pool.query(
@@ -233,6 +283,7 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
         assignedUserId: t.assigned_user_id,
         assignedName: t.assigned_name,
         startDate: t.start_date,
+        endDate: t.end_date,
         recurrence: t.recurrence,
         urgent: t.urgent,
         active: t.active,
@@ -244,10 +295,11 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
     requireCompany(req);
     const v = validateTask(req.body);
     await assertAssignee(pool, req.user.companyId, v.assignedUserId);
+    await upsertTaskType(pool, req.user.companyId, v.title, v.details);
     const { rows } = await pool.query(
-      `INSERT INTO tasks (id, company_id, title, details, sector, assigned_user_id, start_date, recurrence, urgent)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id`,
-      [newId(), req.user.companyId, v.title, v.details, v.sector, v.assignedUserId, v.startDate, v.recurrence, v.urgent]
+      `INSERT INTO tasks (id, company_id, title, details, sector, assigned_user_id, start_date, recurrence, urgent, end_date)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [newId(), req.user.companyId, v.title, v.details, v.sector, v.assignedUserId, v.startDate, v.recurrence, v.urgent, v.endDate]
     );
     await audit(req.user, 'tarefa_criada', v.title);
     res.status(201).json({ id: rows[0].id });
@@ -258,11 +310,12 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
     const v = validateTask(req.body);
     await assertAssignee(pool, req.user.companyId, v.assignedUserId);
     const active = req.body.active !== false;
+    await upsertTaskType(pool, req.user.companyId, v.title, v.details);
     const { rowCount } = await pool.query(
       `UPDATE tasks SET title=$1, details=$2, sector=$3, assigned_user_id=$4, start_date=$5,
-                        recurrence=$6, urgent=$7, active=$8
-        WHERE id=$9 AND company_id=$10`,
-      [v.title, v.details, v.sector, v.assignedUserId, v.startDate, v.recurrence, v.urgent, active, req.params.id, req.user.companyId]
+                        recurrence=$6, urgent=$7, active=$8, end_date=$9
+        WHERE id=$10 AND company_id=$11`,
+      [v.title, v.details, v.sector, v.assignedUserId, v.startDate, v.recurrence, v.urgent, active, v.endDate, req.params.id, req.user.companyId]
     );
     if (!rowCount) throw httpError(404, 'Tarefa não encontrada');
     await audit(req.user, active ? 'tarefa_editada' : 'tarefa_desativada', v.title);
@@ -298,6 +351,7 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
     // Tarefa de hoje ainda pendente não é alerta, porque o dia ainda não acabou.
     const alerts = occ
       .filter((o) => o.status !== 'feito' && (o.status === 'nao_realizado' || o.dueDate < today))
+      .filter((o) => !o.endDate || o.dueDate === o.endDate) // tarefa por período: alerta só no último dia
       .map((o) => ({
         ...o,
         kind: o.status === 'nao_realizado' ? 'nao_realizado' : 'nao_verificado',
