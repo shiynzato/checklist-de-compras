@@ -219,7 +219,7 @@ function viewLogin() {
   return `
   <div class="login">
     <div class="card login-card">
-      <div class="logo">✅</div>
+      <img class="logo-img" src="logo.webp" alt="Caldin Caldos">
       <h1>Checklist de Compras</h1>
       <form id="loginForm" class="form">
         <label>Empresa
