@@ -1049,7 +1049,7 @@ function taskForm(t) {
         <option value="__nova__" ${!types.length || (!inList && v.title) ? 'selected' : ''}>➕ Nova tarefa (digitar abaixo)</option>
       </select>
     </label>
-    <label>Nome da nova tarefa (use só se escolheu "Nova tarefa")
+    <label id="newTitleWrap" ${!types.length || (!inList && v.title) ? '' : 'style="display:none"'}>Nome da nova tarefa
       <input name="newTitle" maxlength="150" value="${inList ? '' : esc(v.title)}" placeholder="ex.: Conferir validade dos extintores">
     </label>
     <label>Detalhes (opcional)
@@ -1258,6 +1258,13 @@ Object.assign(ACT, {
     await Notification.requestPermission();
     render();
   },
+});
+
+// Campo de nome só aparece quando a pessoa escolhe "Nova tarefa" no menu
+document.addEventListener('change', (e) => {
+  if (e.target.name !== 'typeTitle') return;
+  const wrap = document.getElementById('newTitleWrap');
+  if (wrap) wrap.style.display = e.target.value === '__nova__' ? '' : 'none';
 });
 
 document.addEventListener('submit', async (e) => {
