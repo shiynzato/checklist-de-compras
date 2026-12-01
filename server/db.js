@@ -162,6 +162,8 @@ CREATE TABLE IF NOT EXISTS notices (
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS notices_company ON notices (company_id, created_at);
+-- Destino: todos (sector e user_id vazios), um setor (sector) ou uma pessoa (user_id)
+ALTER TABLE notices ADD COLUMN IF NOT EXISTS user_id TEXT REFERENCES users(id) ON DELETE CASCADE;
 
 CREATE TABLE IF NOT EXISTS notice_reads (
   notice_id   TEXT NOT NULL REFERENCES notices(id) ON DELETE CASCADE,

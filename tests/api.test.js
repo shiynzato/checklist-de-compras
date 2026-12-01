@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '1.4.0');
+  assert.equal(r.data.version, '1.4.1');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.4.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.4.1');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -699,6 +699,22 @@ test('avisos: aparece ao entrar, só para quem deve, e só some depois de "Li e 
   assert.equal((await call('GET', '/api/admin/notices', joao)).status, 403, 'funcionário não vê o painel de avisos');
   assert.equal((await call('DELETE', `/api/admin/notices/${todos.data.id}`, caldinAdmin)).status, 200);
   assert.equal((await call('POST', '/api/admin/notices', caldinAdmin, { title: '', body: 'x' })).status, 400);
+});
+
+test('avisos para uma pessoa: só ela vê e confirma', async () => {
+  const p = await call('POST', '/api/admin/notices', caldinAdmin, {
+    title: 'Passe na sala da gerência', body: 'Assunto particular.', userId: joaoUserId,
+  });
+  assert.equal(p.status, 201, JSON.stringify(p.data));
+  assert.ok((await call('GET', '/api/notices/pending', joao)).data.notices.some((n) => n.id === p.data.id));
+  assert.ok(!(await call('GET', '/api/notices/pending', liaToken)).data.notices.some((n) => n.id === p.data.id), 'outra pessoa não vê');
+  const admin = (await call('GET', '/api/admin/notices', caldinAdmin)).data.notices.find((n) => n.id === p.data.id);
+  assert.equal(admin.target, 'pessoa');
+  assert.equal(admin.targetName, 'João Cozinha');
+  assert.deepEqual(admin.pending, ['João Cozinha']);
+  assert.equal((await call('POST', `/api/notices/${p.data.id}/read`, liaToken, {})).status, 404);
+  assert.equal((await call('POST', `/api/notices/${p.data.id}/read`, joao, {})).status, 200);
+  assert.equal((await call('DELETE', `/api/admin/notices/${p.data.id}`, caldinAdmin)).status, 200);
 });
 
 test('tarefa por período: fica em andamento até ser feita e alerta só no último dia', async () => {

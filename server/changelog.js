@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '1.4.1',
+    date: '2026-11-30',
+    time: '23:35',
+    changes: [
+      'Aviso com confirmação de leitura pode ser para todos, para um setor ou para uma pessoa específica.',
+    ],
+  },
+  {
     version: '1.4.0',
     date: '2026-11-30',
     time: '23:28',

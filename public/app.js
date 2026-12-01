@@ -1584,7 +1584,7 @@ function noticeAdminCard(n) {
   const total = n.read.length + n.pending.length;
   return `
   <div class="card pad notice-admin">
-    <div class="name">${esc(n.title)} <span class="tag">${n.sector ? esc(sectorLabel(n.sector)) : 'Todos'}</span></div>
+    <div class="name">${esc(n.title)} <span class="tag">${n.target === 'pessoa' ? `👤 ${esc(n.targetName || '')}` : n.target === 'setor' ? esc(sectorLabel(n.sector)) : 'Todos'}</span></div>
     <div class="min">${fmtDateTime(n.createdAt)} · lido por ${n.read.length} de ${total}</div>
     <p class="notice-text">${esc(n.body)}</p>
     ${n.pending.length
@@ -1600,7 +1600,11 @@ function noticeAdminCard(n) {
 
 Object.assign(ACT, {
   newNotice: () => {
-    const sectors = SECTOR_KEYS_UI.map((k) => `<option value="${k}">${esc(sectorLabel(k))}</option>`).join('');
+    const sectors = SECTOR_KEYS_UI.map((k) => `<option value="setor:${k}">${esc(sectorLabel(k))}</option>`).join('');
+    const people = (S.users || [])
+      .filter((u) => u.active)
+      .map((u) => `<option value="pessoa:${esc(u.id)}">${esc(u.name)}</option>`)
+      .join('');
     openModal(
       'Novo aviso',
       `<label>Título
@@ -1610,13 +1614,19 @@ Object.assign(ACT, {
          <textarea name="body" required maxlength="2000" placeholder="Escreva a informação completa"></textarea>
        </label>
        <label>Para quem
-         <select name="sector"><option value="">Todos os funcionários</option>${sectors}</select>
+         <select name="target">
+           <option value="">Todos os funcionários</option>
+           <optgroup label="Setor">${sectors}</optgroup>
+           <optgroup label="Pessoa">${people}</optgroup>
+         </select>
        </label>`,
       async (fd) => {
+        const [kind, id] = String(fd.get('target') || '').split(':');
         await api('POST', '/api/admin/notices', {
           title: fd.get('title'),
           body: fd.get('body'),
-          sector: fd.get('sector') || null,
+          sector: kind === 'setor' ? id : null,
+          userId: kind === 'pessoa' ? id : null,
         });
         await loadTab();
       }
