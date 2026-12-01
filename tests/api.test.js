@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '1.5.1');
+  assert.equal(r.data.version, '1.6.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.5.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.6.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -738,6 +738,64 @@ test('cadastro do funcionário: endereço e celular (só números, com DDD)', as
   const editada = (await call('GET', '/api/admin/users', caldinAdmin)).data.users.find((x) => x.username === 'rita');
   assert.equal(editada.address, 'Av. Central, 5');
   assert.equal(editada.phone, '11999998888');
+});
+
+test('presença: só o administrador; freelancer com valor por dia; relatório; limpar marcação', async () => {
+  const hoje = todayISO();
+  // Só o administrador acessa
+  assert.equal((await call('GET', '/api/admin/presenca', joao)).status, 403, 'funcionário não vê');
+  assert.equal((await call('GET', '/api/admin/presenca', supervisorToken)).status, 403, 'supervisor não vê');
+
+  // Cadastro de freelancer
+  assert.equal((await call('POST', '/api/admin/freelancers', caldinAdmin, {
+    name: 'Freela Bom', phone: '11 98888-7777', address: 'Rua A, 10', defaultAmount: 150, notes: 'Ótimo na cozinha',
+  })).status, 201);
+  assert.equal((await call('POST', '/api/admin/freelancers', caldinAdmin, { name: 'X', phone: '12', defaultAmount: 1 })).status, 400, 'celular inválido');
+  const fl = (await call('GET', '/api/admin/freelancers', caldinAdmin)).data.freelancers.find((f) => f.name === 'Freela Bom');
+  assert.equal(fl.phone, '11988887777');
+
+  // Marca presença do freelancer com valor do dia (feriado) e do funcionário
+  const day = await call('PUT', '/api/admin/presenca', caldinAdmin, {
+    date: hoje, personType: 'freelancer', personId: fl.id, status: 'presente', amount: 220, note: 'feriado',
+  });
+  assert.equal(day.status, 200, JSON.stringify(day.data));
+  assert.equal((await call('PUT', '/api/admin/presenca', caldinAdmin, {
+    date: hoje, personType: 'funcionario', personId: joaoUserId, status: 'presente',
+  })).status, 200);
+  assert.equal((await call('PUT', '/api/admin/presenca', caldinAdmin, {
+    date: hoje, personType: 'freelancer', personId: fl.id, status: 'presente', amount: -5,
+  })).status, 400, 'valor negativo recusado');
+
+  const dia = (await call('GET', `/api/admin/presenca?date=${hoje}`, caldinAdmin)).data;
+  const f = dia.freelancers.find((x) => x.id === fl.id);
+  assert.equal(f.status, 'presente');
+  assert.equal(f.amount, 220);
+  assert.equal(f.note, 'feriado');
+  assert.equal(dia.employees.find((e) => e.id === joaoUserId).status, 'presente');
+
+  // Relatório do período: dias e total do freelancer
+  const rel = (await call('GET', `/api/admin/presenca/relatorio?from=${hoje}&to=${hoje}`, caldinAdmin)).data;
+  const rf = rel.freelancers.find((x) => x.name === 'Freela Bom');
+  assert.equal(rf.days, 1);
+  assert.equal(rf.total, 220);
+  assert.ok(rel.employees.some((e) => e.name === 'João Cozinha' && e.days === 1));
+  assert.equal((await call('GET', `/api/admin/presenca/relatorio?from=${hoje}&to=${shiftDays(-3)}`, caldinAdmin)).status, 400);
+
+  // Ausente e limpar marcação
+  assert.equal((await call('PUT', '/api/admin/presenca', caldinAdmin, {
+    date: hoje, personType: 'funcionario', personId: joaoUserId, status: 'ausente',
+  })).status, 200);
+  assert.equal((await call('GET', `/api/admin/presenca?date=${hoje}`, caldinAdmin)).data.employees.find((e) => e.id === joaoUserId).status, 'ausente');
+  assert.equal((await call('PUT', '/api/admin/presenca', caldinAdmin, {
+    date: hoje, personType: 'freelancer', personId: fl.id, status: null,
+  })).status, 200);
+  assert.equal((await call('GET', `/api/admin/presenca?date=${hoje}`, caldinAdmin)).data.freelancers.find((x) => x.id === fl.id).status, null);
+
+  // Desativar freelancer: some da lista do dia
+  assert.equal((await call('PUT', `/api/admin/freelancers/${fl.id}`, caldinAdmin, {
+    name: 'Freela Bom', phone: '11988887777', address: 'Rua A, 10', defaultAmount: 150, notes: '', active: false,
+  })).status, 200);
+  assert.ok(!(await call('GET', `/api/admin/presenca?date=${hoje}`, caldinAdmin)).data.freelancers.some((x) => x.id === fl.id));
 });
 
 test('tarefa por período: fica em andamento até ser feita e alerta só no último dia', async () => {

@@ -255,6 +255,7 @@ b { font-weight: 700; }
 .notice-admin .notice-text { font-size: .95rem; margin: 6px 0; }
 .pending-list { color: var(--danger); font-size: .9rem; margin-top: 6px; }
 .ok-text { color: var(--ok); font-weight: 600; margin-top: 6px; }
+.item .extra input[type="number"] { text-align: left; }
 .changes { margin: 0; padding-left: 20px; }
 .changes li { margin: 6px 0; }
 .min-chip {

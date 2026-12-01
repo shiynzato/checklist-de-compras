@@ -18,6 +18,7 @@ const { registerTaskRoutes, todayISO: todayBrasilia } = require('./tasks');
 const { CHANGELOG } = require('./changelog');
 const { registerFichaRoutes } = require('./fichas');
 const { registerNoticeRoutes } = require('./avisos');
+const { registerPresencaRoutes } = require('./presenca');
 const { version: APP_VERSION } = require('../package.json');
 
 // Admin e supervisor veem tudo da empresa; supervisor não gerencia usuários nem registros
@@ -701,6 +702,9 @@ function createApp({ pool }) {
     await audit(req.user, 'senha_redefinida_plataforma', `${username} (empresa ${req.params.id})`);
     res.json({ ok: true });
   });
+
+  // ---------- presença (somente administrador) ----------
+  registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, audit });
 
   // ---------- avisos com confirmação de leitura ----------
   registerNoticeRoutes(app, { pool, auth, requireRole, requireCompany, audit });

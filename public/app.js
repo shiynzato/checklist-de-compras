@@ -72,6 +72,12 @@ const S = {
   reports: null,
   fichas: null, // fichas técnicas e itens disponíveis
   notices: null, // gestor: avisos e quem leu
+  presenca: null, // administrador: presença do dia
+  presencaDate: todayISO(),
+  presencaView: 'dia', // dia | freelas | relatorio
+  presencaRange: { from: `${todayISO().slice(0, 8)}01`, to: todayISO() },
+  presencaReport: null,
+  freelancersAdmin: null,
   about: null, // administrador: versão e histórico
   version: null, // versão mostrada na tela de entrada
 };
@@ -159,6 +165,10 @@ async function loadTab() {
     case 'fichas':
       S.fichas = await api('GET', '/api/fichas');
       break;
+    case 'presenca':
+      S.presenca = await api('GET', `/api/admin/presenca?date=${S.presencaDate}`);
+      S.freelancersAdmin = (await api('GET', '/api/admin/freelancers')).freelancers;
+      break;
     case 'painel': {
       const [alerts, board, tasks, users, types, notices] = await Promise.all([
         api('GET', '/api/tasks/alerts'),
@@ -225,7 +235,7 @@ function tabsFor(user) {
     ['reports', 'Relatórios', '📊'],
   ];
   if (user.role === 'admin') {
-    tabs.push(['users', 'Usuários', '👥'], ['logs', 'Registros', '📜'], ['sobre', 'Sobre', 'ℹ️']);
+    tabs.push(['presenca', 'Presença', '🗓️'], ['users', 'Usuários', '👥'], ['logs', 'Registros', '📜'], ['sobre', 'Sobre', 'ℹ️']);
   }
   tabs.push(['account', 'Conta', '👤']);
   return tabs;
@@ -1540,6 +1550,267 @@ Object.assign(ACT, {
     await loadTab();
     render();
   },
+});
+
+// ================= presença (somente administrador; uso interno) =================
+Object.assign(ACTION_LABELS, {
+  presenca_marcada: 'Marcou presença',
+  presenca_limpa: 'Limpou marcação de presença',
+  freelancer_criado: 'Cadastrou freelancer',
+  freelancer_editado: 'Editou freelancer',
+  freelancer_desativado: 'Desativou freelancer',
+});
+
+const money = (v) => `R$ ${Number(v || 0).toFixed(2).replace('.', ',')}`;
+
+function presSeg() {
+  const opts = [
+    ['dia', 'Dia'],
+    ['freelas', 'Freelancers'],
+    ['relatorio', 'Relatório'],
+  ];
+  return `<div class="seg">${opts
+    .map(([k, l]) => `<button class="${S.presencaView === k ? 'on' : ''}" data-act="presView" data-key="${k}">${l}</button>`)
+    .join('')}</div>`;
+}
+
+function presStatusBtns(type, id, status) {
+  const b = (st, label, cls) =>
+    `<button class="btn small ${cls} ${status === st ? 'on' : ''}" data-act="presMark" data-type="${type}" data-id="${id}" data-status="${st}">${label}</button>`;
+  return `<div class="btns">${b('presente', '✓ Presente', 'ok')}${b('ausente', '✕ Ausente', '')}</div>`;
+}
+
+function presFuncRow(e) {
+  return `
+  <div class="row">
+    <div style="flex:1; min-width:0">
+      <div class="name">${esc(e.name)}</div>
+      <div class="min">${e.status === 'presente' ? 'presente' : e.status === 'ausente' ? 'ausente' : 'sem marcação'}${e.note ? ` · ${esc(e.note)}` : ''}</div>
+    </div>
+    ${presStatusBtns('funcionario', e.id, e.status)}
+  </div>`;
+}
+
+function presFreeRow(f) {
+  const amount = f.amount ?? f.defaultAmount;
+  return `
+  <article class="item ${f.status === 'presente' ? 'st-tem' : ''}">
+    <div class="name">${esc(f.name)} ${f.status === 'presente' ? `<span class="tag green">${money(f.amount)}</span>` : ''}</div>
+    <div class="min">${f.phone ? `📱 ${esc(f.phone)}` : ''}${f.address ? ` · 📍 ${esc(f.address)}` : ''}</div>
+    ${presStatusBtns('freelancer', f.id, f.status)}
+    ${f.status === 'presente' ? `
+      <div class="extra">
+        <input id="amt-${f.id}" type="number" min="0" step="0.01" inputmode="decimal" value="${amount ?? ''}" aria-label="Valor do dia" data-pres-save="${f.id}">
+        <input id="note-${f.id}" value="${esc(f.note || '')}" placeholder="ex.: feriado, domingo, bônus" aria-label="Observação" data-pres-save="${f.id}">
+      </div>` : ''}
+  </article>`;
+}
+
+function viewPresenca() {
+  if (S.presencaView === 'relatorio') return `${presSeg()}${viewPresRelatorio()}`;
+  if (S.presencaView === 'freelas') return `${presSeg()}${viewFreelas()}`;
+  const d = S.presenca;
+  if (!d) return `${presSeg()}<p class="muted pad">Carregando…</p>`;
+  const isToday = d.date === todayISO();
+  const presentesF = d.freelancers.filter((f) => f.status === 'presente');
+  const totalDia = presentesF.reduce((s, f) => s + (f.amount || 0), 0);
+  return `
+  <div class="pad-top">
+    <h2>Presença</h2>
+    <p class="muted">Uso interno do administrador. Este registro não é ponto eletrônico.</p>
+  </div>
+  ${presSeg()}
+  <div class="datebar">
+    <button class="btn icon" data-act="presDay" data-delta="-1" aria-label="Dia anterior">‹</button>
+    <input type="date" id="presDate" value="${esc(d.date)}">
+    <button class="btn icon" data-act="presDay" data-delta="1" aria-label="Próximo dia">›</button>
+    ${isToday ? '' : '<button class="btn small" data-act="presToday">Hoje</button>'}
+  </div>
+  <p class="muted">Freelancers presentes: <b>${presentesF.length}</b> · total do dia: <b>${money(totalDia)}</b></p>
+  <section class="group">
+    <h3>Funcionários <span>${d.employees.filter((e) => e.status === 'presente').length}/${d.employees.length}</span></h3>
+    ${d.employees.map(presFuncRow).join('') || '<p class="muted">Nenhum funcionário cadastrado.</p>'}
+  </section>
+  <section class="group">
+    <h3>Freelancers <span>${presentesF.length}/${d.freelancers.length}</span></h3>
+    ${d.freelancers.map(presFreeRow).join('') || '<p class="muted">Nenhum freelancer ativo. Cadastre em "Freelancers".</p>'}
+  </section>`;
+}
+
+function viewFreelas() {
+  const list = S.freelancersAdmin;
+  if (!list) return '<p class="muted pad">Carregando…</p>';
+  return `
+  <div class="row-between pad-top">
+    <h2>Freelancers</h2>
+    <button class="btn primary small" data-act="newFreela">+ Novo</button>
+  </div>
+  <p class="muted">Cadastre nome, celular e endereço. O valor do dia é ajustado na aba Dia (feriado, domingo, bônus).</p>
+  ${list.length ? list.map((f) => `
+    <div class="row ${f.active ? '' : 'off'}" data-act="editFreela" data-id="${f.id}">
+      <div style="min-width:0">
+        <div class="name">${esc(f.name)} ${f.active ? '' : '<span class="tag red">inativo</span>'}</div>
+        <div class="min">${f.phone ? `📱 ${esc(f.phone)}` : 'sem celular'} · valor padrão ${money(f.defaultAmount)}</div>
+        ${f.address ? `<div class="min">📍 ${esc(f.address)}</div>` : ''}
+        ${f.notes ? `<div class="min">${esc(f.notes)}</div>` : ''}
+      </div>
+    </div>`).join('') : '<div class="card pad center">Nenhum freelancer cadastrado.</div>'}
+  `;
+}
+
+function freelaForm(f) {
+  const v = f || { name: '', phone: '', address: '', defaultAmount: 0, notes: '', active: true };
+  return `
+    <label>Nome <input name="name" required maxlength="100" value="${esc(v.name)}"></label>
+    <label>Celular com WhatsApp <input name="phone" type="tel" inputmode="tel" maxlength="20" value="${esc(v.phone)}" placeholder="DDD + número"></label>
+    <label>Endereço <input name="address" maxlength="200" value="${esc(v.address)}"></label>
+    <label>Valor padrão por dia (R$) <input name="defaultAmount" type="number" min="0" step="0.01" inputmode="decimal" value="${v.defaultAmount}"></label>
+    <label>Observações (opcional) <input name="notes" maxlength="300" value="${esc(v.notes)}" placeholder="ex.: bom na cozinha"></label>
+    ${f ? `<label class="chk"><input type="checkbox" name="active" ${v.active ? 'checked' : ''}> Ativo</label>` : ''}
+  `;
+}
+
+function viewPresRelatorio() {
+  const r = S.presencaReport;
+  const range = S.presencaRange;
+  const form = `
+  <form id="presReportForm" class="card pad form pad-top">
+    <h2>Relatório de presença</h2>
+    <label>De <input name="from" type="date" required value="${esc(range.from)}"></label>
+    <label>Até <input name="to" type="date" required value="${esc(range.to)}"></label>
+    <button class="btn primary block" type="submit">Gerar relatório</button>
+  </form>`;
+  if (!r) return `${form}<p class="muted pad">Escolha o período e gere o relatório.</p>`;
+  const totalGeral = r.freelancers.reduce((s, f) => s + f.total, 0);
+  return `${form}
+  <section class="group">
+    <h3>Freelancers <span>${money(totalGeral)}</span></h3>
+    ${r.freelancers.length ? r.freelancers.map((f) => `
+      <div class="card pad" style="margin:8px 0">
+        <div class="name">${esc(f.name)} <span class="tag green">${money(f.total)}</span></div>
+        <div class="min">${f.days} dia(s)${f.phone ? ` · 📱 ${esc(f.phone)}` : ''}</div>
+        ${f.entries.map((e) => `<div class="when">${fmtDate(e.date)} · ${money(e.amount)}${e.note ? ` · ${esc(e.note)}` : ''}</div>`).join('')}
+      </div>`).join('') : '<p class="muted">Nenhum freelancer presente no período.</p>'}
+  </section>
+  <section class="group">
+    <h3>Funcionários <span>${r.employees.length}</span></h3>
+    ${r.employees.length ? r.employees.map((e) => `
+      <div class="card pad" style="margin:8px 0">
+        <div class="name">${esc(e.name)} <span class="tag">${e.days} dia(s)</span></div>
+        <div class="when">${e.dates.map((d) => fmtDate(d)).join(' · ')}</div>
+      </div>`).join('') : '<p class="muted">Nenhuma presença marcada no período.</p>'}
+  </section>`;
+}
+
+Object.assign(VIEWS, { presenca: viewPresenca });
+
+Object.assign(ACT, {
+  presView: async (el) => {
+    S.presencaView = el.dataset.key;
+    if (S.presencaView === 'relatorio' && !S.presencaReport) await loadPresReport();
+    if (S.presencaView !== 'dia' && !S.freelancersAdmin) await loadTab();
+    render();
+  },
+
+  presDay: async (el) => {
+    S.presencaDate = shiftDate(S.presenca.date, Number(el.dataset.delta));
+    await loadTab();
+    render();
+  },
+
+  presToday: async () => {
+    S.presencaDate = todayISO();
+    await loadTab();
+    render();
+  },
+
+  presMark: async (el) => {
+    const { type, id, status } = el.dataset;
+    const d = S.presenca;
+    const row = type === 'funcionario' ? d.employees.find((x) => x.id === id) : d.freelancers.find((x) => x.id === id);
+    const next = row.status === status ? null : status;
+    const body = { date: d.date, personType: type, personId: id, status: next };
+    if (type === 'freelancer' && next === 'presente') {
+      const amt = document.getElementById(`amt-${id}`);
+      const note = document.getElementById(`note-${id}`);
+      body.amount = amt ? amt.value : row.defaultAmount;
+      body.note = note ? note.value : '';
+    }
+    await api('PUT', '/api/admin/presenca', body);
+    await loadTab();
+    render();
+  },
+
+  newFreela: () => {
+    openModal('Novo freelancer', freelaForm(null), async (fd) => {
+      await api('POST', '/api/admin/freelancers', freelaBody(fd));
+      await loadTab();
+    });
+  },
+
+  editFreela: (el) => {
+    const f = S.freelancersAdmin.find((x) => x.id === el.dataset.id);
+    openModal('Editar freelancer', freelaForm(f), async (fd) => {
+      await api('PUT', `/api/admin/freelancers/${f.id}`, { ...freelaBody(fd), active: fd.has('active') });
+      await loadTab();
+    });
+  },
+});
+
+function freelaBody(fd) {
+  return {
+    name: fd.get('name'),
+    phone: fd.get('phone') || '',
+    address: fd.get('address') || '',
+    defaultAmount: Number(fd.get('defaultAmount') || 0),
+    notes: fd.get('notes') || '',
+  };
+}
+
+async function loadPresReport() {
+  const r = S.presencaRange;
+  S.presencaReport = await api('GET', `/api/admin/presenca/relatorio?from=${r.from}&to=${r.to}`);
+}
+
+// Data da presença e valores do freelancer salvos ao mudar um campo
+document.addEventListener('change', async (e) => {
+  const el = e.target;
+  try {
+    if (el.id === 'presDate') {
+      S.presencaDate = el.value || todayISO();
+      await loadTab();
+      render();
+    } else if (el.dataset.presSave) {
+      const id = el.dataset.presSave;
+      const amt = document.getElementById(`amt-${id}`);
+      const note = document.getElementById(`note-${id}`);
+      await api('PUT', '/api/admin/presenca', {
+        date: S.presenca.date,
+        personType: 'freelancer',
+        personId: id,
+        status: 'presente',
+        amount: amt ? amt.value : 0,
+        note: note ? note.value : '',
+      });
+      await loadTab();
+      render();
+    }
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+});
+
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'presReportForm') return;
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  S.presencaRange = { from: fd.get('from'), to: fd.get('to') };
+  try {
+    await loadPresReport();
+    render();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 });
 
 // ================= avisos com confirmação de leitura =================

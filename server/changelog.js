@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '1.6.0',
+    date: '2026-11-30',
+    time: '23:55',
+    changes: [
+      'Tela Presença (somente administrador, uso interno): marca presente ou ausente por dia para funcionários e freelancers.',
+      'Cadastro de freelancers com nome, celular, endereço e valor padrão por dia; o valor e uma observação (feriado, domingo, bônus) podem ser ajustados em cada dia.',
+      'Relatório de presença por período: dias de cada pessoa e total pago a cada freelancer.',
+    ],
+  },
+  {
     version: '1.5.1',
     date: '2026-11-30',
     time: '23:42',

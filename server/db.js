@@ -155,6 +155,33 @@ CREATE INDEX IF NOT EXISTS audit_company ON audit_log (company_id, created_at);
 ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 
+-- Presença (uso interno do administrador): freelancers e registro de quem esteve na empresa em cada dia
+CREATE TABLE IF NOT EXISTS freelancers (
+  id              TEXT PRIMARY KEY,
+  company_id      TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  name            TEXT NOT NULL,
+  phone           TEXT NOT NULL DEFAULT '',
+  address         TEXT NOT NULL DEFAULT '',
+  default_amount  NUMERIC(10,2) NOT NULL DEFAULT 0,
+  notes           TEXT NOT NULL DEFAULT '',
+  active          BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS attendance (
+  id            TEXT PRIMARY KEY,
+  company_id    TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  check_date    DATE NOT NULL,
+  person_type   TEXT NOT NULL CHECK (person_type IN ('funcionario', 'freelancer')),
+  person_id     TEXT NOT NULL,
+  status        TEXT NOT NULL CHECK (status IN ('presente', 'ausente')),
+  amount        NUMERIC(10,2) NOT NULL DEFAULT 0, -- valor do dia (freelancer)
+  note          TEXT NOT NULL DEFAULT '',         -- ex.: feriado, domingo, bônus
+  marked_by     TEXT REFERENCES users(id) ON DELETE SET NULL,
+  marked_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (company_id, check_date, person_type, person_id)
+);
+
 -- Avisos que precisam de confirmação de leitura (ex.: ordem ou alteração passada à equipe)
 CREATE TABLE IF NOT EXISTS notices (
   id          TEXT PRIMARY KEY,
