@@ -300,7 +300,7 @@ function itemCard(i) {
   return `
   <article class="item ${i.status ? `st-${i.status}` : ''}">
     <div class="name">${esc(i.name)} ${badges}</div>
-    ${i.minimum ? `<div class="min">Mínimo: ${esc(i.minimum)}</div>` : ''}
+    ${i.minimum ? `<div class="min-chip">Mínimo: ${esc(i.minimum)}</div>` : ''}
     <div class="btns">${buttons}</div>
     ${extra}
     ${who}
@@ -379,7 +379,7 @@ function viewItems() {
         <div class="row ${i.active ? '' : 'off'}" data-act="editItem" data-id="${i.id}">
           <div>
             <div class="name">${esc(i.name)} ${i.kind === 'tarefa' ? '<span class="tag">tarefa</span>' : ''} ${i.assignedUserName ? `<span class="tag">👤 ${esc(i.assignedUserName)}</span>` : ''} ${i.active ? '' : '<span class="tag red">inativo</span>'}</div>
-            <div class="min">${i.minimum ? esc(i.minimum) + ' · ' : ''}${i.days.map((x) => WD[x]).join(' ')}</div>
+            <div class="min">${i.minimum ? `<span class="min-chip">Mín.: ${esc(i.minimum)}</span>` : 'sem quantidade mínima'}</div>
           </div>
         </div>`).join('')}
     </section>`;
@@ -576,13 +576,9 @@ function itemForm(item) {
       <input name="group" list="groupList" maxlength="100" value="${esc(v.group)}">
       <datalist id="groupList">${groups.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
     </label>
-    <label>Mínimo (texto livre)
-      <input name="minimum" maxlength="100" value="${esc(v.minimum)}" placeholder="ex.: 2 pacotes">
+    <label>Quantidade mínima desejada
+      <input name="minimum" maxlength="100" value="${esc(v.minimum)}" placeholder="ex.: 2 pacotes, 10 unidades">
     </label>
-    <fieldset>
-      <legend>Dias em que aparece</legend>
-      <div class="days">${WD.map((d, i) => `<label class="chk"><input type="checkbox" name="days" value="${i}" ${v.days.includes(i) ? 'checked' : ''}> ${d}</label>`).join('')}</div>
-    </fieldset>
     <label>Quem confere
       <select name="assignedUserId">
         <option value="">Todos do setor</option>
@@ -787,7 +783,6 @@ function itemBody(fd) {
     name: fd.get('name'),
     group: fd.get('group'),
     minimum: fd.get('minimum'),
-    days: fd.getAll('days').map(Number),
     assignedUserId: fd.get('assignedUserId') || null,
   };
 }

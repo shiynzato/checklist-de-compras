@@ -232,6 +232,11 @@ b { font-weight: 700; }
 .alert .alert-msg { font-weight: 700; font-size: .9rem; margin-top: 4px; color: var(--buy); }
 .alert.red .alert-msg { color: var(--danger); }
 .danger-title { color: var(--danger); }
+.min-chip {
+  display: inline-block; align-self: flex-start; margin-top: 6px;
+  background: var(--primary-soft); color: var(--primary); font-weight: 700; font-size: .92rem;
+  padding: 4px 10px; border-radius: 999px;
+}
 .item.st-urgent { border-left: 4px solid var(--danger); }
 .bottom { overflow-x: auto; }
 .bottom button { min-width: 64px; }

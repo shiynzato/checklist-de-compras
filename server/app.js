@@ -201,7 +201,7 @@ function createApp({ pool }) {
     const sector = req.query.sector ? String(req.query.sector) : null;
     if (sector && !SECTOR_KEYS.includes(sector)) throw httpError(400, 'Setor inválido');
 
-    const params = [req.user.companyId, date, dayBit(date)];
+    const params = [req.user.companyId, date];
     const vis = visibility(req.user, params);
     params.push(sector);
     const sectorSql = `($${params.length}::text IS NULL OR i.sector = $${params.length})`;
@@ -214,7 +214,7 @@ function createApp({ pool }) {
          LEFT JOIN checks c ON c.item_id = i.id AND c.check_date = $2
                            AND (c.confirmed_at IS NULL OR c.bought) -- enviado e ainda não comprado = checklist limpo
          LEFT JOIN users u ON u.id = c.checked_by
-        WHERE i.company_id = $1 AND i.active AND (i.days & $3) <> 0
+        WHERE i.company_id = $1 AND i.active
           AND ${vis} AND ${sectorSql}
         ORDER BY i.sector, i.sort_order, i.name`,
       params
@@ -475,7 +475,6 @@ function createApp({ pool }) {
     if (!SECTOR_KEYS.includes(sector)) throw httpError(400, 'Setor inválido');
     if (!KINDS.includes(kind)) throw httpError(400, 'Tipo inválido');
     if (!name) throw httpError(400, 'Informe o nome do item');
-    if (!days.length) throw httpError(400, 'Escolha ao menos um dia da semana');
     if (assignedUserId) {
       const { rows } = await pool.query(
         'SELECT 1 FROM users WHERE id = $1 AND company_id = $2 AND role IN (\'admin\',\'supervisor\',\'user\')',
@@ -483,7 +482,8 @@ function createApp({ pool }) {
       );
       if (!rows[0]) throw httpError(400, 'Funcionário inválido');
     }
-    return { sector, kind, name, group, minimum, days: daysToMask(days), assignedUserId };
+    // Sem dias da semana escolhidos, o item aparece todos os dias
+    return { sector, kind, name, group, minimum, days: days.length ? daysToMask(days) : ALL_DAYS, assignedUserId };
   }
 
   app.get('/api/admin/items', auth, requireRole(...SEES_ALL), async (req, res) => {

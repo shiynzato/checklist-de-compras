@@ -143,7 +143,7 @@ test('admin cria funcionários, item personalizado e controla permissões', asyn
   const noDays = await call('POST', '/api/admin/items', caldinAdmin, {
     sector: 'cozinha', kind: 'estoque', name: 'Teste', group: 'x', days: [],
   });
-  assert.equal(noDays.status, 400);
+  assert.equal(noDays.status, 201, 'sem dias escolhidos, o item vale todos os dias');
 
   const created = await call('POST', '/api/admin/items', caldinAdmin, {
     sector: 'cozinha', kind: 'estoque', name: 'Macarrão de teste (pessoal)', group: 'Gerais para produção',
