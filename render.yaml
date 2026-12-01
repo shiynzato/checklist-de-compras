@@ -1,0 +1,24 @@
+# Configuração para o Render (Blueprint).
+# Os valores secretos (DATABASE_URL, SUPERADMIN_*) NÃO ficam aqui:
+# o Render pede para você preenchê-los no painel na primeira vez.
+
+services:
+  - type: web
+    name: checklist-compras
+    runtime: node
+    region: oregon
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DB_POOL_MAX
+        value: "5"
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPERADMIN_USER
+        sync: false
+      - key: SUPERADMIN_PASSWORD
+        sync: false

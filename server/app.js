@@ -1,0 +1,589 @@
+'use strict';
+
+const crypto = require('crypto');
+const path = require('path');
+const express = require('express');
+const { hashPassword, verifyPassword, newToken, tokenHash } = require('./auth');
+const {
+  SECTORS,
+  SECTOR_KEYS,
+  KINDS,
+  ALL_DAYS,
+  dayBit,
+  daysToMask,
+  maskToDays,
+} = require('./constants');
+const { TEMPLATE } = require('./template');
+
+const SESSION_DAYS = 30;
+const USERNAME_RE = /^[a-z0-9._-]{2,30}$/;
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const newId = () => crypto.randomUUID();
+
+function httpError(status, message) {
+  const e = new Error(message);
+  e.status = status;
+  return e;
+}
+
+function isValidDate(s) {
+  return DATE_RE.test(String(s || '')) && !Number.isNaN(new Date(`${s}T12:00:00`).getTime());
+}
+
+function todayISO() {
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+function parseSectors(text) {
+  return String(text || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => SECTOR_KEYS.includes(s));
+}
+
+function publicUser(u) {
+  return {
+    id: u.id,
+    username: u.username,
+    name: u.name,
+    role: u.role,
+    companyId: u.company_id ?? u.companyId ?? null,
+    companyName: u.company_name ?? u.companyName ?? null,
+    sectors: Array.isArray(u.sectors) ? u.sectors : parseSectors(u.sectors),
+    canBuy: !!(u.can_buy ?? u.canBuy),
+  };
+}
+
+// Cria o modelo padrão dentro de uma empresa (usa uma transação do cliente)
+async function insertTemplate(client, companyId) {
+  let order = 0;
+  for (const it of TEMPLATE) {
+    await client.query(
+      `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+      [newId(), companyId, it.sector, it.group, it.kind, it.name, it.minimum, ALL_DAYS, order++]
+    );
+  }
+}
+
+// Monta o filtro de quais itens o usuário enxerga:
+// admin vê tudo; demais veem os itens do(s) setor(es) dele + os itens personalizados para ele.
+function visibility(user, params, alias = 'i') {
+  if (user.role === 'admin') return 'TRUE';
+  params.push(user.id);
+  const pUser = params.length;
+  params.push(user.sectors);
+  const pSectors = params.length;
+  return `(${alias}.assigned_user_id = $${pUser} OR (${alias}.assigned_user_id IS NULL AND ${alias}.sector = ANY($${pSectors}::text[])))`;
+}
+
+function createApp({ pool }) {
+  const app = express();
+  app.use(express.json({ limit: '200kb' }));
+  app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
+
+  // ---------- helpers de auth / log ----------
+  async function auth(req, res, next) {
+    const header = req.headers.authorization || '';
+    const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
+    if (!token) throw httpError(401, 'Não autenticado');
+    const { rows } = await pool.query(
+      `SELECT u.id, u.company_id, u.username, u.name, u.role, u.sectors, u.can_buy, u.active,
+              c.name AS company_name, c.active AS company_active
+         FROM sessions s
+         JOIN users u ON u.id = s.user_id
+         LEFT JOIN companies c ON c.id = u.company_id
+        WHERE s.token_hash = $1 AND s.expires_at > now()`,
+      [tokenHash(token)]
+    );
+    const r = rows[0];
+    if (!r || !r.active || (r.company_id && !r.company_active)) {
+      throw httpError(401, 'Sessão expirada. Entre novamente.');
+    }
+    req.user = {
+      id: r.id,
+      companyId: r.company_id,
+      username: r.username,
+      name: r.name,
+      role: r.role,
+      sectors: parseSectors(r.sectors),
+      canBuy: r.role === 'admin' || r.can_buy,
+      companyName: r.company_name,
+      token,
+    };
+    next();
+  }
+
+  const requireRole = (...roles) => (req, res, next) =>
+    roles.includes(req.user.role) ? next() : next(httpError(403, 'Sem permissão para esta ação'));
+
+  const requireCompany = (req) => {
+    if (!req.user.companyId) throw httpError(403, 'Esta área é só para empresas');
+  };
+
+  async function audit(user, action, detail = '') {
+    await pool.query(
+      `INSERT INTO audit_log (company_id, user_id, username, action, detail) VALUES ($1,$2,$3,$4,$5)`,
+      [user.companyId ?? null, user.id ?? null, user.username ?? null, action, String(detail).slice(0, 500)]
+    );
+  }
+
+  // ---------- saúde / sessão ----------
+  app.get('/api/health', (req, res) => res.json({ ok: true }));
+
+  app.post('/api/login', async (req, res) => {
+    const company = String(req.body.company || '').trim().toLowerCase();
+    const username = String(req.body.username || '').trim().toLowerCase();
+    const password = String(req.body.password || '');
+    if (!username || !password) throw httpError(400, 'Informe usuário e senha');
+
+    const { rows } = await pool.query(
+      `SELECT u.*, c.active AS company_active, c.name AS company_name
+         FROM users u
+         LEFT JOIN companies c ON c.id = u.company_id
+        WHERE u.username = $1 AND ${company ? 'c.slug = $2' : 'u.company_id IS NULL'}`,
+      company ? [username, company] : [username]
+    );
+    const u = rows[0];
+    if (!u || !verifyPassword(password, u.password_hash) || !u.active || (u.company_id && !u.company_active)) {
+      throw httpError(401, 'Empresa, usuário ou senha inválidos');
+    }
+
+    await pool.query('DELETE FROM sessions WHERE expires_at < now()');
+    const token = newToken();
+    await pool.query('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1,$2,$3)', [
+      tokenHash(token),
+      u.id,
+      new Date(Date.now() + SESSION_DAYS * 864e5),
+    ]);
+    const user = publicUser({ ...u, company_name: u.company_name });
+    await audit({ id: u.id, companyId: u.company_id, username: u.username }, 'login');
+    res.json({ token, user });
+  });
+
+  app.post('/api/logout', auth, async (req, res) => {
+    await pool.query('DELETE FROM sessions WHERE token_hash = $1', [tokenHash(req.user.token)]);
+    await audit(req.user, 'logout');
+    res.json({ ok: true });
+  });
+
+  app.get('/api/me', auth, (req, res) => {
+    res.json({ user: publicUser({ ...req.user, companyId: req.user.companyId }) });
+  });
+
+  app.post('/api/me/password', auth, async (req, res) => {
+    const current = String(req.body.current || '');
+    const next = String(req.body.new || '');
+    if (next.length < 6) throw httpError(400, 'A nova senha precisa ter pelo menos 6 caracteres');
+    const { rows } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
+    if (!verifyPassword(current, rows[0].password_hash)) throw httpError(400, 'Senha atual incorreta');
+    await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hashPassword(next), req.user.id]);
+    await audit(req.user, 'senha_alterada');
+    res.json({ ok: true });
+  });
+
+  // ---------- checklist do dia ----------
+  app.get('/api/checklist', auth, async (req, res) => {
+    requireCompany(req);
+    const date = isValidDate(req.query.date) ? req.query.date : todayISO();
+    const sector = req.query.sector ? String(req.query.sector) : null;
+    if (sector && !SECTOR_KEYS.includes(sector)) throw httpError(400, 'Setor inválido');
+
+    const params = [req.user.companyId, date, dayBit(date)];
+    const vis = visibility(req.user, params);
+    params.push(sector);
+    const sectorSql = `($${params.length}::text IS NULL OR i.sector = $${params.length})`;
+
+    const { rows } = await pool.query(
+      `SELECT i.id, i.sector, i.group_name, i.kind, i.name, i.minimum,
+              (i.assigned_user_id IS NOT NULL) AS personal,
+              c.status, c.qty, c.note, c.checked_at, c.bought, u.name AS checked_by_name
+         FROM items i
+         LEFT JOIN checks c ON c.item_id = i.id AND c.check_date = $2
+         LEFT JOIN users u ON u.id = c.checked_by
+        WHERE i.company_id = $1 AND i.active AND (i.days & $3) <> 0
+          AND ${vis} AND ${sectorSql}
+        ORDER BY i.sector, i.sort_order, i.name`,
+      params
+    );
+
+    res.json({
+      date,
+      sectors: req.user.role === 'admin' ? SECTORS : SECTORS.filter((s) => req.user.sectors.includes(s.key)),
+      items: rows.map((r) => ({
+        id: r.id,
+        sector: r.sector,
+        group: r.group_name,
+        kind: r.kind,
+        name: r.name,
+        minimum: r.minimum,
+        personal: r.personal,
+        status: r.status,
+        qty: r.qty,
+        note: r.note,
+        checkedBy: r.checked_by_name,
+        checkedAt: r.checked_at,
+        bought: r.bought,
+      })),
+    });
+  });
+
+  // Marca TEM / COMPRAR (ou FEITO para tarefas). status = null limpa a marcação.
+  app.put('/api/checks', auth, async (req, res) => {
+    requireCompany(req);
+    const { itemId, date, status = null } = req.body;
+    const qty = String(req.body.qty || '').slice(0, 80);
+    const note = String(req.body.note || '').slice(0, 300);
+    if (!isValidDate(date)) throw httpError(400, 'Data inválida');
+    if (status !== null && !['tem', 'comprar'].includes(status)) throw httpError(400, 'Status inválido');
+
+    const params = [itemId, req.user.companyId];
+    const vis = visibility(req.user, params);
+    const { rows } = await pool.query(
+      `SELECT i.id, i.name, i.kind FROM items i
+        WHERE i.id = $1 AND i.company_id = $2 AND i.active AND ${vis}`,
+      params
+    );
+    const item = rows[0];
+    if (!item) throw httpError(404, 'Item não encontrado para este usuário');
+    if (item.kind === 'tarefa' && status === 'comprar') throw httpError(400, 'Tarefa não gera compra');
+
+    if (status === null) {
+      await pool.query('DELETE FROM checks WHERE item_id = $1 AND check_date = $2', [itemId, date]);
+      await audit(req.user, 'desmarcou', `${item.name} (${date})`);
+      return res.json({ ok: true });
+    }
+
+    await pool.query(
+      `INSERT INTO checks (id, company_id, item_id, check_date, status, qty, note, checked_by, checked_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now())
+       ON CONFLICT (item_id, check_date) DO UPDATE SET
+         bought     = CASE WHEN checks.status = EXCLUDED.status THEN checks.bought ELSE FALSE END,
+         bought_by  = CASE WHEN checks.status = EXCLUDED.status THEN checks.bought_by ELSE NULL END,
+         bought_at  = CASE WHEN checks.status = EXCLUDED.status THEN checks.bought_at ELSE NULL END,
+         status     = EXCLUDED.status,
+         qty        = EXCLUDED.qty,
+         note       = EXCLUDED.note,
+         checked_by = EXCLUDED.checked_by,
+         checked_at = now()`,
+      [newId(), req.user.companyId, itemId, date, status, qty, note, req.user.id]
+    );
+    const label = status === 'tem' ? (item.kind === 'tarefa' ? 'feito' : 'tem') : 'comprar';
+    await audit(req.user, 'marcou', `${item.name} → ${label}${qty ? ` (${qty})` : ''} em ${date}`);
+    res.json({ ok: true });
+  });
+
+  // ---------- pedido de compras ----------
+  // Lista = último registro de cada item que está "comprar" e ainda não foi comprado.
+  app.get('/api/purchases', auth, async (req, res) => {
+    requireCompany(req);
+    const { rows } = await pool.query(
+      `SELECT x.* FROM (
+         SELECT DISTINCT ON (c.item_id)
+                c.id AS check_id, c.item_id, c.check_date, c.status, c.qty, c.note,
+                c.checked_at, c.bought, i.name, i.group_name, i.sector, i.minimum, i.active,
+                u.name AS requested_by
+           FROM checks c
+           JOIN items i ON i.id = c.item_id
+           LEFT JOIN users u ON u.id = c.checked_by
+          WHERE c.company_id = $1
+          ORDER BY c.item_id, c.check_date DESC, c.checked_at DESC
+       ) x
+        WHERE x.status = 'comprar' AND NOT x.bought AND x.active
+        ORDER BY x.sector, x.group_name, x.name`,
+      [req.user.companyId]
+    );
+    res.json({
+      purchases: rows.map((r) => ({
+        checkId: r.check_id,
+        itemId: r.item_id,
+        sector: r.sector,
+        group: r.group_name,
+        name: r.name,
+        minimum: r.minimum,
+        qty: r.qty,
+        note: r.note,
+        date: r.check_date,
+        requestedBy: r.requested_by,
+        requestedAt: r.checked_at,
+      })),
+    });
+  });
+
+  app.post('/api/purchases/:checkId', auth, async (req, res) => {
+    requireCompany(req);
+    if (!req.user.canBuy) throw httpError(403, 'Você não tem permissão para dar baixa nas compras');
+    const bought = req.body.bought !== false;
+    const { rows } = await pool.query(
+      `SELECT i.name FROM checks c JOIN items i ON i.id = c.item_id
+        WHERE c.id = $1 AND c.company_id = $2 AND c.status = 'comprar'`,
+      [req.params.checkId, req.user.companyId]
+    );
+    if (!rows[0]) throw httpError(404, 'Pedido não encontrado');
+    await pool.query(
+      `UPDATE checks SET bought = $1,
+                         bought_by = CASE WHEN $1 THEN $2::text ELSE NULL END,
+                         bought_at = CASE WHEN $1 THEN now() ELSE NULL END
+        WHERE id = $3`,
+      [bought, req.user.id, req.params.checkId]
+    );
+    await audit(req.user, bought ? 'comprou' : 'desfez_compra', rows[0].name);
+    res.json({ ok: true });
+  });
+
+  // ---------- administração da empresa ----------
+  const itemRow = (r) => ({
+    id: r.id,
+    sector: r.sector,
+    group: r.group_name,
+    kind: r.kind,
+    name: r.name,
+    minimum: r.minimum,
+    days: maskToDays(r.days),
+    assignedUserId: r.assigned_user_id,
+    assignedUserName: r.assigned_user_name,
+    sortOrder: r.sort_order,
+    active: r.active,
+  });
+
+  async function validateItem(companyId, body) {
+    const sector = String(body.sector || '');
+    const kind = String(body.kind || 'estoque');
+    const name = String(body.name || '').trim().slice(0, 150);
+    const group = String(body.group || '').trim().slice(0, 100);
+    const minimum = String(body.minimum || '').trim().slice(0, 100);
+    const days = Array.isArray(body.days) ? body.days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6) : [];
+    const assignedUserId = body.assignedUserId || null;
+    if (!SECTOR_KEYS.includes(sector)) throw httpError(400, 'Setor inválido');
+    if (!KINDS.includes(kind)) throw httpError(400, 'Tipo inválido');
+    if (!name) throw httpError(400, 'Informe o nome do item');
+    if (!days.length) throw httpError(400, 'Escolha ao menos um dia da semana');
+    if (assignedUserId) {
+      const { rows } = await pool.query(
+        'SELECT 1 FROM users WHERE id = $1 AND company_id = $2 AND role IN (\'admin\',\'user\')',
+        [assignedUserId, companyId]
+      );
+      if (!rows[0]) throw httpError(400, 'Funcionário inválido');
+    }
+    return { sector, kind, name, group, minimum, days: daysToMask(days), assignedUserId };
+  }
+
+  app.get('/api/admin/items', auth, requireRole('admin'), async (req, res) => {
+    const { rows } = await pool.query(
+      `SELECT i.*, u.name AS assigned_user_name
+         FROM items i LEFT JOIN users u ON u.id = i.assigned_user_id
+        WHERE i.company_id = $1
+        ORDER BY i.sector, i.sort_order, i.name`,
+      [req.user.companyId]
+    );
+    res.json({ items: rows.map(itemRow), sectors: SECTORS });
+  });
+
+  app.post('/api/admin/items', auth, requireRole('admin'), async (req, res) => {
+    const v = await validateItem(req.user.companyId, req.body);
+    const { rows } = await pool.query(
+      `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
+         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0))
+       RETURNING id`,
+      [newId(), req.user.companyId, v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId]
+    );
+    await audit(req.user, 'item_criado', v.name);
+    res.status(201).json({ id: rows[0].id });
+  });
+
+  app.put('/api/admin/items/:id', auth, requireRole('admin'), async (req, res) => {
+    const v = await validateItem(req.user.companyId, req.body);
+    const active = req.body.active !== false;
+    const { rowCount } = await pool.query(
+      `UPDATE items SET sector=$1, group_name=$2, kind=$3, name=$4, minimum=$5, days=$6,
+                        assigned_user_id=$7, active=$8
+        WHERE id=$9 AND company_id=$10`,
+      [v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, active, req.params.id, req.user.companyId]
+    );
+    if (!rowCount) throw httpError(404, 'Item não encontrado');
+    await audit(req.user, active ? 'item_editado' : 'item_desativado', v.name);
+    res.json({ ok: true });
+  });
+
+  // Usuários da empresa
+  const userRow = (r) => ({
+    id: r.id,
+    username: r.username,
+    name: r.name,
+    role: r.role,
+    sectors: parseSectors(r.sectors),
+    canBuy: r.can_buy,
+    active: r.active,
+  });
+
+  app.get('/api/admin/users', auth, requireRole('admin'), async (req, res) => {
+    const { rows } = await pool.query(
+      `SELECT * FROM users WHERE company_id = $1 AND role IN ('admin','user') ORDER BY name`,
+      [req.user.companyId]
+    );
+    res.json({ users: rows.map(userRow) });
+  });
+
+  function validateUser(body, { creating }) {
+    const name = String(body.name || '').trim().slice(0, 100);
+    const role = body.role === 'admin' ? 'admin' : 'user';
+    const sectors = Array.isArray(body.sectors) ? body.sectors.filter((s) => SECTOR_KEYS.includes(s)) : [];
+    const canBuy = !!body.canBuy;
+    if (!name) throw httpError(400, 'Informe o nome');
+    const out = { name, role, sectors: sectors.join(','), canBuy };
+    if (creating) {
+      out.username = String(body.username || '').trim().toLowerCase();
+      if (!USERNAME_RE.test(out.username)) {
+        throw httpError(400, 'Usuário: use de 2 a 30 letras minúsculas, números, ponto, traço ou _');
+      }
+    }
+    if (body.password !== undefined && body.password !== '') {
+      if (String(body.password).length < 6) throw httpError(400, 'A senha precisa ter pelo menos 6 caracteres');
+      out.passwordHash = hashPassword(String(body.password));
+    } else if (creating) {
+      throw httpError(400, 'Informe a senha inicial');
+    }
+    return out;
+  }
+
+  app.post('/api/admin/users', auth, requireRole('admin'), async (req, res) => {
+    const v = validateUser(req.body, { creating: true });
+    try {
+      const { rows } = await pool.query(
+        `INSERT INTO users (id, company_id, username, name, password_hash, role, sectors, can_buy)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+        [newId(), req.user.companyId, v.username, v.name, v.passwordHash, v.role, v.sectors, v.canBuy]
+      );
+      await audit(req.user, 'usuario_criado', v.username);
+      res.status(201).json({ id: rows[0].id });
+    } catch (err) {
+      if (err.code === '23505') throw httpError(409, 'Já existe um usuário com esse nome nesta empresa');
+      throw err;
+    }
+  });
+
+  app.put('/api/admin/users/:id', auth, requireRole('admin'), async (req, res) => {
+    const isSelf = req.params.id === req.user.id;
+    const active = req.body.active !== false;
+    const v = validateUser(req.body, { creating: false });
+    if (isSelf && (!active || v.role !== 'admin')) {
+      throw httpError(400, 'Você não pode desativar nem remover o próprio acesso de administrador');
+    }
+    const { rowCount } = await pool.query(
+      `UPDATE users SET name=$1, role=$2, sectors=$3, can_buy=$4, active=$5,
+                        password_hash = COALESCE($6, password_hash)
+        WHERE id=$7 AND company_id=$8 AND role IN ('admin','user')`,
+      [v.name, v.role, v.sectors, v.canBuy, active, v.passwordHash || null, req.params.id, req.user.companyId]
+    );
+    if (!rowCount) throw httpError(404, 'Usuário não encontrado');
+    if (v.passwordHash) {
+      await pool.query('DELETE FROM sessions WHERE user_id = $1', [req.params.id]);
+    }
+    await audit(req.user, 'usuario_editado', v.name);
+    res.json({ ok: true });
+  });
+
+  // Registros (log) da empresa
+  app.get('/api/admin/logs', auth, requireRole('admin'), async (req, res) => {
+    const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 200, 1), 1000);
+    const { rows } = await pool.query(
+      `SELECT id, username, action, detail, created_at FROM audit_log
+        WHERE company_id = $1 ORDER BY created_at DESC, id DESC LIMIT $2`,
+      [req.user.companyId, limit]
+    );
+    res.json({ logs: rows.map((r) => ({ id: r.id, username: r.username, action: r.action, detail: r.detail, at: r.created_at })) });
+  });
+
+  // ---------- administração da plataforma (superadmin) ----------
+  app.get('/api/platform/companies', auth, requireRole('superadmin'), async (req, res) => {
+    const { rows } = await pool.query(
+      `SELECT c.id, c.name, c.slug, c.active,
+              (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id)::int AS users,
+              (SELECT COUNT(*) FROM items i WHERE i.company_id = c.id AND i.active)::int AS items
+         FROM companies c ORDER BY c.name`
+    );
+    res.json({ companies: rows });
+  });
+
+  app.post('/api/platform/companies', auth, requireRole('superadmin'), async (req, res) => {
+    const name = String(req.body.name || '').trim().slice(0, 100);
+    const slug = String(req.body.slug || '').trim().toLowerCase();
+    const adminUsername = String(req.body.adminUsername || '').trim().toLowerCase();
+    const adminName = String(req.body.adminName || '').trim().slice(0, 100);
+    const adminPassword = String(req.body.adminPassword || '');
+    const useTemplate = req.body.useTemplate !== false;
+    if (!name) throw httpError(400, 'Informe o nome da empresa');
+    if (!/^[a-z0-9-]{2,40}$/.test(slug)) throw httpError(400, 'Código da empresa: use de 2 a 40 letras minúsculas, números ou hífen (ex.: caldin)');
+    if (!USERNAME_RE.test(adminUsername)) throw httpError(400, 'Usuário do administrador inválido');
+    if (!adminName) throw httpError(400, 'Informe o nome do administrador');
+    if (adminPassword.length < 6) throw httpError(400, 'A senha do administrador precisa ter pelo menos 6 caracteres');
+
+    const companyId = newId();
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('INSERT INTO companies (id, name, slug) VALUES ($1,$2,$3)', [companyId, name, slug]);
+      await client.query(
+        `INSERT INTO users (id, company_id, username, name, password_hash, role, sectors, can_buy)
+         VALUES ($1,$2,$3,$4,$5,'admin','cozinha,recepcao',TRUE)`,
+        [newId(), companyId, adminUsername, adminName, hashPassword(adminPassword)]
+      );
+      if (useTemplate) await insertTemplate(client, companyId);
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK').catch(() => {});
+      if (err.code === '23505') throw httpError(409, 'Já existe uma empresa com esse código');
+      throw err;
+    } finally {
+      client.release(); // libera antes do log, para não segurar a conexão
+    }
+    await audit(req.user, 'empresa_criada', `${name} (${slug})`);
+    res.status(201).json({ id: companyId });
+  });
+
+  app.put('/api/platform/companies/:id', auth, requireRole('superadmin'), async (req, res) => {
+    const { rowCount } = await pool.query('UPDATE companies SET active = $1 WHERE id = $2', [
+      req.body.active !== false,
+      req.params.id,
+    ]);
+    if (!rowCount) throw httpError(404, 'Empresa não encontrada');
+    await audit(req.user, req.body.active === false ? 'empresa_desativada' : 'empresa_ativada', req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Redefine a senha de um usuário de uma empresa (ex.: admin que esqueceu a senha)
+  app.post('/api/platform/companies/:id/reset-password', auth, requireRole('superadmin'), async (req, res) => {
+    const username = String(req.body.username || '').trim().toLowerCase();
+    const password = String(req.body.password || '');
+    if (password.length < 6) throw httpError(400, 'A senha precisa ter pelo menos 6 caracteres');
+    const { rowCount } = await pool.query(
+      `UPDATE users SET password_hash = $1 WHERE company_id = $2 AND username = $3`,
+      [hashPassword(password), req.params.id, username]
+    );
+    if (!rowCount) throw httpError(404, 'Usuário não encontrado nesta empresa');
+    await pool.query(
+      `DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE company_id = $1 AND username = $2)`,
+      [req.params.id, username]
+    );
+    await audit(req.user, 'senha_redefinida_plataforma', `${username} (empresa ${req.params.id})`);
+    res.json({ ok: true });
+  });
+
+  // ---------- erros ----------
+  app.use((req, res) => res.status(404).json({ error: 'Não encontrado' }));
+
+  // eslint-disable-next-line no-unused-vars
+  app.use((err, req, res, next) => {
+    if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Dados inválidos (JSON)' });
+    if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
+    console.error(err);
+    res.status(500).json({ error: 'Erro interno do servidor' });
+  });
+
+  return app;
+}
+
+module.exports = { createApp, insertTemplate, todayISO };

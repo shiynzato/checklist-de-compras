@@ -1,0 +1,98 @@
+'use strict';
+
+const { Pool, types } = require('pg');
+
+// Datas (tipo DATE) voltam como texto 'YYYY-MM-DD' em vez de Date com fuso.
+types.setTypeParser(1082, (v) => v);
+
+const SCHEMA = `
+CREATE TABLE IF NOT EXISTS companies (
+  id          TEXT PRIMARY KEY,
+  name        TEXT NOT NULL,
+  slug        TEXT NOT NULL UNIQUE,
+  active      BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- company_id NULL = administrador da plataforma (cadastra empresas)
+CREATE TABLE IF NOT EXISTS users (
+  id            TEXT PRIMARY KEY,
+  company_id    TEXT REFERENCES companies(id) ON DELETE CASCADE,
+  username      TEXT NOT NULL,
+  name          TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  role          TEXT NOT NULL CHECK (role IN ('superadmin', 'admin', 'user')),
+  sectors       TEXT NOT NULL DEFAULT '',
+  can_buy       BOOLEAN NOT NULL DEFAULT FALSE,
+  active        BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS users_company_username
+  ON users (COALESCE(company_id, ''), username);
+
+CREATE TABLE IF NOT EXISTS items (
+  id               TEXT PRIMARY KEY,
+  company_id       TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  sector           TEXT NOT NULL,
+  group_name       TEXT NOT NULL DEFAULT '',
+  kind             TEXT NOT NULL DEFAULT 'estoque' CHECK (kind IN ('estoque', 'tarefa')),
+  name             TEXT NOT NULL,
+  minimum          TEXT NOT NULL DEFAULT '',
+  days             INTEGER NOT NULL DEFAULT 127,
+  assigned_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  sort_order       INTEGER NOT NULL DEFAULT 0,
+  active           BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS items_company ON items (company_id, sector, sort_order);
+
+-- Uma linha por item por dia (marcação do checklist)
+CREATE TABLE IF NOT EXISTS checks (
+  id          TEXT PRIMARY KEY,
+  company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  item_id     TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  check_date  DATE NOT NULL,
+  status      TEXT NOT NULL CHECK (status IN ('tem', 'comprar')),
+  qty         TEXT NOT NULL DEFAULT '',
+  note        TEXT NOT NULL DEFAULT '',
+  checked_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  checked_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  bought      BOOLEAN NOT NULL DEFAULT FALSE,
+  bought_by   TEXT REFERENCES users(id) ON DELETE SET NULL,
+  bought_at   TIMESTAMPTZ,
+  UNIQUE (item_id, check_date)
+);
+CREATE INDEX IF NOT EXISTS checks_company_date ON checks (company_id, check_date);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash  TEXT PRIMARY KEY,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at  TIMESTAMPTZ NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+-- Log de ações dos usuários (não é apagado quando o usuário é removido)
+CREATE TABLE IF NOT EXISTS audit_log (
+  id          BIGSERIAL PRIMARY KEY,
+  company_id  TEXT,
+  user_id     TEXT,
+  username    TEXT,
+  action      TEXT NOT NULL,
+  detail      TEXT NOT NULL DEFAULT '',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS audit_company ON audit_log (company_id, created_at);
+`;
+
+function createPool(connectionString, { max = 10 } = {}) {
+  if (!connectionString) throw new Error('Defina DATABASE_URL (string de conexão do Postgres na nuvem)');
+  const local = /localhost|127\.0\.0\.1/.test(connectionString);
+  const ssl = process.env.DATABASE_SSL === 'false' || local ? false : { rejectUnauthorized: false };
+  return new Pool({ connectionString, ssl, max });
+}
+
+async function migrate(pool) {
+  await pool.query(SCHEMA);
+}
+
+module.exports = { createPool, migrate };

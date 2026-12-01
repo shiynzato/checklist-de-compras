@@ -1,0 +1,15 @@
+{
+  "name": "Checklist de Compras",
+  "short_name": "Checklist",
+  "description": "Checklist diário de estoque e pedido de compras",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f4f7f6",
+  "theme_color": "#0f766e",
+  "lang": "pt-BR",
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}
