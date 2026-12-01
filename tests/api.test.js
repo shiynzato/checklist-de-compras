@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '1.6.0');
+  assert.equal(r.data.version, '1.7.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.6.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.7.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -796,6 +796,46 @@ test('presença: só o administrador; freelancer com valor por dia; relatório; 
     name: 'Freela Bom', phone: '11988887777', address: 'Rua A, 10', defaultAmount: 150, notes: '', active: false,
   })).status, 200);
   assert.ok(!(await call('GET', `/api/admin/presenca?date=${hoje}`, caldinAdmin)).data.freelancers.some((x) => x.id === fl.id));
+});
+
+test('foto do cadastro: só com autorização; só o administrador lê; lista não traz a imagem', async () => {
+  const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const semAutorizacao = await call('POST', '/api/admin/freelancers', caldinAdmin, {
+    name: 'Freela Foto', phone: '', defaultAmount: 100, photo: jpeg,
+  });
+  assert.equal(semAutorizacao.status, 400, 'sem autorização não guarda');
+  assert.equal((await call('POST', '/api/admin/freelancers', caldinAdmin, {
+    name: 'Freela Foto', phone: '', defaultAmount: 100, photo: 'data:image/png;base64,AAAA', photoConsent: true,
+  })).status, 400, 'só JPEG');
+
+  const ok = await call('POST', '/api/admin/freelancers', caldinAdmin, {
+    name: 'Freela Foto', phone: '', defaultAmount: 100, photo: jpeg, photoConsent: true,
+  });
+  assert.equal(ok.status, 201, JSON.stringify(ok.data));
+  const lista = (await call('GET', '/api/admin/freelancers', caldinAdmin)).data.freelancers;
+  const f = lista.find((x) => x.name === 'Freela Foto');
+  assert.equal(f.hasPhoto, true);
+  assert.ok(!('photo' in f), 'lista não traz a imagem');
+  assert.equal((await call('GET', `/api/admin/fotos/freelancer/${f.id}`, caldinAdmin)).data.photo, jpeg);
+  assert.equal((await call('GET', `/api/admin/fotos/freelancer/${f.id}`, joao)).status, 403, 'funcionário não vê');
+
+  // Remover a foto
+  assert.equal((await call('PUT', `/api/admin/freelancers/${f.id}`, caldinAdmin, {
+    name: 'Freela Foto', phone: '', defaultAmount: 100, photo: '',
+  })).status, 200);
+  assert.equal((await call('GET', '/api/admin/freelancers', caldinAdmin)).data.freelancers.find((x) => x.id === f.id).hasPhoto, false);
+
+  // Funcionário com foto e autorização
+  assert.equal((await call('PUT', `/api/admin/users/${joaoUserId}`, caldinAdmin, {
+    name: 'João Cozinha', role: 'user', sectors: ['cozinha'], canBuy: true, active: true, photo: jpeg,
+  })).status, 400, 'sem autorização o funcionário também não tem foto');
+  assert.equal((await call('PUT', `/api/admin/users/${joaoUserId}`, caldinAdmin, {
+    name: 'João Cozinha', role: 'user', sectors: ['cozinha'], canBuy: true, active: true, photo: jpeg, photoConsent: true,
+  })).status, 200);
+  const u = (await call('GET', '/api/admin/users', caldinAdmin)).data.users.find((x) => x.id === joaoUserId);
+  assert.equal(u.hasPhoto, true);
+  assert.ok(!('photo' in u));
+  assert.equal((await call('GET', `/api/admin/fotos/funcionario/${joaoUserId}`, caldinAdmin)).data.photo, jpeg);
 });
 
 test('tarefa por período: fica em andamento até ser feita e alerta só no último dia', async () => {

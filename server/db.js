@@ -182,6 +182,12 @@ CREATE TABLE IF NOT EXISTS attendance (
   UNIQUE (company_id, check_date, person_type, person_id)
 );
 
+-- Foto do cadastro (só com autorização; visível só ao administrador)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_consent_at TIMESTAMPTZ;
+ALTER TABLE freelancers ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT '';
+ALTER TABLE freelancers ADD COLUMN IF NOT EXISTS photo_consent_at TIMESTAMPTZ;
+
 -- Avisos que precisam de confirmação de leitura (ex.: ordem ou alteração passada à equipe)
 CREATE TABLE IF NOT EXISTS notices (
   id          TEXT PRIMARY KEY,

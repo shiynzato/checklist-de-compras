@@ -18,7 +18,7 @@ const { registerTaskRoutes, todayISO: todayBrasilia } = require('./tasks');
 const { CHANGELOG } = require('./changelog');
 const { registerFichaRoutes } = require('./fichas');
 const { registerNoticeRoutes } = require('./avisos');
-const { registerPresencaRoutes } = require('./presenca');
+const { registerPresencaRoutes, readPhoto } = require('./presenca');
 const { version: APP_VERSION } = require('../package.json');
 
 // Admin e supervisor veem tudo da empresa; supervisor não gerencia usuários nem registros
@@ -540,12 +540,14 @@ function createApp({ pool }) {
     active: r.active,
     address: r.address || '',
     phone: r.phone || '',
+    hasPhoto: !!r.has_photo,
   });
 
   // Supervisor pode ver a lista (para atribuir tarefas), mas só o administrador cria ou edita usuários
   app.get('/api/admin/users', auth, requireRole(...SEES_ALL), async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT * FROM users WHERE company_id = $1 AND role IN ('admin','supervisor','user') ORDER BY name`,
+      `SELECT id, username, name, role, sectors, can_buy, active, address, phone, (photo <> '') AS has_photo
+         FROM users WHERE company_id = $1 AND role IN ('admin','supervisor','user') ORDER BY name`,
       [req.user.companyId]
     );
     res.json({ users: rows.map(userRow) });
@@ -563,7 +565,8 @@ function createApp({ pool }) {
     if (phone && (phone.length < 10 || phone.length > 13)) {
       throw httpError(400, 'Celular inválido: informe o DDD e o número (ex.: 11 91234-5678)');
     }
-    const out = { name, role, sectors: sectors.join(','), canBuy, address, phone };
+    const photo = readPhoto(body);
+    const out = { name, role, sectors: sectors.join(','), canBuy, address, phone, photo };
     if (creating) {
       out.username = String(body.username || '').trim().toLowerCase();
       if (!USERNAME_RE.test(out.username)) {
@@ -583,9 +586,9 @@ function createApp({ pool }) {
     const v = validateUser(req.body, { creating: true });
     try {
       const { rows } = await pool.query(
-        `INSERT INTO users (id, company_id, username, name, password_hash, role, sectors, can_buy, address, phone)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
-        [newId(), req.user.companyId, v.username, v.name, v.passwordHash, v.role, v.sectors, v.canBuy, v.address, v.phone]
+        `INSERT INTO users (id, company_id, username, name, password_hash, role, sectors, can_buy, address, phone, photo, photo_consent_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, CASE WHEN $11 = '' THEN NULL ELSE now() END) RETURNING id`,
+        [newId(), req.user.companyId, v.username, v.name, v.passwordHash, v.role, v.sectors, v.canBuy, v.address, v.phone, v.photo.photo]
       );
       await audit(req.user, 'usuario_criado', v.username);
       res.status(201).json({ id: rows[0].id });
@@ -605,9 +608,11 @@ function createApp({ pool }) {
     const { rowCount } = await pool.query(
       `UPDATE users SET name=$1, role=$2, sectors=$3, can_buy=$4, active=$5,
                         password_hash = COALESCE($6, password_hash),
-                        address = $9, phone = $10
+                        address = $9, phone = $10,
+                        photo = CASE WHEN $11 THEN $12 ELSE photo END,
+                        photo_consent_at = CASE WHEN $11 THEN (CASE WHEN $12 = '' THEN NULL ELSE now() END) ELSE photo_consent_at END
         WHERE id=$7 AND company_id=$8 AND role IN ('admin','supervisor','user')`,
-      [v.name, v.role, v.sectors, v.canBuy, active, v.passwordHash || null, req.params.id, req.user.companyId, v.address, v.phone]
+      [v.name, v.role, v.sectors, v.canBuy, active, v.passwordHash || null, req.params.id, req.user.companyId, v.address, v.phone, v.photo.set, v.photo.photo]
     );
     if (!rowCount) throw httpError(404, 'Usuário não encontrado');
     if (v.passwordHash) {

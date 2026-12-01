@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '1.7.0',
+    date: '2026-11-30',
+    time: '23:58',
+    changes: [
+      'Foto do cadastro de funcionários e freelancers: tirar foto com a câmera ou escolher da galeria.',
+      'A foto só pode ser guardada com a confirmação de que a pessoa autorizou; fica visível somente para o administrador.',
+    ],
+  },
+  {
     version: '1.6.0',
     date: '2026-11-30',
     time: '23:55',

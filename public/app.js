@@ -648,6 +648,7 @@ function userForm(u) {
       ${SECTOR_KEYS_UI.map((k) => `<label class="chk"><input type="checkbox" name="sectors" value="${k}" ${v.sectors.includes(k) ? 'checked' : ''}> ${esc(sectorLabel(k))}</label>`).join('')}
     </fieldset>
     <label class="chk"><input type="checkbox" name="canBuy" ${v.canBuy ? 'checked' : ''}> Pode dar baixa nas compras (marcar “Comprado”)</label>
+    ${photoFieldset(v.hasPhoto, 'funcionario', u ? u.id : '')}
     ${u ? `<label class="chk"><input type="checkbox" name="active" ${v.active ? 'checked' : ''}> Ativo (pode entrar no sistema)</label>` : ''}
   `;
 }
@@ -831,6 +832,7 @@ function itemBody(fd) {
 
 function userBody(fd) {
   return {
+    ...photoPart(fd),
     username: fd.get('username'),
     name: fd.get('name'),
     address: fd.get('address') || '',
@@ -1666,8 +1668,58 @@ function freelaForm(f) {
     <label>Endereço <input name="address" maxlength="200" value="${esc(v.address)}"></label>
     <label>Valor padrão por dia (R$) <input name="defaultAmount" type="number" min="0" step="0.01" inputmode="decimal" value="${v.defaultAmount}"></label>
     <label>Observações (opcional) <input name="notes" maxlength="300" value="${esc(v.notes)}" placeholder="ex.: bom na cozinha"></label>
+    ${photoFieldset(v.hasPhoto, 'freelancer', f ? f.id : '')}
     ${f ? `<label class="chk"><input type="checkbox" name="active" ${v.active ? 'checked' : ''}> Ativo</label>` : ''}
   `;
+}
+
+// Foto do cadastro: só com autorização da pessoa; uso interno (visível só ao administrador)
+function photoFieldset(hasPhoto, type, id) {
+  return `
+  <fieldset>
+    <legend>Foto do cadastro (opcional)</legend>
+    <p class="muted">Tire ou escolha a foto só se a pessoa autorizar. Visível apenas para o administrador.</p>
+    <div id="photoBox" class="photo-box"><span class="min">${hasPhoto ? 'Já existe uma foto guardada.' : 'Sem foto.'}</span></div>
+    <div class="btns">
+      <button type="button" class="btn small" data-act="pickPhoto" data-mode="camera">📷 Tirar foto</button>
+      <button type="button" class="btn small" data-act="pickPhoto" data-mode="gallery">🖼️ Galeria</button>
+      ${hasPhoto && id ? `<button type="button" class="btn small" data-act="viewPhoto" data-type="${type}" data-id="${id}">👁 Ver foto</button>` : ''}
+      <button type="button" class="btn small danger" data-act="removePhoto">Remover foto</button>
+    </div>
+    <label class="chk"><input type="checkbox" name="photoConsent"> A pessoa autorizou guardar esta foto no cadastro, para uso interno da empresa</label>
+    <input type="hidden" name="photoAction" id="photoAction" value="keep">
+    <input type="hidden" name="photo" id="photoData" value="">
+  </fieldset>`;
+}
+
+// Reduz a imagem no celular (JPEG, lado maior de 640 px) antes de enviar
+function resizeImage(file, max = 640) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * s);
+      c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.7));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Não foi possível abrir essa imagem'));
+    };
+    img.src = url;
+  });
+}
+
+function photoPart(fd) {
+  const act = fd.get('photoAction') || 'keep';
+  return {
+    photo: act === 'keep' ? undefined : act === 'remove' ? '' : fd.get('photo'),
+    photoConsent: fd.has('photoConsent'),
+  };
 }
 
 function viewPresRelatorio() {
@@ -1705,6 +1757,40 @@ function viewPresRelatorio() {
 Object.assign(VIEWS, { presenca: viewPresenca });
 
 Object.assign(ACT, {
+  pickPhoto: (el) => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*';
+    if (el.dataset.mode === 'camera') inp.setAttribute('capture', 'environment');
+    inp.addEventListener('change', async () => {
+      const file = inp.files && inp.files[0];
+      if (!file) return;
+      try {
+        const dataUrl = await resizeImage(file);
+        document.getElementById('photoData').value = dataUrl;
+        document.getElementById('photoAction').value = 'set';
+        document.getElementById('photoBox').innerHTML =
+          `<img class="photo-preview" src="${dataUrl}" alt="Foto nova"><div class="min">Nova foto (será guardada ao salvar)</div>`;
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    inp.click();
+  },
+
+  removePhoto: () => {
+    document.getElementById('photoAction').value = 'remove';
+    document.getElementById('photoData').value = '';
+    document.getElementById('photoBox').innerHTML = '<span class="min">A foto será removida ao salvar.</span>';
+  },
+
+  viewPhoto: async (el) => {
+    const { photo } = await api('GET', `/api/admin/fotos/${el.dataset.type}/${el.dataset.id}`);
+    document.getElementById('photoBox').innerHTML = photo
+      ? `<img class="photo-preview" src="${photo}" alt="Foto do cadastro">`
+      : '<span class="min">Sem foto.</span>';
+  },
+
   presView: async (el) => {
     S.presencaView = el.dataset.key;
     if (S.presencaView === 'relatorio' && !S.presencaReport) await loadPresReport();
@@ -1759,6 +1845,7 @@ Object.assign(ACT, {
 
 function freelaBody(fd) {
   return {
+    ...photoPart(fd),
     name: fd.get('name'),
     phone: fd.get('phone') || '',
     address: fd.get('address') || '',

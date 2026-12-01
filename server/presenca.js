@@ -24,6 +24,9 @@ function isValidDate(s) {
 
 const money = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
+// Colunas de freelancer sem a foto (a foto só é lida quando o administrador pede)
+const FREE_COLS = "id, name, phone, address, default_amount, notes, active, (photo <> '') AS has_photo";
+
 // Celular só com números (DDD + número). Vazio é permitido.
 function cleanPhone(raw) {
   const phone = String(raw || '').replace(/\D/g, '');
@@ -31,6 +34,22 @@ function cleanPhone(raw) {
     throw httpError(400, 'Celular inválido: informe o DDD e o número (ex.: 11 91234-5678)');
   }
   return phone;
+}
+
+// Foto do cadastro: só JPEG comprimido, e só com autorização da pessoa.
+// body.photo: undefined = não mexer; '' = remover; data:image/jpeg;base64,... = trocar.
+const MAX_PHOTO_CHARS = 400000;
+function readPhoto(body) {
+  if (body.photo === undefined) return { set: false, photo: '' };
+  if (body.photo === '' || body.photo === null) return { set: true, photo: '' };
+  const p = String(body.photo);
+  if (!/^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(p) || p.length > MAX_PHOTO_CHARS) {
+    throw httpError(400, 'Foto inválida ou muito grande');
+  }
+  if (body.photoConsent !== true) {
+    throw httpError(400, 'Antes de guardar a foto, confirme que a pessoa autorizou o registro');
+  }
+  return { set: true, photo: p };
 }
 
 function validateFreelancer(body) {
@@ -44,6 +63,7 @@ function validateFreelancer(body) {
     address: String(body.address || '').trim().slice(0, 200),
     defaultAmount,
     notes: String(body.notes || '').trim().slice(0, 300),
+    photo: readPhoto(body),
   };
 }
 
@@ -59,6 +79,7 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
     defaultAmount: money(f.default_amount),
     notes: f.notes,
     active: f.active,
+    hasPhoto: !!f.has_photo,
   });
 
   // ---------- presença de um dia ----------
@@ -71,7 +92,7 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
       [companyId]
     );
     const { rows: free } = await pool.query(
-      'SELECT * FROM freelancers WHERE company_id = $1 AND active ORDER BY name',
+      `SELECT ${FREE_COLS} FROM freelancers WHERE company_id = $1 AND active ORDER BY name`,
       [companyId]
     );
     const { rows: marks } = await pool.query(
@@ -155,19 +176,32 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
   app.get('/api/admin/freelancers', auth, admin, async (req, res) => {
     requireCompany(req);
     const { rows } = await pool.query(
-      'SELECT * FROM freelancers WHERE company_id = $1 ORDER BY active DESC, name',
+      `SELECT ${FREE_COLS} FROM freelancers WHERE company_id = $1 ORDER BY active DESC, name`,
       [req.user.companyId]
     );
     res.json({ freelancers: rows.map(freelancerRow) });
+  });
+
+  // Foto do cadastro (só o administrador; lida sob demanda)
+  app.get('/api/admin/fotos/:type/:id', auth, admin, async (req, res) => {
+    requireCompany(req);
+    const table = req.params.type === 'freelancer' ? 'freelancers' : req.params.type === 'funcionario' ? 'users' : null;
+    if (!table) throw httpError(400, 'Tipo inválido');
+    const { rows } = await pool.query(`SELECT photo, photo_consent_at FROM ${table} WHERE id = $1 AND company_id = $2`, [
+      req.params.id,
+      req.user.companyId,
+    ]);
+    if (!rows[0]) throw httpError(404, 'Cadastro não encontrado');
+    res.json({ photo: rows[0].photo || '', consentAt: rows[0].photo_consent_at });
   });
 
   app.post('/api/admin/freelancers', auth, admin, async (req, res) => {
     requireCompany(req);
     const v = validateFreelancer(req.body);
     await pool.query(
-      `INSERT INTO freelancers (id, company_id, name, phone, address, default_amount, notes)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [newId(), req.user.companyId, v.name, v.phone, v.address, v.defaultAmount, v.notes]
+      `INSERT INTO freelancers (id, company_id, name, phone, address, default_amount, notes, photo, photo_consent_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8, CASE WHEN $8 = '' THEN NULL ELSE now() END)`,
+      [newId(), req.user.companyId, v.name, v.phone, v.address, v.defaultAmount, v.notes, v.photo.photo]
     );
     await audit(req.user, 'freelancer_criado', v.name);
     res.status(201).json({ ok: true });
@@ -178,9 +212,11 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
     const v = validateFreelancer(req.body);
     const active = req.body.active !== false;
     const { rowCount } = await pool.query(
-      `UPDATE freelancers SET name=$1, phone=$2, address=$3, default_amount=$4, notes=$5, active=$6
+      `UPDATE freelancers SET name=$1, phone=$2, address=$3, default_amount=$4, notes=$5, active=$6,
+                              photo = CASE WHEN $9 THEN $10 ELSE photo END,
+                              photo_consent_at = CASE WHEN $9 THEN (CASE WHEN $10 = '' THEN NULL ELSE now() END) ELSE photo_consent_at END
         WHERE id=$7 AND company_id=$8`,
-      [v.name, v.phone, v.address, v.defaultAmount, v.notes, active, req.params.id, req.user.companyId]
+      [v.name, v.phone, v.address, v.defaultAmount, v.notes, active, req.params.id, req.user.companyId, v.photo.set, v.photo.photo]
     );
     if (!rowCount) throw httpError(404, 'Freelancer não encontrado');
     await audit(req.user, active ? 'freelancer_editado' : 'freelancer_desativado', v.name);
@@ -205,7 +241,7 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
       [companyId, from, to]
     );
     const { rows: users } = await pool.query('SELECT id, name FROM users WHERE company_id = $1', [companyId]);
-    const { rows: free } = await pool.query('SELECT * FROM freelancers WHERE company_id = $1', [companyId]);
+    const { rows: free } = await pool.query('SELECT id, name, phone FROM freelancers WHERE company_id = $1', [companyId]);
     const userName = new Map(users.map((u) => [u.id, u.name]));
     const freeById = new Map(free.map((f) => [f.id, f]));
 
@@ -248,4 +284,4 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
   });
 }
 
-module.exports = { registerPresencaRoutes };
+module.exports = { registerPresencaRoutes, readPhoto };
