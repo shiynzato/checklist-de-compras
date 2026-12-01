@@ -1359,8 +1359,11 @@ function viewFichas() {
 }
 
 function ingRow(itemId, qty) {
-  const options = S.fichas.items
-    .map((i) => `<option value="${esc(i.id)}" ${i.id === itemId ? 'selected' : ''}>${esc(i.name)} · ${esc(sectorLabel(i.sector))}</option>`)
+  // Agrupado por setor: os itens de cada setor (inclusive Produção) aparecem em sua própria seção
+  const options = groupBy(S.fichas.items, (i) => i.sector)
+    .map(([sector, list]) => `<optgroup label="${esc(sectorLabel(sector))}">${list
+      .map((i) => `<option value="${esc(i.id)}" ${i.id === itemId ? 'selected' : ''}>${esc(i.name)}</option>`)
+      .join('')}</optgroup>`)
     .join('');
   return `
     <div class="ing-row">

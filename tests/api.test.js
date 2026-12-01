@@ -639,6 +639,15 @@ test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e 
   assert.equal(editada.ingredients.length, 1);
   assert.equal(editada.yieldText, '12 litros');
 
+  // Item do setor Produção aparece para escolher como ingrediente, como os demais setores
+  const producao = await call('POST', '/api/admin/items', caldinAdmin, {
+    sector: 'producao', kind: 'estoque', name: 'Carne de peito para caldo', group: 'Produção', days: [],
+  });
+  assert.equal(producao.status, 201);
+  const opcoes = (await call('GET', '/api/fichas', caldinAdmin)).data.items;
+  assert.ok(opcoes.some((i) => i.name === 'Carne de peito para caldo' && i.sector === 'producao'), 'produção aparece nas opções');
+  assert.ok(opcoes.some((i) => i.sector === 'cozinha'), 'cozinha continua aparecendo');
+
   // Excluir a ficha
   assert.equal((await call('DELETE', `/api/admin/fichas/${fichaId}`, caldinAdmin)).status, 200);
   assert.ok(!(await call('GET', '/api/fichas', joao)).data.products.some((p) => p.id === fichaId));
