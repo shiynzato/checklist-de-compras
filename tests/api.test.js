@@ -525,3 +525,22 @@ test('solicitação: alterar depois de confirmar volta para rascunho; confirmar 
   assert.equal((await itemOf()).confirmed, false, 'alteração volta para rascunho');
   await call('POST', '/api/requests/confirm', joao, {});
 });
+
+test('excluir tarefa: some para todos e o histórico vai junto; funcionário não exclui', async () => {
+  const t = await call('POST', '/api/admin/tasks', caldinAdmin, {
+    title: 'Tarefa lançada errada', assignedUserId: joaoUserId, startDate: todayISO(), recurrence: 'none',
+  });
+  assert.equal(t.status, 201);
+  assert.equal((await call('PUT', `/api/tasks/${t.data.id}/occurrence`, joao, { date: todayISO(), status: 'feito' })).status, 200);
+
+  assert.equal((await call('DELETE', `/api/admin/tasks/${t.data.id}`, joao)).status, 403, 'funcionário não exclui');
+  assert.equal((await call('DELETE', `/api/admin/tasks/${t.data.id}`, caldinAdmin)).status, 200);
+
+  const lista = (await call('GET', '/api/admin/tasks', caldinAdmin)).data.tasks;
+  assert.ok(!lista.some((x) => x.id === t.data.id), 'sumiu da lista');
+  assert.ok(!(await call('GET', '/api/tasks/mine', joao)).data.tasks.some((x) => x.taskId === t.data.id), 'sumiu do dia');
+  assert.equal((await call('DELETE', `/api/admin/tasks/${t.data.id}`, caldinAdmin)).status, 404, 'segunda exclusão não existe');
+
+  const logs = (await call('GET', '/api/admin/logs?limit=500', caldinAdmin)).data.logs.map((l) => l.action);
+  assert.ok(logs.includes('tarefa_excluida'));
+});

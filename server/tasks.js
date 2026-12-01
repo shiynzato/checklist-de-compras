@@ -269,6 +269,19 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
     res.json({ ok: true });
   });
 
+  // Exclui a tarefa e todo o histórico dela (os registros são apagados junto)
+  app.delete('/api/admin/tasks/:id', auth, manager, async (req, res) => {
+    requireCompany(req);
+    const { rows } = await pool.query('SELECT title FROM tasks WHERE id = $1 AND company_id = $2', [
+      req.params.id,
+      req.user.companyId,
+    ]);
+    if (!rows[0]) throw httpError(404, 'Tarefa não encontrada');
+    await pool.query('DELETE FROM tasks WHERE id = $1 AND company_id = $2', [req.params.id, req.user.companyId]);
+    await audit(req.user, 'tarefa_excluida', rows[0].title);
+    res.json({ ok: true });
+  });
+
   // Painel do dia: todas as tarefas com status de cada pessoa
   app.get('/api/tasks/board', auth, manager, async (req, res) => {
     requireCompany(req);

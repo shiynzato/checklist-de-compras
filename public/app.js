@@ -886,6 +886,7 @@ Object.assign(ACTION_LABELS, {
   tarefa_criada: 'Criou tarefa',
   tarefa_editada: 'Editou tarefa',
   tarefa_desativada: 'Desativou tarefa',
+  tarefa_excluida: 'Excluiu tarefa',
   tarefa_atualizada: 'Atualizou tarefa',
   pedido_enviado: 'Enviou pedido de compra',
 });
@@ -1051,6 +1052,7 @@ function taskForm(t) {
     </label>
     <label class="chk"><input type="checkbox" name="urgent" ${v.urgent ? 'checked' : ''}> Urgente (fica em destaque e gera aviso)</label>
     ${t ? `<label class="chk"><input type="checkbox" name="active" ${v.active ? 'checked' : ''}> Ativa</label>` : ''}
+    ${t ? `<button type="button" class="btn danger block" data-act="deleteTask" data-id="${t.id}">🗑 Excluir tarefa</button>` : ''}
   `;
 }
 
@@ -1188,6 +1190,15 @@ Object.assign(ACT, {
       },
       'Confirmar solicitação'
     );
+  },
+
+  deleteTask: async (el) => {
+    if (!confirm('Excluir esta tarefa? Todo o histórico dela (feitos, não realizados e remarcações) será apagado. Não dá para desfazer.')) return;
+    await api('DELETE', `/api/admin/tasks/${el.dataset.id}`);
+    closeModal();
+    toast('Tarefa excluída');
+    await loadTab();
+    render();
   },
 
   enableNotify: async () => {
