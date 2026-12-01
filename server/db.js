@@ -151,6 +151,25 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS audit_company ON audit_log (company_id, created_at);
 
+-- Avisos que precisam de confirmação de leitura (ex.: ordem ou alteração passada à equipe)
+CREATE TABLE IF NOT EXISTS notices (
+  id          TEXT PRIMARY KEY,
+  company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  title       TEXT NOT NULL,
+  body        TEXT NOT NULL DEFAULT '',
+  sector      TEXT, -- NULL = todos os funcionários
+  created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notices_company ON notices (company_id, created_at);
+
+CREATE TABLE IF NOT EXISTS notice_reads (
+  notice_id   TEXT NOT NULL REFERENCES notices(id) ON DELETE CASCADE,
+  user_id     TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  read_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (notice_id, user_id)
+);
+
 -- Fichas técnicas: produto (ex.: Caldo) e os itens do checklist que ele usa
 CREATE TABLE IF NOT EXISTS products (
   id          TEXT PRIMARY KEY,

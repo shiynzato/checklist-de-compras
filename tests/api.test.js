@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '1.3.2');
+  assert.equal(r.data.version, '1.4.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.3.2');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.4.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -666,6 +666,39 @@ test('catálogo: tarefas já existentes entram no menu ao atualizar o banco, sem
   const depois = (await call('GET', '/api/admin/task-types', caldinAdmin)).data.types;
   assert.equal(depois.length, antes, 'mesma quantidade, sem duplicar');
   assert.ok(depois.some((t) => t.title === 'Conferir validade dos extintores'));
+});
+
+test('avisos: aparece ao entrar, só para quem deve, e só some depois de "Li e estou ciente"', async () => {
+  const aviso = await call('POST', '/api/admin/notices', caldinAdmin, {
+    title: 'Trocar o fornecedor de carne', body: 'A partir de amanhã a carne é do fornecedor novo.', sector: 'cozinha',
+  });
+  assert.equal(aviso.status, 201, JSON.stringify(aviso.data));
+  const id = aviso.data.id;
+
+  const joaoPend = (await call('GET', '/api/notices/pending', joao)).data.notices;
+  assert.ok(joaoPend.some((n) => n.id === id), 'cozinha vê o aviso');
+  const liaPend = (await call('GET', '/api/notices/pending', liaToken)).data.notices;
+  assert.ok(!liaPend.some((n) => n.id === id), 'recepção não vê aviso da cozinha');
+  assert.equal((await call('POST', `/api/notices/${id}/read`, liaToken, {})).status, 404);
+
+  assert.equal((await call('POST', `/api/notices/${id}/read`, joao, {})).status, 200);
+  assert.ok(!(await call('GET', '/api/notices/pending', joao)).data.notices.some((n) => n.id === id), 'sumiu depois de ciente');
+
+  const lista = (await call('GET', '/api/admin/notices', caldinAdmin)).data.notices.find((n) => n.id === id);
+  assert.ok(lista.read.some((r) => r.name === 'João Cozinha'), 'mostra quem leu');
+  assert.ok(!lista.pending.includes('João Cozinha'), 'quem leu não está pendente');
+  // Supervisor (que também atende a cozinha) ainda não leu: continua como pendente
+  assert.ok(lista.pending.includes('Carlos Supervisor'), 'supervisor da cozinha ainda está pendente');
+  assert.ok(!lista.pending.includes('Lia Recepção'), 'recepção não entra na lista de pendentes da cozinha');
+
+  // Aviso para todos: quem não leu aparece como pendente
+  const todos = await call('POST', '/api/admin/notices', caldinAdmin, { title: 'Reunião sexta', body: 'Reunião às 14h.' });
+  const pendTodos = (await call('GET', '/api/admin/notices', caldinAdmin)).data.notices.find((n) => n.id === todos.data.id);
+  assert.ok(pendTodos.pending.includes('Lia Recepção'), 'lia está pendente');
+
+  assert.equal((await call('GET', '/api/admin/notices', joao)).status, 403, 'funcionário não vê o painel de avisos');
+  assert.equal((await call('DELETE', `/api/admin/notices/${todos.data.id}`, caldinAdmin)).status, 200);
+  assert.equal((await call('POST', '/api/admin/notices', caldinAdmin, { title: '', body: 'x' })).status, 400);
 });
 
 test('tarefa por período: fica em andamento até ser feita e alerta só no último dia', async () => {

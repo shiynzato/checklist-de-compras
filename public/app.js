@@ -71,6 +71,7 @@ const S = {
   reportRange: { from: `${todayISO().slice(0, 8)}01`, to: todayISO() },
   reports: null,
   fichas: null, // fichas técnicas e itens disponíveis
+  notices: null, // gestor: avisos e quem leu
   about: null, // administrador: versão e histórico
   version: null, // versão mostrada na tela de entrada
 };
@@ -159,14 +160,16 @@ async function loadTab() {
       S.fichas = await api('GET', '/api/fichas');
       break;
     case 'painel': {
-      const [alerts, board, tasks, users, types] = await Promise.all([
+      const [alerts, board, tasks, users, types, notices] = await Promise.all([
         api('GET', '/api/tasks/alerts'),
         api('GET', `/api/tasks/board?date=${todayISO()}`),
         api('GET', '/api/admin/tasks'),
         api('GET', '/api/admin/users'),
         api('GET', '/api/admin/task-types'),
+        api('GET', '/api/admin/notices'),
       ]);
       S.taskTypes = types.types;
+      S.notices = notices.notices;
       S.alerts = alerts;
       S.board = board;
       S.taskList = tasks.tasks;
@@ -860,6 +863,7 @@ document.addEventListener('submit', async (e) => {
       S.sector = null;
       S.tab = defaultTab(data.user);
       await goTo(S.tab);
+      checkNotices();
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -1034,7 +1038,8 @@ function viewPainel() {
     <div class="row-between"><h3>Tarefas cadastradas</h3><button class="btn primary small" data-act="newTask">+ Nova</button></div>
     <p class="muted">Toque em uma tarefa para editar. Tarefas inativas não aparecem para os funcionários.</p>
     ${S.taskList ? S.taskList.map(taskAdminRow).join('') || '<p class="muted">Nenhuma tarefa cadastrada.</p>' : ''}
-  </section>`;
+  </section>
+  ${avisosBlock()}`;
 }
 
 function taskForm(t) {
@@ -1520,6 +1525,113 @@ Object.assign(ACT, {
   },
 });
 
+// ================= avisos com confirmação de leitura =================
+// Ao entrar, a pessoa vê cada aviso pendente em tela cheia e só segue depois de "Li e estou ciente".
+async function checkNotices() {
+  if (!S.user || S.user.role === 'superadmin') return;
+  try {
+    const { notices } = await api('GET', '/api/notices/pending');
+    if (notices.length) showNotice(notices, 0);
+  } catch {
+    /* sem conexão agora: tenta de novo na próxima entrada */
+  }
+}
+
+function showNotice(list, i) {
+  document.getElementById('noticeOverlay')?.remove();
+  const n = list[i];
+  const el = document.createElement('div');
+  el.id = 'noticeOverlay';
+  el.className = 'notice-overlay';
+  el.innerHTML = `
+    <div class="notice-card" role="alertdialog" aria-modal="true" aria-labelledby="noticeTitle">
+      <div class="notice-badge">⚠ AVISO IMPORTANTE${list.length > 1 ? ` · ${i + 1} de ${list.length}` : ''}</div>
+      <h2 id="noticeTitle">${esc(n.title)}</h2>
+      <p class="notice-text">${esc(n.body)}</p>
+      <p class="muted">Leia com atenção. Ao tocar no botão, você confirma que está ciente.</p>
+      <button class="btn primary block" id="noticeOk">Li e estou ciente</button>
+    </div>`;
+  document.body.appendChild(el);
+  el.querySelector('#noticeOk').addEventListener('click', async (e) => {
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      await api('POST', `/api/notices/${n.id}/read`, {});
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+      return;
+    }
+    if (i + 1 < list.length) showNotice(list, i + 1);
+    else el.remove();
+  });
+}
+
+function avisosBlock() {
+  const list = S.notices;
+  return `
+  <section class="group">
+    <div class="row-between">
+      <h3>Avisos com confirmação de leitura</h3>
+      <button class="btn primary small" data-act="newNotice">+ Novo aviso</button>
+    </div>
+    <p class="muted">Quem entrar no sistema precisa tocar em "Li e estou ciente". Aqui você vê quem já leu.</p>
+    ${list ? (list.length ? list.map(noticeAdminCard).join('') : '<p class="muted">Nenhum aviso publicado.</p>') : ''}
+  </section>`;
+}
+
+function noticeAdminCard(n) {
+  const total = n.read.length + n.pending.length;
+  return `
+  <div class="card pad notice-admin">
+    <div class="name">${esc(n.title)} <span class="tag">${n.sector ? esc(sectorLabel(n.sector)) : 'Todos'}</span></div>
+    <div class="min">${fmtDateTime(n.createdAt)} · lido por ${n.read.length} de ${total}</div>
+    <p class="notice-text">${esc(n.body)}</p>
+    ${n.pending.length
+      ? `<div class="pending-list"><b>Ainda não leram:</b> ${n.pending.map((p) => esc(p)).join(', ')}</div>`
+      : '<div class="ok-text">Todos leram ✔</div>'}
+    <details>
+      <summary>Quem leu</summary>
+      ${n.read.map((r) => `<div class="min">${esc(r.name)} · ${fmtDateTime(r.at)}</div>`).join('') || '<div class="min">ninguém ainda</div>'}
+    </details>
+    <div class="btns"><button class="btn danger small" data-act="deleteNotice" data-id="${n.id}">Excluir aviso</button></div>
+  </div>`;
+}
+
+Object.assign(ACT, {
+  newNotice: () => {
+    const sectors = SECTOR_KEYS_UI.map((k) => `<option value="${k}">${esc(sectorLabel(k))}</option>`).join('');
+    openModal(
+      'Novo aviso',
+      `<label>Título
+         <input name="title" required maxlength="150" placeholder="ex.: Mudança no preparo do caldo">
+       </label>
+       <label>Texto do aviso
+         <textarea name="body" required maxlength="2000" placeholder="Escreva a informação completa"></textarea>
+       </label>
+       <label>Para quem
+         <select name="sector"><option value="">Todos os funcionários</option>${sectors}</select>
+       </label>`,
+      async (fd) => {
+        await api('POST', '/api/admin/notices', {
+          title: fd.get('title'),
+          body: fd.get('body'),
+          sector: fd.get('sector') || null,
+        });
+        await loadTab();
+      }
+    );
+  },
+
+  deleteNotice: async (el) => {
+    if (!confirm('Excluir este aviso? Os registros de leitura também serão apagados.')) return;
+    await api('DELETE', `/api/admin/notices/${el.dataset.id}`);
+    toast('Aviso excluído');
+    await loadTab();
+    render();
+  },
+});
+
 // ---------- início ----------
 async function start() {
   if ('serviceWorker' in navigator) {
@@ -1532,6 +1644,7 @@ async function start() {
       S.user = user;
       S.tab = defaultTab(user);
       await goTo(S.tab);
+      checkNotices();
       return;
     } catch {
       resetSession();

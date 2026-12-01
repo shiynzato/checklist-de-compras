@@ -238,6 +238,23 @@ b { font-weight: 700; }
   border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 100%; min-width: 0;
 }
 .btns { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.form textarea {
+  font: inherit; min-height: 110px; padding: 8px 10px; border-radius: 10px;
+  border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 100%;
+}
+.notice-overlay {
+  position: fixed; inset: 0; z-index: 300; background: rgba(59, 29, 10, .72);
+  display: flex; align-items: center; justify-content: center; padding: 16px;
+}
+.notice-card {
+  background: var(--card); color: var(--text); width: 100%; max-width: 520px; max-height: 92vh; overflow-y: auto;
+  border-radius: 18px; padding: 20px; border-top: 6px solid var(--danger); box-shadow: 0 10px 40px rgba(0, 0, 0, .3);
+}
+.notice-badge { color: var(--danger); font-weight: 800; font-size: .85rem; letter-spacing: .04em; margin-bottom: 6px; }
+.notice-text { white-space: pre-wrap; font-size: 1.05rem; margin: 10px 0; }
+.notice-admin .notice-text { font-size: .95rem; margin: 6px 0; }
+.pending-list { color: var(--danger); font-size: .9rem; margin-top: 6px; }
+.ok-text { color: var(--ok); font-weight: 600; margin-top: 6px; }
 .changes { margin: 0; padding-left: 20px; }
 .changes li { margin: 6px 0; }
 .min-chip {

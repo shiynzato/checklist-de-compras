@@ -1,6 +1,6 @@
 {
   "name": "checklist-compras",
-  "version": "1.3.2",
+  "version": "1.4.0",
   "private": true,
   "description": "Checklist diario de estoque com pedido de compras, multiempresa, funciona em celular (PWA).",
   "main": "server/index.js",
