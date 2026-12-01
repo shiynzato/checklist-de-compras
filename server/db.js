@@ -288,6 +288,18 @@ CREATE TABLE IF NOT EXISTS product_ingredients (
   sort_order  INTEGER NOT NULL DEFAULT 0,
   UNIQUE (product_id, item_id)
 );
+
+-- Custos e CMV: unidade e custo dos itens; quantidades com unidade nas fichas; preço e CMV dos produtos
+ALTER TABLE items ADD COLUMN IF NOT EXISTS unit TEXT NOT NULL DEFAULT 'unidade';
+ALTER TABLE items ADD COLUMN IF NOT EXISTS cost NUMERIC(12,4) NOT NULL DEFAULT 0;
+ALTER TABLE product_ingredients ADD COLUMN IF NOT EXISTS qty_num NUMERIC(12,4) NOT NULL DEFAULT 0;
+ALTER TABLE product_ingredients ADD COLUMN IF NOT EXISTS qty_unit TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS yield_qty NUMERIC(12,4) NOT NULL DEFAULT 0;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS yield_unit TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS portion_qty NUMERIC(12,4) NOT NULL DEFAULT 0;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS portion_unit TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS cmv_target NUMERIC(6,2) NOT NULL DEFAULT 30;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS sale_price NUMERIC(12,2) NOT NULL DEFAULT 0;
 `;
 
 function createPool(connectionString, { max = 10 } = {}) {

@@ -20,6 +20,7 @@ const { registerFichaRoutes } = require('./fichas');
 const { registerNoticeRoutes } = require('./avisos');
 const { registerPresencaRoutes, readPhoto } = require('./presenca');
 const { registerCamaraRoutes } = require('./camara');
+const { UNITS } = require('./custos');
 const { version: APP_VERSION } = require('../package.json');
 
 // Admin e supervisor veem tudo da empresa; supervisor não gerencia usuários nem registros
@@ -495,6 +496,8 @@ function createApp({ pool }) {
     assignedUserName: r.assigned_user_name,
     sortOrder: r.sort_order,
     active: r.active,
+    unit: r.unit || 'unidade',
+    cost: Number(r.cost || 0),
   });
 
   async function validateItem(companyId, body) {
@@ -515,8 +518,13 @@ function createApp({ pool }) {
       );
       if (!rows[0]) throw httpError(400, 'Funcionário inválido');
     }
+    // Unidade de medida e custo por unidade (para calcular o CMV das fichas)
+    const unit = body.unit ? String(body.unit) : 'unidade';
+    const cost = body.cost === '' || body.cost == null ? 0 : Number(body.cost);
+    if (!UNITS.includes(unit)) throw httpError(400, 'Unidade de medida inválida');
+    if (!(cost >= 0) || cost > 999999) throw httpError(400, 'Custo inválido');
     // Sem dias da semana escolhidos, o item aparece todos os dias
-    return { sector, kind, name, group, minimum, days: days.length ? daysToMask(days) : ALL_DAYS, assignedUserId };
+    return { sector, kind, name, group, minimum, days: days.length ? daysToMask(days) : ALL_DAYS, assignedUserId, unit, cost: Math.round(cost * 10000) / 10000 };
   }
 
   app.get('/api/admin/items', auth, requireRole(...SEES_ALL), async (req, res) => {
@@ -533,11 +541,11 @@ function createApp({ pool }) {
   app.post('/api/admin/items', auth, requireRole(...SEES_ALL), async (req, res) => {
     const v = await validateItem(req.user.companyId, req.body);
     const { rows } = await pool.query(
-      `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order)
+      `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order, unit, cost)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
-         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0))
+         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0), $10, $11)
        RETURNING id`,
-      [newId(), req.user.companyId, v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId]
+      [newId(), req.user.companyId, v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, v.unit, v.cost]
     );
     await audit(req.user, 'item_criado', v.name);
     res.status(201).json({ id: rows[0].id });
@@ -548,9 +556,9 @@ function createApp({ pool }) {
     const active = req.body.active !== false;
     const { rowCount } = await pool.query(
       `UPDATE items SET sector=$1, group_name=$2, kind=$3, name=$4, minimum=$5, days=$6,
-                        assigned_user_id=$7, active=$8
+                        assigned_user_id=$7, active=$8, unit=$11, cost=$12
         WHERE id=$9 AND company_id=$10`,
-      [v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, active, req.params.id, req.user.companyId]
+      [v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, active, req.params.id, req.user.companyId, v.unit, v.cost]
     );
     if (!rowCount) throw httpError(404, 'Item não encontrado');
     await audit(req.user, active ? 'item_editado' : 'item_desativado', v.name);

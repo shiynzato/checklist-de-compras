@@ -442,10 +442,11 @@ function viewItems() {
     <section class="group">
       <h3>${esc(sectorLabel(sector))} · ${esc(group || 'Itens')} <span>${rows.length}</span></h3>
       ${rows.map((i) => `
-        <div class="row ${i.active ? '' : 'off'}" data-act="editItem" data-id="${i.id}">
+        <div class="row compact ${i.active ? '' : 'off'}" data-act="editItem" data-id="${i.id}">
           <div>
             <div class="name">${esc(i.name)} ${i.kind === 'tarefa' ? '<span class="tag">tarefa</span>' : ''} ${i.assignedUserName ? `<span class="tag">👤 ${esc(i.assignedUserName)}</span>` : ''} ${i.active ? '' : '<span class="tag red">inativo</span>'}</div>
-            <div class="min">${i.minimum ? `<span class="min-chip">Mín.: ${esc(i.minimum)}</span>` : 'sem quantidade mínima'}</div>
+            <div class="min">${i.minimum ? `<span class="min-chip">Mín.: ${esc(i.minimum)}</span>` : 'sem quantidade mínima'}
+              <span class="cost-tag">${i.cost ? `custo ${money(i.cost)} / ${esc(i.unit)}` : `sem custo · ${esc(i.unit || 'unidade')}`}</span></div>
           </div>
         </div>`).join('')}
     </section>`;
@@ -647,6 +648,15 @@ function itemForm(item) {
     <label>Quantidade mínima desejada
       <input name="minimum" maxlength="100" value="${esc(v.minimum)}" placeholder="ex.: 2 pacotes, 10 unidades">
     </label>
+    <div class="ing-row">
+      <label>Unidade de medida
+        <select name="unit">${(S.fichas?.units || ['unidade', 'kg', 'g', 'mg', 'litro', 'ml', 'pacote', 'pote', 'lata', 'garrafa', 'caixa', 'balde', 'maço', 'porção', 'fatia'])
+          .map((u) => `<option value="${esc(u)}" ${(v.unit || 'unidade') === u ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select>
+      </label>
+      <label>Custo por unidade (R$)
+        <input name="cost" type="number" min="0" step="0.01" inputmode="decimal" value="${v.cost ? Number(v.cost).toFixed(2) : ''}" placeholder="ex.: 12,50">
+      </label>
+    </div>
     <label>Quem confere
       <select name="assignedUserId">
         <option value="">Todos do setor</option>
@@ -865,6 +875,8 @@ function itemBody(fd) {
     name: fd.get('name'),
     group: fd.get('group'),
     minimum: fd.get('minimum'),
+    unit: fd.get('unit') || 'unidade',
+    cost: fd.get('cost') || 0,
     assignedUserId: fd.get('assignedUserId') || null,
   };
 }
@@ -1460,35 +1472,53 @@ function viewFichas() {
   `;
 }
 
-function ingRow(itemId, qty) {
+const unitOptions = (sel) =>
+  (S.fichas.units || []).map((u) => `<option value="${esc(u)}" ${u === sel ? 'selected' : ''}>${esc(u)}</option>`).join('');
+
+function ingRow(itemId, qtyNum, qtyUnit) {
   // Agrupado por setor: os itens de cada setor (inclusive Produção) aparecem em sua própria seção
   const options = groupBy(S.fichas.items, (i) => i.sector)
     .map(([sector, list]) => `<optgroup label="${esc(sectorLabel(sector))}">${list
-      .map((i) => `<option value="${esc(i.id)}" ${i.id === itemId ? 'selected' : ''}>${esc(i.name)}</option>`)
+      .map((i) => `<option value="${esc(i.id)}" ${i.id === itemId ? 'selected' : ''}>${esc(i.name)} (R$ ${Number(i.cost || 0).toFixed(2).replace('.', ',')}/${esc(i.unit || 'un')})</option>`)
       .join('')}</optgroup>`)
     .join('');
   return `
     <div class="ing-row">
       <select name="ingItem" aria-label="Ingrediente">${options}</select>
-      <input name="ingQty" maxlength="80" value="${esc(qty || '')}" placeholder="quantidade (ex.: 2 kg)" aria-label="Quantidade">
+      <input name="ingQtyNum" type="number" min="0" step="any" inputmode="decimal" value="${qtyNum || ''}" placeholder="qtd" aria-label="Quantidade">
+      <select name="ingQtyUnit" aria-label="Unidade">${unitOptions(qtyUnit || 'g')}</select>
     </div>`;
 }
 
 function fichaForm(f) {
-  const v = f || { name: '', yieldText: '', notes: '', ingredients: [] };
-  const rows = v.ingredients.length ? v.ingredients.map((x) => ingRow(x.itemId, x.quantity)).join('') : ingRow('', '');
+  const v = f || { name: '', yieldText: '', notes: '', ingredients: [], yieldQty: '', yieldUnit: 'litro', portionQty: '', portionUnit: 'ml', cmvTarget: 30, salePrice: '' };
+  const rows = v.ingredients.length
+    ? v.ingredients.map((x) => ingRow(x.itemId, x.qtyNum, x.qtyUnit)).join('')
+    : ingRow('', '', 'g');
   return `
     <label>Nome do produto
       <input name="name" required maxlength="120" value="${esc(v.name)}" placeholder="ex.: Caldo de galinha">
     </label>
-    <label>Rendimento (opcional)
-      <input name="yieldText" maxlength="80" value="${esc(v.yieldText)}" placeholder="ex.: 10 litros">
-    </label>
-    <label>Modo de preparo ou observações (opcional)
+    <fieldset>
+      <legend>Rendimento e porção (para calcular o preço de cada pote)</legend>
+      <div class="ing-row">
+        <input name="yieldQty" type="number" min="0" step="any" inputmode="decimal" value="${v.yieldQty || ''}" placeholder="rende (ex.: 10)">
+        <select name="yieldUnit">${unitOptions(v.yieldUnit || 'litro')}</select>
+      </div>
+      <div class="ing-row">
+        <input name="portionQty" type="number" min="0" step="any" inputmode="decimal" value="${v.portionQty || ''}" placeholder="porção (ex.: 500)">
+        <select name="portionUnit">${unitOptions(v.portionUnit || 'ml')}</select>
+      </div>
+    </fieldset>
+    <div class="ing-row">
+      <label>CMV alvo (%)<input name="cmvTarget" type="number" min="1" max="100" step="any" inputmode="decimal" value="${v.cmvTarget || 30}"></label>
+      <label>Preço de venda atual (R$)<input name="salePrice" type="number" min="0" step="0.01" inputmode="decimal" value="${v.salePrice || ''}"></label>
+    </div>
+    <label>Observações (opcional)
       <input name="notes" maxlength="500" value="${esc(v.notes)}">
     </label>
     <fieldset>
-      <legend>Ingredientes (itens do checklist)</legend>
+      <legend>Ingredientes (itens do checklist, com a quantidade usada)</legend>
       <div id="ingList">${rows}</div>
       <button type="button" class="btn small" data-act="addIng">+ Ingrediente</button>
     </fieldset>
@@ -1498,13 +1528,35 @@ function fichaForm(f) {
 
 function fichaBody(fd) {
   const ids = fd.getAll('ingItem');
-  const qtys = fd.getAll('ingQty');
+  const nums = fd.getAll('ingQtyNum');
+  const units = fd.getAll('ingQtyUnit');
   return {
     name: fd.get('name'),
-    yieldText: fd.get('yieldText') || '',
     notes: fd.get('notes') || '',
-    ingredients: ids.map((itemId, i) => ({ itemId, quantity: qtys[i] || '' })),
+    yieldQty: Number(fd.get('yieldQty') || 0),
+    yieldUnit: fd.get('yieldUnit') || '',
+    portionQty: Number(fd.get('portionQty') || 0),
+    portionUnit: fd.get('portionUnit') || '',
+    cmvTarget: Number(fd.get('cmvTarget') || 30),
+    salePrice: Number(fd.get('salePrice') || 0),
+    ingredients: ids.map((itemId, i) => ({ itemId, qtyNum: Number(nums[i] || 0), qtyUnit: units[i] || '' })),
   };
+}
+
+// Painel de custo da ficha: custo, preço sugerido e CMV
+function economicsPanel(p) {
+  const e = p.economics;
+  const cls = e.status === 'bom' ? 'green' : e.status === 'atenção' ? 'orange' : e.status === 'alto' ? 'red' : '';
+  const r = (v) => (v == null ? '—' : money(v));
+  return `
+  <div class="econ">
+    <div class="econ-row"><span>Custo total da receita</span><b>${r(e.total)}</b></div>
+    <div class="econ-row"><span>Custo por pote (porção)</span><b>${r(e.costPerPortion)}</b></div>
+    <div class="econ-row"><span>Preço sugerido (CMV ${e.cmvTarget}%)</span><b>${r(e.suggestedPrice)}</b></div>
+    <div class="econ-row"><span>Preço de venda atual</span><b>${e.salePrice ? money(e.salePrice) : '—'}</b></div>
+    <div class="econ-row"><span>CMV atual</span><span class="tag ${cls}">${e.cmvNow == null ? '—' : e.cmvNow.toFixed(1).replace('.', ',') + '%'} · ${esc(e.status)}</span></div>
+    ${e.incompatible ? '<p class="danger-title">Há ingrediente sem custo ou unidade compatível. Revise a ficha.</p>' : ''}
+  </div>`;
 }
 
 function openFicha(id) {
@@ -1518,7 +1570,7 @@ function openFicha(id) {
           <div class="row">
             <div>
               <div class="name">${esc(x.name)} ${st ? `<span class="${st.cls}">${st.label}</span>` : '<span class="tag">sem marcação hoje</span>'}</div>
-              <div class="min">${esc(x.quantity || 'quantidade não informada')}${x.minimum ? ` · mínimo: ${esc(x.minimum)}` : ''} · ${esc(sectorLabel(x.sector))}</div>
+              <div class="min">${esc(x.quantity || 'quantidade não informada')}${x.cost != null ? ` · custo ${money(x.cost)}` : ''}${x.minimum ? ` · mínimo: ${esc(x.minimum)}` : ''} · ${esc(sectorLabel(x.sector))}</div>
             </div>
           </div>`;
       }).join('')
@@ -1526,8 +1578,9 @@ function openFicha(id) {
   openModal(
     p.name,
     `
-    ${p.yieldText ? `<p class="muted">Rende: <b>${esc(p.yieldText)}</b></p>` : ''}
+    ${p.yieldQty ? `<p class="muted">Rende <b>${p.yieldQty} ${esc(p.yieldUnit)}</b>${p.portionQty ? ` · porção de <b>${p.portionQty} ${esc(p.portionUnit)}</b>` : ''}</p>` : ''}
     ${p.notes ? `<p class="muted">${esc(p.notes)}</p>` : ''}
+    ${economicsPanel(p)}
     <p class="muted">Situação dos ingredientes hoje (pelo checklist):</p>
     ${list}
     ${manager
@@ -1561,7 +1614,13 @@ Object.assign(ACT, {
       name: p.name,
       yieldText: p.yieldText,
       notes: p.notes,
-      ingredients: p.ingredients.map((x) => ({ itemId: x.itemId, quantity: x.quantity })),
+      yieldQty: p.yieldQty,
+      yieldUnit: p.yieldUnit,
+      portionQty: p.portionQty,
+      portionUnit: p.portionUnit,
+      cmvTarget: p.cmvTarget,
+      salePrice: p.salePrice,
+      ingredients: p.ingredients.map((x) => ({ itemId: x.itemId, qtyNum: x.qtyNum, qtyUnit: x.qtyUnit })),
     };
     openModal('Editar ficha técnica', fichaForm(f), async (fd) => {
       await api('PUT', `/api/admin/fichas/${f.id}`, fichaBody(fd));
@@ -1570,7 +1629,7 @@ Object.assign(ACT, {
   },
 
   addIng: () => {
-    document.querySelector('#ingList')?.insertAdjacentHTML('beforeend', ingRow('', ''));
+    document.querySelector('#ingList')?.insertAdjacentHTML('beforeend', ingRow('', '', 'g'));
   },
 
   produceFicha: async (el) => {

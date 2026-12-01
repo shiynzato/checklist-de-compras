@@ -5,6 +5,18 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.2.0',
+    date: '2026-12-01',
+    time: '11:30',
+    changes: [
+      'Itens com unidade de medida (kg, g, mg, litro, ml, pote, pacote etc.) e custo por unidade.',
+      'Fichas técnicas com quantidade e unidade por ingrediente; o sistema calcula o custo de cada ingrediente e da receita.',
+      'Preço sugerido por pote (pelo CMV alvo, padrão 30%), preço de venda atual e CMV atual, com indicação de bom, atenção ou alto.',
+      'Visual mais profissional: cantos mais arredondados, sombras nos botões e cabeçalho em degradê.',
+      'Lista de itens com fonte menor, mostrando o custo de cada um.',
+    ],
+  },
+  {
     version: '2.1.0',
     date: '2026-12-01',
     time: '01:02',

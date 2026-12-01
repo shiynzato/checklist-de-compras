@@ -1,8 +1,10 @@
 'use strict';
 
-// Fichas técnicas: produto (ex.: Caldo) com os itens do checklist que ele usa.
+// Fichas técnicas: produto (ex.: Caldo) com os itens do checklist, a quantidade de cada um
+// (com unidade), o custo calculado, o preço sugerido e o CMV.
 const crypto = require('crypto');
 const { todayISO } = require('./tasks');
+const { UNITS, convert, ingredientCost, productEconomics, family } = require('./custos');
 
 const newId = () => crypto.randomUUID();
 const MANAGER_ROLES = ['admin', 'supervisor'];
@@ -22,6 +24,8 @@ function ingredientStatus(r) {
   return null;
 }
 
+const money = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
+
 async function loadFichas(pool, companyId) {
   const today = todayISO();
   const { rows: products } = await pool.query(
@@ -29,7 +33,8 @@ async function loadFichas(pool, companyId) {
     [companyId]
   );
   const { rows: ings } = await pool.query(
-    `SELECT pi.product_id, pi.item_id, pi.quantity, i.name, i.sector, i.minimum,
+    `SELECT pi.product_id, pi.item_id, pi.quantity, pi.qty_num, pi.qty_unit,
+            i.name, i.sector, i.minimum, i.unit AS item_unit, i.cost AS item_cost,
             c.status, c.bought, c.confirmed_at
        FROM product_ingredients pi
        JOIN products p ON p.id = pi.product_id
@@ -40,28 +45,66 @@ async function loadFichas(pool, companyId) {
     [companyId, today]
   );
   const { rows: items } = await pool.query(
-    'SELECT id, name, sector, minimum FROM items WHERE company_id = $1 AND active ORDER BY sector, name',
+    'SELECT id, name, sector, minimum, unit, cost FROM items WHERE company_id = $1 AND active ORDER BY sector, name',
     [companyId]
   );
+
   return {
     today,
-    products: products.map((p) => ({
-      id: p.id,
-      name: p.name,
-      yieldText: p.yield_text,
-      notes: p.notes,
-      ingredients: ings
-        .filter((r) => r.product_id === p.id)
-        .map((r) => ({
+    products: products.map((p) => {
+      const mine = ings.filter((r) => r.product_id === p.id);
+      const ingredients = mine.map((r) => {
+        const qtyNum = Number(r.qty_num || 0);
+        const cost = qtyNum > 0 ? ingredientCost(qtyNum, r.qty_unit, r.item_cost, r.item_unit) : null;
+        return {
           itemId: r.item_id,
           name: r.name,
           sector: r.sector,
           minimum: r.minimum,
-          quantity: r.quantity,
+          quantity: qtyNum > 0 ? `${qtyNum} ${r.qty_unit}` : r.quantity,
+          qtyNum,
+          qtyUnit: r.qty_unit,
+          itemUnit: r.item_unit,
+          itemCost: Number(r.item_cost || 0),
+          cost: money(cost),
           status: ingredientStatus(r),
-        })),
+        };
+      });
+      const econ = productEconomics(
+        {
+          yieldQty: Number(p.yield_qty || 0),
+          yieldUnit: p.yield_unit,
+          portionQty: Number(p.portion_qty || 0),
+          portionUnit: p.portion_unit,
+          cmvTarget: Number(p.cmv_target || 30),
+          salePrice: Number(p.sale_price || 0),
+        },
+        ingredients.map((x) => x.cost)
+      );
+      return {
+        id: p.id,
+        name: p.name,
+        yieldText: p.yield_text,
+        notes: p.notes,
+        yieldQty: Number(p.yield_qty || 0),
+        yieldUnit: p.yield_unit,
+        portionQty: Number(p.portion_qty || 0),
+        portionUnit: p.portion_unit,
+        cmvTarget: Number(p.cmv_target || 30),
+        salePrice: Number(p.sale_price || 0),
+        economics: econ,
+        ingredients,
+      };
+    }),
+    items: items.map((i) => ({
+      id: i.id,
+      name: i.name,
+      sector: i.sector,
+      minimum: i.minimum,
+      unit: i.unit,
+      cost: Number(i.cost || 0),
     })),
-    items: items.map((i) => ({ id: i.id, name: i.name, sector: i.sector, minimum: i.minimum })),
+    units: UNITS,
   };
 }
 
@@ -74,9 +117,20 @@ function cleanIngredients(list) {
     const itemId = String(x.itemId || '');
     if (!itemId || seen.has(itemId)) continue;
     seen.add(itemId);
-    out.push({ itemId, quantity: String(x.quantity || '').trim().slice(0, 80) });
+    out.push({
+      itemId,
+      qtyNum: Number(x.qtyNum) || 0,
+      qtyUnit: String(x.qtyUnit || '').trim(),
+      quantity: String(x.quantity || '').trim().slice(0, 80),
+    });
   }
   return out;
+}
+
+function cleanNumber(v, max = 999999) {
+  const n = Number(v);
+  if (!Number.isFinite(n) || n < 0 || n > max) return null;
+  return Math.round(n * 10000) / 10000;
 }
 
 async function validateFicha(pool, companyId, body) {
@@ -88,19 +142,50 @@ async function validateFicha(pool, companyId, body) {
   if (!ingredients.length) throw httpError(400, 'Inclua pelo menos um ingrediente');
   const ids = ingredients.map((i) => i.itemId);
   const { rows } = await pool.query(
-    'SELECT id FROM items WHERE company_id = $1 AND active AND id = ANY($2::text[])',
+    'SELECT id, unit FROM items WHERE company_id = $1 AND active AND id = ANY($2::text[])',
     [companyId, ids]
   );
   if (rows.length !== ids.length) throw httpError(400, 'Há um ingrediente inválido ou desativado');
-  return { name, yieldText, notes, ingredients };
+  const unitOf = new Map(rows.map((r) => [r.id, r.unit]));
+  for (const x of ingredients) {
+    if (x.qtyNum > 0 && !UNITS.includes(x.qtyUnit)) throw httpError(400, 'Escolha a unidade de cada ingrediente');
+    if (x.qtyNum > 0 && !family(x.qtyUnit)) throw httpError(400, 'Unidade inválida');
+    if (x.qtyNum > 0 && convert(1, x.qtyUnit, unitOf.get(x.itemId)) == null) {
+      throw httpError(400, 'Unidade do ingrediente não combina com a unidade do item (ex.: kg com litro)');
+    }
+  }
+  const yieldQty = cleanNumber(body.yieldQty) ?? 0;
+  const yieldUnit = UNITS.includes(body.yieldUnit) ? body.yieldUnit : '';
+  const portionQty = cleanNumber(body.portionQty) ?? 0;
+  const portionUnit = UNITS.includes(body.portionUnit) ? body.portionUnit : '';
+  if (yieldQty > 0 && portionQty > 0 && !(convert(1, yieldUnit, portionUnit) != null)) {
+    throw httpError(400, 'Rendimento e porção precisam ser da mesma família (ex.: litro e ml)');
+  }
+  const cmvTarget = cleanNumber(body.cmvTarget == null || body.cmvTarget === '' ? 30 : body.cmvTarget, 100);
+  if (cmvTarget == null || cmvTarget <= 0) throw httpError(400, 'CMV alvo inválido (use um número entre 1 e 100)');
+  const salePrice = cleanNumber(body.salePrice ?? 0) ?? 0;
+  return {
+    name,
+    yieldText,
+    notes,
+    ingredients,
+    yieldQty,
+    yieldUnit,
+    portionQty,
+    portionUnit,
+    cmvTarget,
+    salePrice,
+  };
 }
 
 async function saveIngredients(client, productId, ingredients) {
   let order = 0;
   for (const x of ingredients) {
+    const shown = x.qtyNum > 0 ? `${x.qtyNum} ${x.qtyUnit}` : x.quantity;
     await client.query(
-      `INSERT INTO product_ingredients (id, product_id, item_id, quantity, sort_order) VALUES ($1,$2,$3,$4,$5)`,
-      [newId(), productId, x.itemId, x.quantity, order++]
+      `INSERT INTO product_ingredients (id, product_id, item_id, quantity, sort_order, qty_num, qty_unit)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
+      [newId(), productId, x.itemId, shown, order++, x.qtyNum, x.qtyUnit]
     );
   }
 }
@@ -121,8 +206,9 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requireCompany, aud
     try {
       await client.query('BEGIN');
       await client.query(
-        'INSERT INTO products (id, company_id, name, yield_text, notes) VALUES ($1,$2,$3,$4,$5)',
-        [id, req.user.companyId, v.name, v.yieldText, v.notes]
+        `INSERT INTO products (id, company_id, name, yield_text, notes, yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+        [id, req.user.companyId, v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice]
       );
       await saveIngredients(client, id, v.ingredients);
       await client.query('COMMIT');
@@ -143,8 +229,10 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requireCompany, aud
     try {
       await client.query('BEGIN');
       const { rowCount } = await client.query(
-        'UPDATE products SET name = $1, yield_text = $2, notes = $3 WHERE id = $4 AND company_id = $5',
-        [v.name, v.yieldText, v.notes, req.params.id, req.user.companyId]
+        `UPDATE products SET name = $1, yield_text = $2, notes = $3, yield_qty = $4, yield_unit = $5,
+                portion_qty = $6, portion_unit = $7, cmv_target = $8, sale_price = $9
+          WHERE id = $10 AND company_id = $11`,
+        [v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, req.params.id, req.user.companyId]
       );
       if (!rowCount) throw httpError(404, 'Ficha não encontrada');
       await client.query('DELETE FROM product_ingredients WHERE product_id = $1', [req.params.id]);
@@ -181,7 +269,7 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requireCompany, aud
     ]);
     if (!prod[0]) throw httpError(404, 'Ficha não encontrada');
     const { rows: ings } = await pool.query(
-      `SELECT pi.quantity, i.name FROM product_ingredients pi JOIN items i ON i.id = pi.item_id
+      `SELECT pi.quantity, pi.qty_num, pi.qty_unit, i.name FROM product_ingredients pi JOIN items i ON i.id = pi.item_id
         WHERE pi.product_id = $1 ORDER BY pi.sort_order`,
       [req.params.id]
     );

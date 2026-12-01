@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.1.0');
+  assert.equal(r.data.version, '2.2.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.1.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.2.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -936,6 +936,50 @@ test('câmara fria: temperatura 2x ao dia, lotes com validade de 7 meses, contag
   assert.ok(rel.data.temps.length >= 2);
   assert.ok(rel.data.maintenance.some((x) => x.name === 'Limpeza do evaporador'));
   assert.equal((await call('GET', '/api/camara/relatorio', joao)).status, 403);
+});
+
+test('custos: unidade e custo dos itens, preço sugerido e CMV da ficha', async () => {
+  const { convert, ingredientCost, productEconomics } = require('../server/custos');
+  assert.equal(convert(1, 'kg', 'g'), 1000);
+  assert.equal(convert(500, 'ml', 'litro'), 0.5);
+  assert.equal(convert(1, 'kg', 'litro'), null, 'peso não converte em volume');
+
+  const carne = await call('POST', '/api/admin/items', caldinAdmin, {
+    sector: 'producao', kind: 'estoque', name: 'Carne bovina (teste custo)', days: [0, 1, 2, 3, 4, 5, 6], unit: 'kg', cost: 40,
+  });
+  assert.equal(carne.status, 201, JSON.stringify(carne.data));
+  const agua = await call('POST', '/api/admin/items', caldinAdmin, {
+    sector: 'producao', kind: 'estoque', name: 'Água (teste custo)', days: [0, 1, 2, 3, 4, 5, 6], unit: 'litro', cost: 2,
+  });
+  assert.equal(agua.status, 201);
+  assert.equal((await call('POST', '/api/admin/items', caldinAdmin, { sector: 'producao', name: 'X', unit: 'xpto', cost: 1, days: [0] })).status, 400);
+  assert.equal((await call('POST', '/api/admin/items', caldinAdmin, { sector: 'producao', name: 'X', unit: 'kg', cost: -1, days: [0] })).status, 400);
+
+  const itens = (await call('GET', '/api/admin/items', caldinAdmin)).data.items;
+  const idCarne = itens.find((i) => i.name === 'Carne bovina (teste custo)').id;
+  const idAgua = itens.find((i) => i.name === 'Água (teste custo)').id;
+  assert.equal(itens.find((i) => i.id === idCarne).cost, 40);
+
+  // Caldo: 1 kg de carne + 9 litros de água rendem 10 litros; porção de 500 ml; CMV alvo 30%; preço atual R$ 15
+  const ficha = await call('POST', '/api/admin/fichas', caldinAdmin, {
+    name: 'Caldo custo teste', yieldQty: 10, yieldUnit: 'litro', portionQty: 500, portionUnit: 'ml', cmvTarget: 30, salePrice: 15,
+    ingredients: [{ itemId: idCarne, qtyNum: 1, qtyUnit: 'kg' }, { itemId: idAgua, qtyNum: 9, qtyUnit: 'litro' }],
+  });
+  assert.equal(ficha.status, 201, JSON.stringify(ficha.data));
+  const p = (await call('GET', '/api/fichas', joao)).data.products.find((x) => x.name === 'Caldo custo teste');
+  assert.equal(p.economics.total, 58);
+  assert.equal(p.economics.costPerPortion, 2.9);
+  assert.equal(p.economics.suggestedPrice, 9.67);
+  assert.equal(p.economics.cmvNow, 19.3);
+  assert.equal(p.economics.status, 'bom');
+  assert.equal(p.ingredients.find((x) => x.itemId === idCarne).cost, 40);
+
+  // Unidade que não combina com o item é recusada (ex.: kg de água)
+  assert.equal((await call('POST', '/api/admin/fichas', caldinAdmin, {
+    name: 'Errada', ingredients: [{ itemId: idAgua, qtyNum: 1, qtyUnit: 'kg' }],
+  })).status, 400);
+  // Cálculo puro: CMV acima do alvo em mais de 10 pontos vira "alto"
+  assert.equal(productEconomics({ yieldQty: 1, yieldUnit: 'litro', portionQty: 1, portionUnit: 'litro', cmvTarget: 30, salePrice: 5 }, [4]).status, 'alto');
 });
 
 test('tarefa por período: fica em andamento até ser feita e alerta só no último dia', async () => {
