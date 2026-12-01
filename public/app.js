@@ -222,9 +222,7 @@ function viewLogin() {
       <img class="logo-img" src="logo.webp" alt="Caldin Caldos">
       <h1>Checklist de Compras</h1>
       <form id="loginForm" class="form">
-        <label>Empresa
-          <input name="company" autocapitalize="off" autocomplete="organization" placeholder="código da empresa (vazio = plataforma)">
-        </label>
+        ${companyField()}
         <label>Usuário
           <input name="username" autocapitalize="off" autocomplete="username" required>
         </label>
@@ -1221,11 +1219,36 @@ document.addEventListener('submit', async (e) => {
   }
 });
 
+// ---------- tela de entrada: lista de empresas ----------
+// Com uma só empresa, ela já vem selecionada. "Administrador da plataforma" fica sempre disponível.
+function companyField() {
+  const list = S.loginCompanies || [];
+  const opts = list
+    .map((c, i) => `<option value="${esc(c.slug)}" ${i === 0 ? 'selected' : ''}>${esc(c.name)}</option>`)
+    .join('');
+  return `
+    <label>Empresa
+      <select name="company">
+        ${opts}
+        <option value="" ${list.length ? '' : 'selected'}>Administrador da plataforma</option>
+      </select>
+    </label>`;
+}
+
+async function loadLoginCompanies() {
+  try {
+    S.loginCompanies = (await api('GET', '/api/companies')).companies;
+  } catch {
+    S.loginCompanies = [];
+  }
+}
+
 // ---------- início ----------
 async function start() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
+  await loadLoginCompanies();
   if (S.token) {
     try {
       const { user } = await api('GET', '/api/me');

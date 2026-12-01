@@ -137,6 +137,12 @@ function createApp({ pool }) {
   // ---------- saúde / sessão ----------
   app.get('/api/health', (req, res) => res.json({ ok: true }));
 
+  // Lista pública para a tela de entrada: só nome e código das empresas ativas
+  app.get('/api/companies', async (req, res) => {
+    const { rows } = await pool.query('SELECT name, slug FROM companies WHERE active ORDER BY name');
+    res.json({ companies: rows });
+  });
+
   app.post('/api/login', async (req, res) => {
     const company = String(req.body.company || '').trim().toLowerCase();
     const username = String(req.body.username || '').trim().toLowerCase();

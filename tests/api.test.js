@@ -544,3 +544,11 @@ test('excluir tarefa: some para todos e o histórico vai junto; funcionário nã
   const logs = (await call('GET', '/api/admin/logs?limit=500', caldinAdmin)).data.logs.map((l) => l.action);
   assert.ok(logs.includes('tarefa_excluida'));
 });
+
+test('tela de entrada: lista pública só com nome e código das empresas ativas', async () => {
+  const r = await call('GET', '/api/companies', null);
+  assert.equal(r.status, 200);
+  const slugs = r.data.companies.map((c) => c.slug);
+  assert.ok(slugs.includes('caldin'));
+  assert.ok(r.data.companies.every((c) => Object.keys(c).sort().join(',') === 'name,slug'), 'não expõe mais nada');
+});
