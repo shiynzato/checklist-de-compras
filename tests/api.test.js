@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '1.9.0');
+  assert.equal(r.data.version, '2.0.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.9.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.0.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -869,6 +869,73 @@ test('foto do cadastro: só com autorização; só o administrador lê; lista n�
   assert.equal(u.hasPhoto, true);
   assert.ok(!('photo' in u));
   assert.equal((await call('GET', `/api/admin/fotos/funcionario/${joaoUserId}`, caldinAdmin)).data.photo, jpeg);
+});
+
+test('câmara fria: temperatura 2x ao dia, lotes com validade de 7 meses, contagem, manutenção e alertas', async () => {
+  const { addMonths } = require('../server/camara');
+  assert.equal(addMonths('2026-11-30', 3), '2027-02-28', 'soma meses sem estourar o mês');
+  assert.equal(addMonths('2026-12-01', 7), '2027-07-01');
+
+  // Temperatura: dentro da faixa (-15 a -5)
+  const ok = await call('POST', '/api/camara/temperatura', joao, { period: 'almoco', temp: -10, note: '' });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.data.outOfRange, false);
+  // Fora da faixa: registra e vira alerta urgente
+  const fora = await call('POST', '/api/camara/temperatura', caldinAdmin, { period: 'noite', temp: -2 });
+  assert.equal(fora.data.outOfRange, true);
+  assert.equal((await call('POST', '/api/camara/temperatura', joao, { period: 'manha', temp: -10 })).status, 400);
+  const hoje = (await call('GET', '/api/camara/hoje', joao)).data;
+  assert.equal(hoje.slots.find((s) => s.period === 'almoco').record.temp, -10);
+  assert.equal(hoje.range.min, -15);
+  assert.equal(hoje.range.max, -5);
+  const alertas = (await call('GET', '/api/camara/alertas', caldinAdmin)).data.alerts;
+  assert.ok(alertas.some((a) => a.kind === 'temp_fora' && a.urgent), 'temperatura fora da faixa aparece');
+  assert.equal((await call('GET', '/api/camara/alertas', joao)).status, 403, 'funcionário não vê alertas');
+
+  // Produção: fabricação hoje, validade padrão de 7 meses, lote e quantidade de potes
+  const hojeIso = todayISO();
+  const lote = await call('POST', '/api/camara/lotes', joao, {
+    product: 'Caldo de galinha', category: 'Caldo', container: 'Pote 500ml', lot: 'L-001', producedDate: hojeIso, qtyProduced: 24,
+  });
+  assert.equal(lote.status, 201, JSON.stringify(lote.data));
+  assert.equal(lote.data.expiryDate, addMonths(hojeIso, 7));
+  const lotes = (await call('GET', '/api/camara/lotes', joao)).data.batches;
+  const meu = lotes.find((b) => b.id === lote.data.id);
+  assert.equal(meu.qtyCurrent, 24);
+  assert.equal(meu.validity, 'ok');
+  assert.equal((await call('POST', '/api/camara/lotes', joao, { product: 'X', producedDate: hojeIso, expiryDate: '2000-01-01', qtyProduced: 2 })).status, 400);
+
+  // Contagem diária: a quantidade contada vira o estoque atual
+  const contagem = (await call('GET', '/api/camara/contagem', joao)).data;
+  assert.ok(contagem.items.some((i) => i.id === lote.data.id && i.counted === null));
+  assert.equal((await call('POST', '/api/camara/contagem', joao, { counts: [{ batchId: lote.data.id, qty: 18 }] })).status, 200);
+  const depois = (await call('GET', '/api/camara/lotes', joao)).data.batches.find((b) => b.id === lote.data.id);
+  assert.equal(depois.qtyCurrent, 18);
+  assert.equal((await call('GET', '/api/camara/contagem', joao)).data.items.find((i) => i.id === lote.data.id).counted, 18);
+
+  // Manutenção a cada 3 meses: vence sem registro; registrada hoje, próxima em 3 meses
+  const m = await call('POST', '/api/camara/manutencao', caldinAdmin, { name: 'Limpeza do evaporador', intervalMonths: 3 });
+  assert.equal(m.status, 201);
+  assert.equal((await call('POST', '/api/camara/manutencao', joao, { name: 'X' })).status, 403, 'funcionário não cadastra manutenção');
+  const plano = (await call('GET', '/api/camara/manutencao', joao)).data.plans.find((p) => p.name === 'Limpeza do evaporador');
+  assert.equal(plano.status, 'vencida');
+  assert.equal((await call('POST', `/api/camara/manutencao/${plano.id}/feita`, caldinAdmin, { note: 'ok' })).status, 200);
+  const feita = (await call('GET', '/api/camara/manutencao', joao)).data.plans.find((p) => p.id === plano.id);
+  assert.equal(feita.status, 'ok');
+  assert.equal(feita.nextDue, addMonths(hojeIso, 3));
+
+  // Descarte: zera o lote e sai do estoque
+  assert.equal((await call('PUT', `/api/camara/lotes/${lote.data.id}/descartar`, joao, {})).status, 403);
+  assert.equal((await call('PUT', `/api/camara/lotes/${lote.data.id}/descartar`, caldinAdmin, {})).status, 200);
+  assert.ok(!(await call('GET', '/api/camara/lotes', joao)).data.batches.some((b) => b.id === lote.data.id));
+
+  // Relatório para a vigilância
+  const rel = await call('GET', `/api/camara/relatorio?from=${hojeIso}&to=${hojeIso}`, caldinAdmin);
+  assert.equal(rel.status, 200);
+  assert.ok(rel.data.batches.some((b) => b.lot === 'L-001'));
+  assert.ok(rel.data.temps.length >= 2);
+  assert.ok(rel.data.maintenance.some((x) => x.name === 'Limpeza do evaporador'));
+  assert.equal((await call('GET', '/api/camara/relatorio', joao)).status, 403);
 });
 
 test('tarefa por período: fica em andamento até ser feita e alerta só no último dia', async () => {

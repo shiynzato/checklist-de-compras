@@ -188,6 +188,65 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_consent_at TIMESTAMPTZ;
 ALTER TABLE freelancers ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT '';
 ALTER TABLE freelancers ADD COLUMN IF NOT EXISTS photo_consent_at TIMESTAMPTZ;
 
+-- Câmara fria: temperatura (2x ao dia), lotes de produção, contagem diária e manutenção periódica
+CREATE TABLE IF NOT EXISTS cold_temps (
+  id           TEXT PRIMARY KEY,
+  company_id   TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  log_date     DATE NOT NULL,
+  period       TEXT NOT NULL CHECK (period IN ('almoco', 'noite')),
+  temp         NUMERIC(5,1) NOT NULL,
+  note         TEXT NOT NULL DEFAULT '',
+  recorded_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  recorded_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (company_id, log_date, period)
+);
+
+CREATE TABLE IF NOT EXISTS cold_batches (
+  id            TEXT PRIMARY KEY,
+  company_id    TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  product       TEXT NOT NULL,
+  category      TEXT NOT NULL DEFAULT '',
+  container     TEXT NOT NULL DEFAULT '',
+  lot           TEXT NOT NULL DEFAULT '',
+  produced_date DATE NOT NULL,
+  expiry_date   DATE NOT NULL,
+  qty_produced  INTEGER NOT NULL CHECK (qty_produced > 0),
+  qty_current   INTEGER NOT NULL DEFAULT 0 CHECK (qty_current >= 0),
+  status        TEXT NOT NULL DEFAULT 'ativo' CHECK (status IN ('ativo', 'esgotado', 'descartado')),
+  created_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS cold_batches_company ON cold_batches (company_id, status, expiry_date);
+
+CREATE TABLE IF NOT EXISTS cold_counts (
+  id          TEXT PRIMARY KEY,
+  company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  batch_id    TEXT NOT NULL REFERENCES cold_batches(id) ON DELETE CASCADE,
+  count_date  DATE NOT NULL,
+  qty         INTEGER NOT NULL CHECK (qty >= 0),
+  counted_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  counted_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (batch_id, count_date)
+);
+
+CREATE TABLE IF NOT EXISTS cold_maintenance (
+  id                TEXT PRIMARY KEY,
+  company_id        TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  name              TEXT NOT NULL,
+  interval_months   INTEGER NOT NULL DEFAULT 3 CHECK (interval_months BETWEEN 1 AND 24),
+  last_done         DATE,
+  active            BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE TABLE IF NOT EXISTS cold_maintenance_logs (
+  id              TEXT PRIMARY KEY,
+  maintenance_id  TEXT NOT NULL REFERENCES cold_maintenance(id) ON DELETE CASCADE,
+  done_date       DATE NOT NULL,
+  done_by         TEXT REFERENCES users(id) ON DELETE SET NULL,
+  note            TEXT NOT NULL DEFAULT '',
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 -- Avisos que precisam de confirmação de leitura (ex.: ordem ou alteração passada à equipe)
 CREATE TABLE IF NOT EXISTS notices (
   id          TEXT PRIMARY KEY,

@@ -19,6 +19,7 @@ const { CHANGELOG } = require('./changelog');
 const { registerFichaRoutes } = require('./fichas');
 const { registerNoticeRoutes } = require('./avisos');
 const { registerPresencaRoutes, readPhoto } = require('./presenca');
+const { registerCamaraRoutes } = require('./camara');
 const { version: APP_VERSION } = require('../package.json');
 
 // Admin e supervisor veem tudo da empresa; supervisor não gerencia usuários nem registros
@@ -734,6 +735,9 @@ function createApp({ pool }) {
     await audit(req.user, 'senha_redefinida_plataforma', `${username} (empresa ${req.params.id})`);
     res.json({ ok: true });
   });
+
+  // ---------- câmara fria: temperatura, lotes, contagem, manutenção e alertas ----------
+  registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, audit });
 
   // ---------- presença (somente administrador) ----------
   registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, audit });

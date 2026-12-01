@@ -5,6 +5,18 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.0.0',
+    date: '2026-12-01',
+    time: '00:33',
+    changes: [
+      'Câmara fria: temperatura registrada no almoço (limite 14:00) e à noite (limite 21:00), com faixa de -15 °C a -5 °C; fora da faixa ou atrasada vira alerta urgente para o administrador e o supervisor.',
+      'Produção por lote: produto, categoria, recipiente, lote, data de fabricação, validade (7 meses por padrão), quantidade de potes.',
+      'Contagem diária do estoque da câmara fria: a quantidade contada vira o estoque atual de cada lote; lotes vencidos ou perto de vencer são destacados.',
+      'Manutenção periódica da câmara (padrão a cada 3 meses), com alerta quando vence ou está próxima e registro de quem fez.',
+      'Relatório da câmara fria para a vigilância sanitária, em A4 e CSV (aba Impressos).',
+    ],
+  },
+  {
     version: '1.9.0',
     date: '2026-12-01',
     time: '00:25',

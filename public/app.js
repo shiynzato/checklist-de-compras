@@ -72,6 +72,12 @@ const S = {
   reports: null,
   fichas: null, // fichas técnicas e itens disponíveis
   notices: null, // gestor: avisos e quem leu
+  camView: 'hoje', // câmara fria: hoje | producao | manut
+  camHoje: null,
+  camLotes: null,
+  camContagem: null,
+  camManut: null,
+  camAlertas: null,
   impTpl: 'pedido', // modelo de impressão escolhido
   impDate: todayISO(),
   impRange: { from: `${todayISO().slice(0, 8)}01`, to: todayISO() },
@@ -172,6 +178,24 @@ async function loadTab() {
     case 'fichas':
       S.fichas = await api('GET', '/api/fichas');
       break;
+    case 'camara': {
+      const [hoje, lotes, contagem, manut] = await Promise.all([
+        api('GET', '/api/camara/hoje'),
+        api('GET', '/api/camara/lotes'),
+        api('GET', `/api/camara/contagem?date=${todayISO()}`),
+        api('GET', '/api/camara/manutencao'),
+      ]);
+      S.camHoje = hoje;
+      S.camLotes = lotes.batches;
+      S.camContagem = contagem.items;
+      S.camManut = manut.plans;
+      S.camAlertas = null;
+      if (MANAGER.includes(S.user.role)) {
+        S.camAlertas = (await api('GET', '/api/camara/alertas')).alerts;
+        maybeNotifyUrgent(S.camAlertas.filter((a) => a.urgent));
+      }
+      break;
+    }
     case 'presenca':
       S.presenca = await api('GET', `/api/admin/presenca?date=${S.presencaDate}`);
       S.freelancersAdmin = (await api('GET', '/api/admin/freelancers')).freelancers;
@@ -227,6 +251,7 @@ function tabsFor(user) {
     return [
       ['hoje', 'Hoje', '📋'],
       ['checklist', 'Checklist', '✅'],
+      ['camara', 'Câmara', '❄️'],
       ['purchases', 'Compras', '🛒'],
       ['fichas', 'Fichas', '📖'],
       ['account', 'Conta', '👤'],
@@ -239,6 +264,7 @@ function tabsFor(user) {
     ['purchases', 'Compras', '🛒'],
     ['items', 'Itens', '🧩'],
     ['fichas', 'Fichas', '📖'],
+    ['camara', 'Câmara', '❄️'],
     ['reports', 'Relatórios', '📊'],
     ['impressos', 'Impressos', '🖨️'],
   ];
@@ -1941,6 +1967,7 @@ const PRINT_TEMPLATES = [
   { key: 'retorno', label: 'Retorno das compras', kind: 'days' },
   { key: 'tarefas', label: 'Tarefas do dia', kind: 'date' },
   { key: 'fichas', label: 'Fichas técnicas', kind: 'none' },
+  { key: 'vigilancia', label: 'Câmara fria: relatório para vigilância sanitária', kind: 'range' },
 ];
 
 const csvNum = (v) => (v == null || v === '' ? '' : Number(v).toFixed(2).replace('.', ','));
@@ -2093,6 +2120,26 @@ async function buildPrint(key) {
       ...products.flatMap((p) => p.ingredients.map((x) => [p.name, p.yieldText || '', x.name, x.quantity || '', sectorLabel(x.sector)]))];
     return { html, csv, file: 'fichas-tecnicas.csv' };
   }
+  if (key === 'vigilancia') {
+    const { from, to } = S.impRange;
+    const r = await api('GET', `/api/camara/relatorio?from=${from}&to=${to}`);
+    const situ = (t) => (t.outOfRange ? 'FORA DA FAIXA' : 'Dentro da faixa');
+    const html = `
+      ${paperHeader('Controle da câmara fria', `${fmtDate(from)} a ${fmtDate(to)} · faixa ${r.range.min} °C a ${r.range.max} °C`)}
+      <h2 class="paper-h2">Temperaturas registradas</h2>
+      ${paperTable(['Data', 'Período', 'Temperatura', 'Situação', 'Registrado por', 'Hora'],
+        r.temps.map((t) => [fmtDate(t.date), t.period === 'almoco' ? 'Almoço' : 'Noite', `${t.temp} °C`, situ(t), esc(t.by || '—'), fmtDateTime(t.at)]))}
+      <h2 class="paper-h2">Produção e lotes (potes)</h2>
+      ${paperTable(['Produto', 'Recipiente', 'Lote', 'Fabricação', 'Validade', 'Produzido', 'Atual', 'Situação'],
+        r.batches.map((b) => [esc(b.product), esc(b.container || '—'), esc(b.lot || '—'), fmtDate(b.producedDate), fmtDate(b.expiryDate),
+          b.qtyProduced, b.qtyCurrent, b.status === 'descartado' ? 'Descartado' : b.validity === 'vencido' ? 'Vencido' : b.status === 'esgotado' ? 'Esgotado' : 'Ativo']))}
+      <h2 class="paper-h2">Manutenções realizadas</h2>
+      ${paperTable(['Data', 'Manutenção', 'Por', 'Observação'], r.maintenance.map((m) => [fmtDate(m.date), esc(m.name), esc(m.by || '—'), esc(m.note || '')]))}
+      ${paperSign('Responsável técnico')}`;
+    const csv = [['Data', 'Período', 'Temperatura (°C)', 'Situação', 'Registrado por', 'Hora'],
+      ...r.temps.map((t) => [t.date, t.period, csvNum(t.temp), t.outOfRange ? 'Fora da faixa' : 'Dentro', t.by || '', fmtDateTime(t.at)])];
+    return { html, csv, file: `camara-fria-${from}-a-${to}.csv` };
+  }
   throw new Error('Modelo desconhecido');
 }
 
@@ -2176,6 +2223,237 @@ document.addEventListener('submit', (e) => {
   const fd = new FormData(e.target);
   S.impRange = { from: fd.get('from'), to: fd.get('to') };
   generatePrint();
+});
+
+// ================= câmara fria =================
+const CAT_OPTIONS = [
+  'Caldo', 'Carne frita e temperada', 'Carne suína', 'Carne bovina cortada', 'Frango frito e temperado',
+  'Verduras', 'Molho verde', 'Bacon cortado', 'Calabresa', 'Base para sobá', 'Alho descascado', 'Carne de sol', 'Outro',
+];
+
+function camaraSeg() {
+  const opts = [['hoje', 'Hoje'], ['producao', 'Produção'], ['manut', 'Manutenção']];
+  return `<div class="seg">${opts.map(([k, l]) => `<button class="${S.camView === k ? 'on' : ''}" data-act="camView" data-key="${k}">${l}</button>`).join('')}</div>`;
+}
+
+function camAlertsBlock() {
+  const list = S.camAlertas || [];
+  if (!list.length) return '';
+  return `<section class="group">
+    <h3 class="danger-title">⚠ Câmara fria: pendências <span>${list.length}</span></h3>
+    ${list.map((a) => `
+      <article class="alert ${a.urgent ? 'red' : 'orange'}">
+        <div class="name">${a.urgent ? '🚨 ' : ''}${esc(a.title)}</div>
+        <div class="min">${esc(a.detail)}</div>
+      </article>`).join('')}
+  </section>`;
+}
+
+function camSlot(s) {
+  const r = s.record;
+  const status = r
+    ? `<div class="${r.outOfRange ? 'danger-title' : ''}"><b>${r.temp.toFixed(1).replace('.', ',')} °C</b> ${r.outOfRange ? '· FORA DA FAIXA' : '· dentro da faixa'} · ${esc(r.by || '—')} às ${fmtDateTime(r.at).slice(-5)}</div>`
+    : s.late
+      ? `<div class="danger-title"><b>ATRASADA</b> · limite era ${s.deadline}</div>`
+      : `<div class="min">Verificar até ${s.deadline}</div>`;
+  return `
+  <article class="item ${r ? (r.outOfRange ? 'st-urgent' : 'st-tem') : ''}">
+    <div class="name">${esc(s.label)}</div>
+    ${status}
+    <form class="extra" data-cam-form="${s.period}">
+      <input name="temp" type="number" step="0.1" inputmode="decimal" placeholder="°C (ex.: -10)" value="${r ? r.temp : ''}" required>
+      <input name="note" placeholder="observação (opcional)" value="${r ? esc(r.note) : ''}">
+      <button class="btn primary" type="submit">Salvar temperatura</button>
+    </form>
+  </article>`;
+}
+
+function viewCamara() {
+  const h = S.camHoje;
+  if (!h) return `${camaraSeg()}<p class="muted pad">Carregando…</p>`;
+  const manager = MANAGER.includes(S.user.role);
+  if (S.camView === 'producao') return `${camaraSeg()}${viewCamProducao()}`;
+  if (S.camView === 'manut') return `${camaraSeg()}${viewCamManut()}`;
+  const contagem = S.camContagem || [];
+  return `${camaraSeg()}
+  <div class="pad-top">
+    <h2>Câmara fria · ${fmtDate(h.date)}</h2>
+    <p class="muted">Faixa aceita: <b>${h.range.min} °C a ${h.range.max} °C</b>. Verifique no almoço e à noite.</p>
+  </div>
+  ${manager ? camAlertsBlock() : ''}
+  <section class="group"><h3>Temperatura de hoje</h3>${h.slots.map(camSlot).join('')}</section>
+  <section class="group">
+    <h3>Contagem do estoque <span>${contagem.filter((i) => i.counted != null).length}/${contagem.length}</span></h3>
+    <p class="muted">Conte os potes de cada lote e confirme. Lotes com quantidade 0 saem do estoque.</p>
+    ${contagem.length ? `
+      <div class="card list pad">
+        ${contagem.map((i) => `
+          <div class="log cam-row">
+            <div style="flex:1; min-width:0">
+              <div class="name">${esc(i.product)} <span class="tag">${esc(i.container || '')}</span></div>
+              <div class="min">lote ${esc(i.lot || '—')} · fab. ${fmtDate(i.producedDate)} · val. ${fmtDate(i.expiryDate)} ${i.validity === 'vencido' ? '<span class="tag red">vencido</span>' : i.validity === 'vence_breve' ? '<span class="tag orange">vence logo</span>' : ''}</div>
+            </div>
+            <input id="cnt-${i.id}" type="number" min="0" step="1" inputmode="numeric" value="${i.counted ?? i.qtyCurrent}" aria-label="Quantidade contada" style="width:90px">
+          </div>`).join('')}
+        <div class="btns"><button class="btn primary" data-act="camSaveCount">Salvar contagem de hoje</button></div>
+      </div>` : '<div class="card pad center">Nenhum lote em estoque. Registre a produção em "Produção".</div>'}
+  </section>`;
+}
+
+function viewCamProducao() {
+  const lotes = S.camLotes || [];
+  const groups = groupBy(lotes, (b) => b.product);
+  return `
+  <div class="row-between pad-top">
+    <h2>Produção (potes)</h2>
+    <button class="btn primary small" data-act="camNewLote">+ Registrar produção</button>
+  </div>
+  <p class="muted">Validade padrão de 7 meses a partir da fabricação. Organizado do que vence primeiro.</p>
+  ${groups.length ? groups.map(([prod, list]) => `
+    <section class="group">
+      <h3>${esc(prod)} <span>${list.reduce((s, b) => s + b.qtyCurrent, 0)} un.</span></h3>
+      ${list.map((b) => `
+        <div class="row">
+          <div style="flex:1; min-width:0">
+            <div class="name">lote ${esc(b.lot || '—')} ${b.validity === 'vencido' ? '<span class="tag red">vencido</span>' : b.validity === 'vence_breve' ? '<span class="tag orange">vence em ' + b.daysToExpiry + ' dia(s)</span>' : ''}</div>
+            <div class="min">${esc(b.container || '')} · fab. ${fmtDate(b.producedDate)} · val. ${fmtDate(b.expiryDate)} · ${b.qtyCurrent} de ${b.qtyProduced} un.</div>
+          </div>
+          ${MANAGER.includes(S.user.role) ? `<button class="btn small danger" data-act="camDiscard" data-id="${b.id}">Descartar</button>` : ''}
+        </div>`).join('')}
+    </section>`).join('') : '<div class="card pad center">Nenhum lote em estoque.</div>'}
+  `;
+}
+
+function viewCamManut() {
+  const plans = S.camManut || [];
+  const manager = MANAGER.includes(S.user.role);
+  return `
+  <div class="row-between pad-top">
+    <h2>Manutenção da câmara</h2>
+    ${manager ? '<button class="btn primary small" data-act="camNewManut">+ Nova</button>' : ''}
+  </div>
+  <p class="muted">Cada manutenção se repete no intervalo indicado (padrão: a cada 3 meses).</p>
+  ${plans.length ? plans.map((p) => `
+    <div class="row">
+      <div style="flex:1; min-width:0">
+        <div class="name">${esc(p.name)} ${p.status === 'vencida' ? '<span class="tag red">vencida</span>' : p.status === 'proxima' ? '<span class="tag orange">próxima</span>' : '<span class="tag green">em dia</span>'}</div>
+        <div class="min">a cada ${p.intervalMonths} mês(es) · última: ${p.lastDone ? fmtDate(p.lastDone) : 'nunca'} · próxima: ${fmtDate(p.nextDue)}</div>
+        ${p.logs.length ? `<div class="when">Últimas: ${p.logs.map((l) => `${fmtDate(l.date)} (${esc(l.by || '—')})`).join(' · ')}</div>` : ''}
+      </div>
+      ${manager ? `<button class="btn small ok" data-act="camManutDone" data-id="${p.id}">✓ Feita hoje</button>` : ''}
+    </div>`).join('') : '<div class="card pad center">Nenhuma manutenção cadastrada.</div>'}
+  `;
+}
+
+Object.assign(VIEWS, { camara: viewCamara });
+
+Object.assign(ACT, {
+  camView: (el) => {
+    S.camView = el.dataset.key;
+    render();
+  },
+
+  camNewLote: () => {
+    const prods = [...new Set((S.camLotes || []).map((b) => b.product))];
+    openModal('Registrar produção', `
+      <label>Produto
+        <input name="product" required maxlength="120" list="prodList" placeholder="ex.: Caldo de galinha">
+        <datalist id="prodList">${prods.map((p) => `<option value="${esc(p)}">`).join('')}</datalist>
+      </label>
+      <label>Categoria
+        <select name="category">${CAT_OPTIONS.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</select>
+      </label>
+      <label>Recipiente
+        <input name="container" value="Pote 500ml" maxlength="60">
+      </label>
+      <label>Lote
+        <input name="lot" maxlength="60" placeholder="ex.: 30/11-01">
+      </label>
+      <label>Data de fabricação
+        <input name="producedDate" type="date" required value="${todayISO()}">
+      </label>
+      <label>Validade (vazio = 7 meses após a fabricação)
+        <input name="expiryDate" type="date">
+      </label>
+      <label>Quantidade de potes produzidos
+        <input name="qtyProduced" type="number" min="1" step="1" required inputmode="numeric">
+      </label>`,
+      async (fd) => {
+        await api('POST', '/api/camara/lotes', {
+          product: fd.get('product'),
+          category: fd.get('category'),
+          container: fd.get('container'),
+          lot: fd.get('lot'),
+          producedDate: fd.get('producedDate'),
+          expiryDate: fd.get('expiryDate') || undefined,
+          qtyProduced: Number(fd.get('qtyProduced')),
+        });
+        await loadTab();
+      }
+    );
+  },
+
+  camDiscard: async (el) => {
+    if (!confirm('Descartar este lote? Ele sai do estoque e fica registrado.')) return;
+    await api('PUT', `/api/camara/lotes/${el.dataset.id}/descartar`, {});
+    toast('Lote descartado');
+    await loadTab();
+    render();
+  },
+
+  camSaveCount: async () => {
+    const items = S.camContagem || [];
+    const counts = items.map((i) => {
+      const el = document.getElementById(`cnt-${i.id}`);
+      return { batchId: i.id, qty: el ? Number(el.value) : i.qtyCurrent };
+    });
+    await api('POST', '/api/camara/contagem', { date: todayISO(), counts });
+    toast('Contagem salva');
+    await loadTab();
+    render();
+  },
+
+  camNewManut: () => {
+    openModal('Nova manutenção', `
+      <label>Nome da manutenção
+        <input name="name" required maxlength="120" placeholder="ex.: Limpeza do evaporador e borrachas">
+      </label>
+      <label>Repetir a cada (meses)
+        <input name="intervalMonths" type="number" min="1" max="24" value="3" required>
+      </label>`,
+      async (fd) => {
+        await api('POST', '/api/camara/manutencao', { name: fd.get('name'), intervalMonths: Number(fd.get('intervalMonths')) });
+        await loadTab();
+      }
+    );
+  },
+
+  camManutDone: async (el) => {
+    await api('POST', `/api/camara/manutencao/${el.dataset.id}/feita`, { note: '' });
+    toast('Manutenção registrada');
+    await loadTab();
+    render();
+  },
+});
+
+// Temperatura: salva ao enviar o formulário de cada período
+document.addEventListener('submit', async (e) => {
+  const period = e.target.dataset.camForm;
+  if (!period) return;
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  try {
+    const r = await api('POST', '/api/camara/temperatura', {
+      period,
+      temp: Number(fd.get('temp')),
+      note: fd.get('note') || '',
+    });
+    toast(r.outOfRange ? 'Temperatura FORA da faixa. O administrador foi avisado.' : 'Temperatura registrada');
+    await loadTab();
+    render();
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 });
 
 // ================= avisos com confirmação de leitura =================
