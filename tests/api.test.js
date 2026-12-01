@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.3.1');
+  assert.equal(r.data.version, '2.4.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.3.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.4.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -753,6 +753,24 @@ test('presença: só o administrador; freelancer com valor por dia; relatório; 
   assert.equal((await call('POST', '/api/admin/freelancers', caldinAdmin, { name: 'X', phone: '12', defaultAmount: 1 })).status, 400, 'celular inválido');
   const fl = (await call('GET', '/api/admin/freelancers', caldinAdmin)).data.freelancers.find((f) => f.name === 'Freela Bom');
   assert.equal(fl.phone, '11988887777');
+
+  // Horário de trabalho: manhã (07:00 às 15:00) e horário inválido recusado
+  assert.equal((await call('POST', '/api/admin/freelancers', caldinAdmin, {
+    name: 'Freela Tarde', defaultAmount: 100, shiftIn: '16:00', shiftOut: '23:00',
+  })).status, 201);
+  assert.equal((await call('POST', '/api/admin/freelancers', caldinAdmin, {
+    name: 'Freela Errado', defaultAmount: 100, shiftIn: '25:00',
+  })).status, 400, 'horário inválido recusado');
+  const tarde = (await call('GET', '/api/admin/freelancers', caldinAdmin)).data.freelancers.find((f) => f.name === 'Freela Tarde');
+  assert.equal(tarde.shiftIn, '16:00');
+  assert.equal(tarde.shiftOut, '23:00');
+  const diaHor = (await call('PUT', '/api/admin/presenca', caldinAdmin, {
+    date: hoje, personType: 'freelancer', personId: tarde.id, status: 'presente', amount: 100,
+  }));
+  assert.equal(diaHor.status, 200);
+  const marcadoTarde = (await call('GET', `/api/admin/presenca?date=${hoje}`, caldinAdmin)).data.freelancers.find((x) => x.id === tarde.id);
+  assert.equal(marcadoTarde.timeIn, '16:00', 'sem horário no dia, usa o do cadastro');
+  assert.equal(marcadoTarde.timeOut, '23:00');
 
   // Marca presença do freelancer com valor do dia (feriado) e do funcionário
   const day = await call('PUT', '/api/admin/presenca', caldinAdmin, {

@@ -154,6 +154,9 @@ CREATE INDEX IF NOT EXISTS audit_company ON audit_log (company_id, created_at);
 -- Endereço e celular do funcionário (celular só com números, com DDD; usado no botão WhatsApp)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
+-- Horário de trabalho de cada pessoa (ex.: manhã 07:00 às 15:00; tarde 16:00 às 23:00). Vazio = sem horário
+ALTER TABLE users ADD COLUMN IF NOT EXISTS shift_in TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS shift_out TEXT NOT NULL DEFAULT '';
 
 -- Presença (uso interno do administrador): freelancers e registro de quem esteve na empresa em cada dia
 CREATE TABLE IF NOT EXISTS freelancers (
@@ -187,6 +190,11 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS photo_consent_at TIMESTAMPTZ;
 ALTER TABLE freelancers ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT '';
 ALTER TABLE freelancers ADD COLUMN IF NOT EXISTS photo_consent_at TIMESTAMPTZ;
+ALTER TABLE freelancers ADD COLUMN IF NOT EXISTS shift_in TEXT NOT NULL DEFAULT '';
+ALTER TABLE freelancers ADD COLUMN IF NOT EXISTS shift_out TEXT NOT NULL DEFAULT '';
+-- Horário do dia (entrada e saída) de quem está presente; vazio = usa o horário do cadastro
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS time_in TEXT NOT NULL DEFAULT '';
+ALTER TABLE attendance ADD COLUMN IF NOT EXISTS time_out TEXT NOT NULL DEFAULT '';
 
 -- Câmara fria: temperatura (2x ao dia), lotes de produção, contagem diária e manutenção periódica
 CREATE TABLE IF NOT EXISTS cold_temps (

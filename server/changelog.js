@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.4.0',
+    date: '2026-12-01',
+    time: '13:00',
+    changes: [
+      'Horário de trabalho (entrada e saída) para funcionários e freelancers, no cadastro.',
+      'Presença do dia separada por turno: manhã (entrada antes das 12:00), tarde e sem horário cadastrado.',
+      'Horário do dia pode ser ajustado na presença; se não for alterado, usa o horário do cadastro.',
+      'Impressão e CSV da presença do dia mostram turno e horário, ordenados por turno.',
+    ],
+  },
+  {
     version: '2.3.1',
     date: '2026-12-01',
     time: '12:30',

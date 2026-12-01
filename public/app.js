@@ -683,6 +683,7 @@ function userForm(u) {
     <label>Celular com WhatsApp (opcional)
       <input name="phone" type="tel" inputmode="tel" maxlength="20" value="${esc(v.phone || '')}" placeholder="DDD + número, ex.: 11 91234-5678">
     </label>
+    ${shiftFields(v)}
     <label>${u ? 'Nova senha (deixe em branco para manter)' : 'Senha inicial (mín. 6)'}
       <input name="password" type="text" autocomplete="new-password" ${u ? '' : 'required minlength="6"'} placeholder="${u ? '' : 'mínimo 6 caracteres'}">
     </label>
@@ -889,6 +890,8 @@ function userBody(fd) {
     name: fd.get('name'),
     address: fd.get('address') || '',
     phone: fd.get('phone') || '',
+    shiftIn: fd.get('shiftIn') || '',
+    shiftOut: fd.get('shiftOut') || '',
     password: fd.get('password') || '',
     role: fd.get('role'),
     sectors: fd.getAll('sectors'),
@@ -1692,15 +1695,38 @@ function presStatusBtns(type, id, status) {
   return `<div class="btns">${b('presente', '✓ Presente', 'ok')}${b('ausente', '✕ Ausente', '')}</div>`;
 }
 
+// Turno pelo horário de entrada: antes das 12:00 é manhã, a partir daí é tarde
+const TURNO_ORDER = ['Turno da manhã', 'Turno da tarde', 'Sem horário cadastrado'];
+function turnoOf(p) {
+  const tin = p.timeIn || p.shiftIn || '';
+  if (!tin) return 'Sem horário cadastrado';
+  return Number(tin.slice(0, 2)) < 12 ? 'Turno da manhã' : 'Turno da tarde';
+}
+
+function presHorarioLine(p) {
+  const i = p.timeIn || p.shiftIn || '';
+  const o = p.timeOut || p.shiftOut || '';
+  return i || o ? `🕒 Entrada ${i || '—'} · Saída ${o || '—'}` : '🕒 sem horário cadastrado';
+}
+
+// Horário do dia (já vem preenchido com o horário do cadastro; pode ser ajustado)
+function presTimeInputs(type, id, p) {
+  return `
+  <div class="extra">
+    <input type="time" id="tin-${type}-${id}" value="${esc(p.timeIn || p.shiftIn || '')}" aria-label="Entrada" data-pres-time="${type}|${id}">
+    <input type="time" id="tout-${type}-${id}" value="${esc(p.timeOut || p.shiftOut || '')}" aria-label="Saída" data-pres-time="${type}|${id}">
+  </div>`;
+}
+
 function presFuncRow(e) {
   return `
-  <div class="row">
-    <div style="flex:1; min-width:0">
-      <div class="name">${esc(e.name)}</div>
-      <div class="min">${e.status === 'presente' ? 'presente' : e.status === 'ausente' ? 'ausente' : 'sem marcação'}${e.note ? ` · ${esc(e.note)}` : ''}</div>
-    </div>
+  <article class="item ${e.status === 'presente' ? 'st-tem' : ''}">
+    <div class="name">${esc(e.name)}</div>
+    <div class="min">${presHorarioLine(e)}</div>
+    <div class="min">${e.status === 'presente' ? 'presente' : e.status === 'ausente' ? 'ausente' : 'sem marcação'}${e.note ? ` · ${esc(e.note)}` : ''}</div>
     ${presStatusBtns('funcionario', e.id, e.status)}
-  </div>`;
+    ${e.status === 'presente' ? presTimeInputs('funcionario', e.id, e) : ''}
+  </article>`;
 }
 
 function presFreeRow(f) {
@@ -1709,8 +1735,10 @@ function presFreeRow(f) {
   <article class="item ${f.status === 'presente' ? 'st-tem' : ''}">
     <div class="name">${esc(f.name)} ${f.status === 'presente' ? `<span class="tag green">${money(f.amount)}</span>` : ''}</div>
     <div class="min">${f.phone ? `📱 ${esc(f.phone)}` : ''}${f.address ? ` · 📍 ${esc(f.address)}` : ''}</div>
+    <div class="min">${presHorarioLine(f)}</div>
     ${presStatusBtns('freelancer', f.id, f.status)}
     ${f.status === 'presente' ? `
+      ${presTimeInputs('freelancer', f.id, f)}
       <div class="extra">
         <input id="amt-${f.id}" type="number" min="0" step="0.01" inputmode="decimal" value="${amount ?? ''}" aria-label="Valor do dia" data-pres-save="${f.id}">
         <input id="note-${f.id}" value="${esc(f.note || '')}" placeholder="ex.: feriado, domingo, bônus" aria-label="Observação" data-pres-save="${f.id}">
@@ -1740,14 +1768,44 @@ function viewPresenca() {
   </div>
   <p class="muted">Freelancers presentes: <b>${presentesF.length}</b> · total do dia: <b>${money(totalDia)}</b></p>
   <div class="btns"><button class="btn small" data-act="presPrint" data-kind="dia">🖨️ Imprimir este dia (A4)</button></div>
-  <section class="group">
-    <h3>Funcionários <span>${d.employees.filter((e) => e.status === 'presente').length}/${d.employees.length}</span></h3>
-    ${d.employees.map(presFuncRow).join('') || '<p class="muted">Nenhum funcionário cadastrado.</p>'}
-  </section>
-  <section class="group">
-    <h3>Freelancers <span>${presentesF.length}/${d.freelancers.length}</span></h3>
-    ${d.freelancers.map(presFreeRow).join('') || '<p class="muted">Nenhum freelancer ativo. Cadastre em "Freelancers".</p>'}
-  </section>`;
+  ${presTurnos(d)}`;
+}
+
+// Lista do dia separada por turno (funcionários e freelancers juntos)
+function presTurnos(d) {
+  const all = [
+    ...d.employees.map((p) => ({ kind: 'funcionario', p })),
+    ...d.freelancers.map((p) => ({ kind: 'freelancer', p })),
+  ];
+  if (!all.length) return '<p class="muted">Nenhum funcionário nem freelancer cadastrado. Cadastre em "Freelancers" ou na aba Usuários.</p>';
+  return TURNO_ORDER.map((t) => {
+    const list = all.filter((x) => turnoOf(x.p) === t);
+    if (!list.length) return '';
+    const presentes = list.filter((x) => x.p.status === 'presente').length;
+    return `
+    <section class="group">
+      <h3>${t} <span>${presentes}/${list.length}</span></h3>
+      ${list.map((x) => (x.kind === 'funcionario' ? presFuncRow(x.p) : presFreeRow(x.p))).join('')}
+    </section>`;
+  }).join('');
+}
+
+// Dados de uma marcação de presença; inclui o horário do dia se estiver na tela
+function presBody(type, id, status) {
+  const d = S.presenca;
+  const body = { date: d.date, personType: type, personId: id, status };
+  const tin = document.getElementById(`tin-${type}-${id}`);
+  const tout = document.getElementById(`tout-${type}-${id}`);
+  if (tin) body.timeIn = tin.value;
+  if (tout) body.timeOut = tout.value;
+  if (type === 'freelancer' && status === 'presente') {
+    const amt = document.getElementById(`amt-${id}`);
+    const note = document.getElementById(`note-${id}`);
+    const row = d.freelancers.find((x) => x.id === id);
+    body.amount = amt ? amt.value : row ? row.defaultAmount : 0;
+    body.note = note ? note.value : '';
+  }
+  return body;
 }
 
 function viewFreelas() {
@@ -1771,12 +1829,26 @@ function viewFreelas() {
   `;
 }
 
+// Horário de trabalho (entrada e saída) de cada pessoa; aparece na presença e na impressão
+function shiftFields(v) {
+  return `
+    <fieldset>
+      <legend>Horário de trabalho (opcional)</legend>
+      <div class="ing-row">
+        <label>Entrada <input name="shiftIn" type="time" value="${esc(v.shiftIn || '')}"></label>
+        <label>Saída <input name="shiftOut" type="time" value="${esc(v.shiftOut || '')}"></label>
+      </div>
+      <p class="muted">Ex.: manhã 07:00 às 15:00; tarde 16:00 às 23:00.</p>
+    </fieldset>`;
+}
+
 function freelaForm(f) {
   const v = f || { name: '', phone: '', address: '', defaultAmount: 0, notes: '', active: true };
   return `
     <label>Nome <input name="name" required maxlength="100" value="${esc(v.name)}"></label>
     <label>Celular com WhatsApp <input name="phone" type="tel" inputmode="tel" maxlength="20" value="${esc(v.phone)}" placeholder="DDD + número"></label>
     <label>Endereço <input name="address" maxlength="200" value="${esc(v.address)}"></label>
+    ${shiftFields(v)}
     <label>Valor padrão por dia (R$) <input name="defaultAmount" type="number" min="0" step="0.01" inputmode="decimal" value="${v.defaultAmount}"></label>
     <label>Observações (opcional) <input name="notes" maxlength="300" value="${esc(v.notes)}" placeholder="ex.: bom na cozinha"></label>
     ${photoFieldset(v.hasPhoto, 'freelancer', f ? f.id : '')}
@@ -1936,14 +2008,7 @@ Object.assign(ACT, {
     const d = S.presenca;
     const row = type === 'funcionario' ? d.employees.find((x) => x.id === id) : d.freelancers.find((x) => x.id === id);
     const next = row.status === status ? null : status;
-    const body = { date: d.date, personType: type, personId: id, status: next };
-    if (type === 'freelancer' && next === 'presente') {
-      const amt = document.getElementById(`amt-${id}`);
-      const note = document.getElementById(`note-${id}`);
-      body.amount = amt ? amt.value : row.defaultAmount;
-      body.note = note ? note.value : '';
-    }
-    await api('PUT', '/api/admin/presenca', body);
+    await api('PUT', '/api/admin/presenca', presBody(type, id, next));
     await loadTab();
     render();
   },
@@ -1972,6 +2037,8 @@ function freelaBody(fd) {
     address: fd.get('address') || '',
     defaultAmount: Number(fd.get('defaultAmount') || 0),
     notes: fd.get('notes') || '',
+    shiftIn: fd.get('shiftIn') || '',
+    shiftOut: fd.get('shiftOut') || '',
   };
 }
 
@@ -1990,16 +2057,12 @@ document.addEventListener('change', async (e) => {
       render();
     } else if (el.dataset.presSave) {
       const id = el.dataset.presSave;
-      const amt = document.getElementById(`amt-${id}`);
-      const note = document.getElementById(`note-${id}`);
-      await api('PUT', '/api/admin/presenca', {
-        date: S.presenca.date,
-        personType: 'freelancer',
-        personId: id,
-        status: 'presente',
-        amount: amt ? amt.value : 0,
-        note: note ? note.value : '',
-      });
+      await api('PUT', '/api/admin/presenca', presBody('freelancer', id, 'presente'));
+      await loadTab();
+      render();
+    } else if (el.dataset.presTime) {
+      const [type, id] = el.dataset.presTime.split('|');
+      await api('PUT', '/api/admin/presenca', presBody(type, id, 'presente'));
       await loadTab();
       render();
     }
@@ -2091,22 +2154,26 @@ async function buildPrint(key) {
   if (key === 'presenca-dia') {
     const d = await api('GET', `/api/admin/presenca?date=${S.impDate}`);
     // Só quem esteve presente entra na folha: ausentes e sem marcação não são impressos
+    const horario = (p) => `${p.timeIn || p.shiftIn || '—'} às ${p.timeOut || p.shiftOut || '—'}`;
     const todos = [
-      ...d.employees.map((e) => ({ name: e.name, tipo: 'Funcionário', sit: e.status, valor: null, obs: e.note })),
-      ...d.freelancers.map((f) => ({ name: f.name, tipo: 'Freelancer', sit: f.status, valor: f.status === 'presente' ? f.amount : null, obs: f.note })),
+      ...d.employees.map((e) => ({ name: e.name, tipo: 'Funcionário', sit: e.status, valor: null, obs: e.note, hor: horario(e), turno: turnoOf(e) })),
+      ...d.freelancers.map((f) => ({ name: f.name, tipo: 'Freelancer', sit: f.status, valor: f.status === 'presente' ? f.amount : null, obs: f.note, hor: horario(f), turno: turnoOf(f) })),
     ];
-    const rows = todos.filter((r) => r.sit === 'presente');
+    // Ordena por turno (manhã, tarde, sem horário) e depois por nome
+    const rows = todos
+      .filter((r) => r.sit === 'presente')
+      .sort((a, b) => TURNO_ORDER.indexOf(a.turno) - TURNO_ORDER.indexOf(b.turno) || a.name.localeCompare(b.name));
     const total = d.freelancers.filter((f) => f.status === 'presente').reduce((s, f) => s + (f.amount || 0), 0);
     const freelasPresentes = rows.filter((r) => r.tipo === 'Freelancer').length;
     const html = `
       ${paperHeader('Presença do dia', fmtDate(d.date))}
       <p class="paper-sum">Presentes: <b>${rows.length}</b> (${rows.length - freelasPresentes} funcionário(s) e ${freelasPresentes} freelancer(s)) · Total pago a freelancers no dia: <b>${money(total)}</b></p>
       <p class="paper-muted">Só são listadas as pessoas que estiveram presentes neste dia.</p>
-      ${paperTable(['Nome', 'Tipo', 'Situação', 'Valor', 'Observação'],
-        rows.map((r) => [esc(r.name), r.tipo, SIT[r.sit] || '—', r.valor != null ? money(r.valor) : '', esc(r.obs || '')]))}
+      ${paperTable(['Nome', 'Turno', 'Horário', 'Tipo', 'Valor', 'Observação'],
+        rows.map((r) => [esc(r.name), esc(r.turno), esc(r.hor), r.tipo, r.valor != null ? money(r.valor) : '', esc(r.obs || '')]))}
       ${paperSign('Responsável pelo registro')}`;
-    const csv = [['Nome', 'Tipo', 'Situação', 'Valor (R$)', 'Observação'],
-      ...rows.map((r) => [r.name, r.tipo, SIT[r.sit] || '', csvNum(r.valor), r.obs || ''])];
+    const csv = [['Nome', 'Turno', 'Entrada e saída', 'Tipo', 'Valor (R$)', 'Observação'],
+      ...rows.map((r) => [r.name, r.turno, r.hor, r.tipo, csvNum(r.valor), r.obs || ''])];
     // (CSV também só com os presentes)
     return { html, csv, file: `presenca-${d.date}.csv` };
   }

@@ -25,7 +25,16 @@ function isValidDate(s) {
 const money = (v) => Math.round((Number(v) || 0) * 100) / 100;
 
 // Colunas de freelancer sem a foto (a foto só é lida quando o administrador pede)
-const FREE_COLS = "id, name, phone, address, default_amount, notes, active, (photo <> '') AS has_photo";
+const FREE_COLS = "id, name, phone, address, default_amount, notes, active, shift_in, shift_out, (photo <> '') AS has_photo";
+
+// Horário no formato HH:MM (24 h). Vazio = sem horário.
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+function cleanTime(raw) {
+  const t = String(raw || '').trim();
+  if (!t) return '';
+  if (!TIME_RE.test(t)) throw httpError(400, 'Horário inválido: use o formato 07:00');
+  return t;
+}
 
 // Celular só com números (DDD + número). Vazio é permitido.
 function cleanPhone(raw) {
@@ -63,6 +72,8 @@ function validateFreelancer(body) {
     address: String(body.address || '').trim().slice(0, 200),
     defaultAmount,
     notes: String(body.notes || '').trim().slice(0, 300),
+    shiftIn: cleanTime(body.shiftIn),
+    shiftOut: cleanTime(body.shiftOut),
     photo: readPhoto(body),
   };
 }
@@ -79,6 +90,8 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
     defaultAmount: money(f.default_amount),
     notes: f.notes,
     active: f.active,
+    shiftIn: f.shift_in || '',
+    shiftOut: f.shift_out || '',
     hasPhoto: !!f.has_photo,
   });
 
@@ -88,7 +101,7 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
     const date = isValidDate(req.query.date) ? req.query.date : todayISO();
     const companyId = req.user.companyId;
     const { rows: people } = await pool.query(
-      `SELECT id, name, role FROM users WHERE company_id = $1 AND active AND role IN ('admin','supervisor','user') ORDER BY name`,
+      `SELECT id, name, role, shift_in, shift_out FROM users WHERE company_id = $1 AND active AND role IN ('admin','supervisor','user') ORDER BY name`,
       [companyId]
     );
     const { rows: free } = await pool.query(
@@ -104,7 +117,17 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
       date,
       employees: people.map((p) => {
         const m = mark.get(`funcionario|${p.id}`);
-        return { id: p.id, name: p.name, role: p.role, status: m ? m.status : null, note: m ? m.note : '' };
+        return {
+          id: p.id,
+          name: p.name,
+          role: p.role,
+          shiftIn: p.shift_in || '',
+          shiftOut: p.shift_out || '',
+          status: m ? m.status : null,
+          note: m ? m.note : '',
+          timeIn: m ? m.time_in || '' : '',
+          timeOut: m ? m.time_out || '' : '',
+        };
       }),
       freelancers: free.map((f) => {
         const m = mark.get(`freelancer|${f.id}`);
@@ -113,6 +136,8 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
           status: m ? m.status : null,
           amount: m ? money(m.amount) : null,
           note: m ? m.note : '',
+          timeIn: m ? m.time_in || '' : '',
+          timeOut: m ? m.time_out || '' : '',
         };
       }),
     });
@@ -131,20 +156,23 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
     if (status !== null && !['presente', 'ausente'].includes(status)) throw httpError(400, 'Situação inválida');
 
     let name;
+    let shift = { shift_in: '', shift_out: '' };
     if (personType === 'funcionario') {
       const { rows } = await pool.query(
-        `SELECT name FROM users WHERE id = $1 AND company_id = $2 AND active AND role IN ('admin','supervisor','user')`,
+        `SELECT name, shift_in, shift_out FROM users WHERE id = $1 AND company_id = $2 AND active AND role IN ('admin','supervisor','user')`,
         [personId, companyId]
       );
       if (!rows[0]) throw httpError(400, 'Funcionário inválido');
       name = rows[0].name;
+      shift = rows[0];
     } else {
-      const { rows } = await pool.query('SELECT name FROM freelancers WHERE id = $1 AND company_id = $2 AND active', [
+      const { rows } = await pool.query('SELECT name, shift_in, shift_out FROM freelancers WHERE id = $1 AND company_id = $2 AND active', [
         personId,
         companyId,
       ]);
       if (!rows[0]) throw httpError(400, 'Freelancer inválido');
       name = rows[0].name;
+      shift = rows[0];
     }
 
     if (status === null) {
@@ -159,13 +187,17 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
     const amount = personType === 'freelancer' ? money(req.body.amount) : 0;
     if (!(amount >= 0) || amount > 99999) throw httpError(400, 'Valor do dia inválido');
     const note = String(req.body.note || '').trim().slice(0, 300);
+    // Horário do dia: se não for informado, usa o horário do cadastro da pessoa
+    const timeIn = req.body.timeIn === undefined ? shift.shift_in || '' : cleanTime(req.body.timeIn);
+    const timeOut = req.body.timeOut === undefined ? shift.shift_out || '' : cleanTime(req.body.timeOut);
     await pool.query(
-      `INSERT INTO attendance (id, company_id, check_date, person_type, person_id, status, amount, note, marked_by, marked_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,now())
+      `INSERT INTO attendance (id, company_id, check_date, person_type, person_id, status, amount, note, time_in, time_out, marked_by, marked_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now())
        ON CONFLICT (company_id, check_date, person_type, person_id) DO UPDATE SET
          status = EXCLUDED.status, amount = EXCLUDED.amount, note = EXCLUDED.note,
+         time_in = EXCLUDED.time_in, time_out = EXCLUDED.time_out,
          marked_by = EXCLUDED.marked_by, marked_at = now()`,
-      [newId(), companyId, date, personType, personId, status, amount, note, req.user.id]
+      [newId(), companyId, date, personType, personId, status, amount, note, timeIn, timeOut, req.user.id]
     );
     const extra = personType === 'freelancer' && status === 'presente' ? ` · R$ ${amount.toFixed(2)}` : '';
     await audit(req.user, 'presenca_marcada', `${name} ${date}: ${status}${extra}${note ? ` (${note})` : ''}`);
@@ -199,9 +231,9 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
     requireCompany(req);
     const v = validateFreelancer(req.body);
     await pool.query(
-      `INSERT INTO freelancers (id, company_id, name, phone, address, default_amount, notes, photo, photo_consent_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8, CASE WHEN $8 = '' THEN NULL ELSE now() END)`,
-      [newId(), req.user.companyId, v.name, v.phone, v.address, v.defaultAmount, v.notes, v.photo.photo]
+      `INSERT INTO freelancers (id, company_id, name, phone, address, default_amount, notes, shift_in, shift_out, photo, photo_consent_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10, CASE WHEN $10 = '' THEN NULL ELSE now() END)`,
+      [newId(), req.user.companyId, v.name, v.phone, v.address, v.defaultAmount, v.notes, v.shiftIn, v.shiftOut, v.photo.photo]
     );
     await audit(req.user, 'freelancer_criado', v.name);
     res.status(201).json({ ok: true });
@@ -213,10 +245,11 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
     const active = req.body.active !== false;
     const { rowCount } = await pool.query(
       `UPDATE freelancers SET name=$1, phone=$2, address=$3, default_amount=$4, notes=$5, active=$6,
+                              shift_in=$11, shift_out=$12,
                               photo = CASE WHEN $9 THEN $10 ELSE photo END,
                               photo_consent_at = CASE WHEN $9 THEN (CASE WHEN $10 = '' THEN NULL ELSE now() END) ELSE photo_consent_at END
         WHERE id=$7 AND company_id=$8`,
-      [v.name, v.phone, v.address, v.defaultAmount, v.notes, active, req.params.id, req.user.companyId, v.photo.set, v.photo.photo]
+      [v.name, v.phone, v.address, v.defaultAmount, v.notes, active, req.params.id, req.user.companyId, v.photo.set, v.photo.photo, v.shiftIn, v.shiftOut]
     );
     if (!rowCount) throw httpError(404, 'Freelancer não encontrado');
     await audit(req.user, active ? 'freelancer_editado' : 'freelancer_desativado', v.name);
@@ -284,4 +317,4 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, 
   });
 }
 
-module.exports = { registerPresencaRoutes, readPhoto };
+module.exports = { registerPresencaRoutes, readPhoto, cleanTime };

@@ -18,7 +18,7 @@ const { registerTaskRoutes, todayISO: todayBrasilia } = require('./tasks');
 const { CHANGELOG } = require('./changelog');
 const { registerFichaRoutes } = require('./fichas');
 const { registerNoticeRoutes } = require('./avisos');
-const { registerPresencaRoutes, readPhoto } = require('./presenca');
+const { registerPresencaRoutes, readPhoto, cleanTime } = require('./presenca');
 const { registerCamaraRoutes } = require('./camara');
 const { UNITS } = require('./custos');
 const { version: APP_VERSION } = require('../package.json');
@@ -596,13 +596,15 @@ function createApp({ pool }) {
     active: r.active,
     address: r.address || '',
     phone: r.phone || '',
+    shiftIn: r.shift_in || '',
+    shiftOut: r.shift_out || '',
     hasPhoto: !!r.has_photo,
   });
 
   // Supervisor pode ver a lista (para atribuir tarefas), mas só o administrador cria ou edita usuários
   app.get('/api/admin/users', auth, requireRole(...SEES_ALL), async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT id, username, name, role, sectors, can_buy, active, address, phone, (photo <> '') AS has_photo
+      `SELECT id, username, name, role, sectors, can_buy, active, address, phone, shift_in, shift_out, (photo <> '') AS has_photo
          FROM users WHERE company_id = $1 AND role IN ('admin','supervisor','user') ORDER BY name`,
       [req.user.companyId]
     );
@@ -622,7 +624,9 @@ function createApp({ pool }) {
       throw httpError(400, 'Celular inválido: informe o DDD e o número (ex.: 11 91234-5678)');
     }
     const photo = readPhoto(body);
-    const out = { name, role, sectors: sectors.join(','), canBuy, address, phone, photo };
+    const shiftIn = cleanTime(body.shiftIn);
+    const shiftOut = cleanTime(body.shiftOut);
+    const out = { name, role, sectors: sectors.join(','), canBuy, address, phone, shiftIn, shiftOut, photo };
     if (creating) {
       out.username = String(body.username || '').trim().toLowerCase();
       if (!USERNAME_RE.test(out.username)) {
@@ -642,9 +646,9 @@ function createApp({ pool }) {
     const v = validateUser(req.body, { creating: true });
     try {
       const { rows } = await pool.query(
-        `INSERT INTO users (id, company_id, username, name, password_hash, role, sectors, can_buy, address, phone, photo, photo_consent_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11, CASE WHEN $11 = '' THEN NULL ELSE now() END) RETURNING id`,
-        [newId(), req.user.companyId, v.username, v.name, v.passwordHash, v.role, v.sectors, v.canBuy, v.address, v.phone, v.photo.photo]
+        `INSERT INTO users (id, company_id, username, name, password_hash, role, sectors, can_buy, address, phone, shift_in, shift_out, photo, photo_consent_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, CASE WHEN $13 = '' THEN NULL ELSE now() END) RETURNING id`,
+        [newId(), req.user.companyId, v.username, v.name, v.passwordHash, v.role, v.sectors, v.canBuy, v.address, v.phone, v.shiftIn, v.shiftOut, v.photo.photo]
       );
       await audit(req.user, 'usuario_criado', v.username);
       res.status(201).json({ id: rows[0].id });
@@ -665,10 +669,11 @@ function createApp({ pool }) {
       `UPDATE users SET name=$1, role=$2, sectors=$3, can_buy=$4, active=$5,
                         password_hash = COALESCE($6, password_hash),
                         address = $9, phone = $10,
+                        shift_in = $13, shift_out = $14,
                         photo = CASE WHEN $11 THEN $12 ELSE photo END,
                         photo_consent_at = CASE WHEN $11 THEN (CASE WHEN $12 = '' THEN NULL ELSE now() END) ELSE photo_consent_at END
         WHERE id=$7 AND company_id=$8 AND role IN ('admin','supervisor','user')`,
-      [v.name, v.role, v.sectors, v.canBuy, active, v.passwordHash || null, req.params.id, req.user.companyId, v.address, v.phone, v.photo.set, v.photo.photo]
+      [v.name, v.role, v.sectors, v.canBuy, active, v.passwordHash || null, req.params.id, req.user.companyId, v.address, v.phone, v.photo.set, v.photo.photo, v.shiftIn, v.shiftOut]
     );
     if (!rowCount) throw httpError(404, 'Usuário não encontrado');
     if (v.passwordHash) {
