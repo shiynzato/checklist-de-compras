@@ -107,6 +107,14 @@ CREATE TABLE IF NOT EXISTS task_types (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS task_types_unique ON task_types (company_id, lower(title));
 
+-- Copia para o catálogo as tarefas que já existiam antes dele (um nome por ação; roda sempre sem duplicar)
+INSERT INTO task_types (id, company_id, title, details)
+SELECT DISTINCT ON (company_id, lower(title))
+       md5(company_id || '|' || lower(title)), company_id, title, details
+  FROM tasks
+ ORDER BY company_id, lower(title), created_at
+ON CONFLICT DO NOTHING;
+
 -- Registro do que aconteceu em cada data de uma tarefa (feito, em andamento, não realizado...)
 CREATE TABLE IF NOT EXISTS task_records (
   id            TEXT PRIMARY KEY,

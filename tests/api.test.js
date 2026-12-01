@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '1.3.1');
+  assert.equal(r.data.version, '1.3.2');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.3.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.3.2');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -656,6 +656,16 @@ test('catálogo de tarefas: mesmo nome (sem diferenciar maiúsculas) não é cad
   assert.equal((await call('POST', '/api/admin/tasks', caldinAdmin, { ...base, title: 'LIMPAR A CAIXA DE GORDURA' })).status, 201);
   const tipos = (await call('GET', '/api/admin/task-types', caldinAdmin)).data.types;
   assert.equal(tipos.filter((t) => t.title.toLowerCase() === 'limpar a caixa de gordura').length, 1);
+});
+
+test('catálogo: tarefas já existentes entram no menu ao atualizar o banco, sem duplicar', async () => {
+  const antes = (await call('GET', '/api/admin/task-types', caldinAdmin)).data.types.length;
+  await pool.query('DELETE FROM task_types');
+  await migrate(pool);
+  await migrate(pool);
+  const depois = (await call('GET', '/api/admin/task-types', caldinAdmin)).data.types;
+  assert.equal(depois.length, antes, 'mesma quantidade, sem duplicar');
+  assert.ok(depois.some((t) => t.title === 'Conferir validade dos extintores'));
 });
 
 test('tarefa por período: fica em andamento até ser feita e alerta só no último dia', async () => {

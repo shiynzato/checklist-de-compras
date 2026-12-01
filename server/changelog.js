@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '1.3.2',
+    date: '2026-11-30',
+    time: '23:22',
+    changes: [
+      'Tarefas que já existiam antes do catálogo passam a aparecer no menu de Nova tarefa, sem repetir nomes.',
+    ],
+  },
+  {
     version: '1.3.1',
     date: '2026-11-30',
     time: '23:18',
