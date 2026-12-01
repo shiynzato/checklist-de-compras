@@ -212,6 +212,7 @@ function createApp({ pool }) {
               c.status, c.qty, c.note, c.checked_at, c.bought, c.confirmed_at, u.name AS checked_by_name
          FROM items i
          LEFT JOIN checks c ON c.item_id = i.id AND c.check_date = $2
+                           AND (c.confirmed_at IS NULL OR c.bought) -- enviado e ainda não comprado = checklist limpo
          LEFT JOIN users u ON u.id = c.checked_by
         WHERE i.company_id = $1 AND i.active AND (i.days & $3) <> 0
           AND ${vis} AND ${sectorSql}
@@ -261,6 +262,15 @@ function createApp({ pool }) {
     if (!item) throw httpError(404, 'Item não encontrado para este usuário');
     if (item.kind === 'tarefa' && status === 'comprar') throw httpError(400, 'Tarefa não gera compra');
 
+    // Pedido já enviado ao supervisor (e ainda não comprado) não pode ser alterado pelo checklist
+    const { rows: sent } = await pool.query(
+      'SELECT 1 FROM checks WHERE item_id = $1 AND check_date = $2 AND confirmed_at IS NOT NULL AND NOT bought',
+      [itemId, date]
+    );
+    if (sent[0]) {
+      throw httpError(409, 'Este item já foi enviado ao supervisor e ainda não foi comprado. Aguarde a compra ou marque em outro dia.');
+    }
+
     if (status === null) {
       await pool.query('DELETE FROM checks WHERE item_id = $1 AND check_date = $2', [itemId, date]);
       await audit(req.user, 'desmarcou', `${item.name} (${date})`);
@@ -271,9 +281,9 @@ function createApp({ pool }) {
       `INSERT INTO checks (id, company_id, item_id, check_date, status, qty, note, checked_by, checked_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,now())
        ON CONFLICT (item_id, check_date) DO UPDATE SET
-         bought     = CASE WHEN checks.status = EXCLUDED.status THEN checks.bought ELSE FALSE END,
-         bought_by  = CASE WHEN checks.status = EXCLUDED.status THEN checks.bought_by ELSE NULL END,
-         bought_at  = CASE WHEN checks.status = EXCLUDED.status THEN checks.bought_at ELSE NULL END,
+         bought     = FALSE, -- uma nova marcação é um novo pedido, ainda não comprado
+         bought_by  = NULL,
+         bought_at  = NULL,
          status     = EXCLUDED.status,
          qty        = EXCLUDED.qty,
          note       = EXCLUDED.note,

@@ -509,21 +509,32 @@ test('produção cozinha é um setor próprio', async () => {
   assert.deepEqual(pc.sectors.map((s) => s.key), ['producao']);
 });
 
-test('solicitação: alterar depois de confirmar volta para rascunho; confirmar sem rascunho é recusado', async () => {
+test('solicitação enviada: checklist limpo; nova marcação no mesmo dia só depois da compra', async () => {
   const today = todayISO();
   // Usa um item ainda não comprado e sem marcação (o item do teste anterior já foi comprado)
   const jc = (await call('GET', `/api/checklist?date=${today}`, joao)).data;
   const alvo = jc.items.find((i) => i.kind === 'estoque' && !i.personal && i.status === null && i.id !== itemComprado.id);
   assert.ok(alvo, 'há um item livre para o teste');
   const itemOf = async () => (await call('GET', `/api/checklist?date=${today}`, joao)).data.items.find((i) => i.id === alvo.id);
+  const naLista = async () => (await call('GET', '/api/purchases', joao)).data.purchases.some((x) => x.itemId === alvo.id);
+
   assert.equal((await call('PUT', '/api/checks', joao, { itemId: alvo.id, date: today, status: 'comprar', qty: '5' })).status, 200);
-  assert.equal((await itemOf()).confirmed, false, 'marcado ainda é rascunho');
+  assert.equal((await itemOf()).status, 'comprar', 'marcado como rascunho');
   assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 200);
-  assert.equal((await itemOf()).confirmed, true, 'confirmado');
+  assert.equal((await itemOf()).status, null, 'depois de enviada, o checklist fica sem marcação');
+  assert.ok(await naLista(), 'o supervisor continua vendo o pedido');
   assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 400, 'nada novo para confirmar');
-  assert.equal((await call('PUT', '/api/checks', joao, { itemId: alvo.id, date: today, status: 'comprar', qty: '6' })).status, 200);
-  assert.equal((await itemOf()).confirmed, false, 'alteração volta para rascunho');
-  await call('POST', '/api/requests/confirm', joao, {});
+  assert.equal((await call('PUT', '/api/checks', joao, { itemId: alvo.id, date: today, status: 'comprar', qty: '6' })).status, 409, 'não sobrescreve o pedido enviado');
+  assert.equal((await call('PUT', '/api/checks', joao, { itemId: alvo.id, date: today, status: 'tem' })).status, 409);
+  assert.ok(await naLista(), 'o pedido enviado continua na lista');
+
+  // Depois que a compra é dada, o mesmo item pode ser pedido de novo no mesmo dia
+  const p = (await call('GET', '/api/purchases', joao)).data.purchases.find((x) => x.itemId === alvo.id);
+  assert.equal((await call('POST', `/api/purchases/${p.checkId}`, joao, { bought: true })).status, 200);
+  assert.equal((await call('PUT', '/api/checks', joao, { itemId: alvo.id, date: today, status: 'comprar', qty: '2' })).status, 200);
+  assert.equal((await itemOf()).status, 'comprar', 'nova solicitação aparece como rascunho');
+  assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 200);
+  assert.ok(await naLista(), 'nova solicitação chega ao supervisor');
 });
 
 test('excluir tarefa: some para todos e o histórico vai junto; funcionário não exclui', async () => {
