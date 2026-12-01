@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '1.9.0',
+    date: '2026-12-01',
+    time: '00:25',
+    changes: [
+      'Cópia de segurança: comando "npm run backup" exporta todas as tabelas do banco para uma pasta com data e hora.',
+    ],
+  },
+  {
     version: '1.8.2',
     date: '2026-12-01',
     time: '00:16',

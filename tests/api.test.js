@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '1.8.2');
+  assert.equal(r.data.version, '1.9.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.8.2');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.9.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -806,6 +806,21 @@ test('entrada: depois de muitas senhas erradas, o login fica bloqueado por um te
   assert.equal(bloqueado.status, 429);
   // Outro usuário continua podendo entrar
   assert.equal((await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'nova-maria1' })).status, 200);
+});
+
+test('backup: exporta todas as tabelas para arquivos', async () => {
+  const { runBackup } = require('../scripts/backup');
+  const fs = require('fs');
+  const os = require('os');
+  const path = require('path');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'backup-teste-'));
+  const resumo = await runBackup(pool, dir);
+  assert.ok(resumo.users >= 1, 'tem usuários');
+  assert.ok(resumo.items >= 1, 'tem itens');
+  assert.ok(fs.existsSync(path.join(dir, 'users.json')));
+  assert.ok(fs.existsSync(path.join(dir, 'LEIA-ME.txt')));
+  const usuarios = JSON.parse(fs.readFileSync(path.join(dir, 'users.json'), 'utf8'));
+  assert.ok(Array.isArray(usuarios) && usuarios.length === resumo.users);
 });
 
 test('foto grande (perto do limite do celular) é aceita pelo servidor', async () => {
