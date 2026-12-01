@@ -238,7 +238,8 @@ function viewLogin() {
 function viewChecklist() {
   const d = S.data;
   if (!d) return '<p class="muted pad">Carregando checklist…</p>';
-  const keys = SECTOR_KEYS_UI.filter((k) => d.items.some((i) => i.sector === k));
+  // Abas = setores que a pessoa confere (administrador e supervisor veem os três), mesmo sem itens ainda
+  const keys = (d.sectors || []).map((s) => s.key);
   if (!keys.length) {
     return '<div class="card pad">Nenhum item para você. Peça ao administrador para liberar seu setor ou um item personalizado.</div>';
   }
