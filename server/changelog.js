@@ -5,6 +5,19 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.1.0',
+    date: '2026-12-01',
+    time: '01:02',
+    changes: [
+      'Menu mais limpo: as telas foram agrupadas dentro das abas principais, com um seletor no topo de cada uma.',
+      'Checklist inclui a Câmara fria (e, para funcionários, as Fichas técnicas).',
+      'Itens inclui as Fichas técnicas.',
+      'Relatórios inclui os Impressos.',
+      'Registros inclui a Presença (somente administrador).',
+      'Conta inclui o Sobre (versão e histórico), para o administrador.',
+    ],
+  },
+  {
     version: '2.0.1',
     date: '2026-12-01',
     time: '00:40',

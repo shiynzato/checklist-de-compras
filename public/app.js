@@ -72,6 +72,8 @@ const S = {
   reports: null,
   fichas: null, // fichas técnicas e itens disponíveis
   notices: null, // gestor: avisos e quem leu
+  // Abas agrupadas: qual tela está aberta dentro de cada aba
+  sub: { checklist: 'checklist', items: 'itens', reports: 'relatorios', logs: 'logs' },
   camView: 'hoje', // câmara fria: hoje | producao | manut
   camHoje: null,
   camLotes: null,
@@ -150,9 +152,11 @@ function resetSession() {
 }
 
 // ---------- carregamento por aba ----------
-async function loadTab() {
-  switch (S.tab) {
+async function loadTab(tab = S.tab) {
+  switch (tab) {
     case 'checklist':
+      if (S.sub.checklist === 'camara') return loadTab('camara');
+      if (S.sub.checklist === 'fichas') return loadTab('fichas');
       S.data = await api('GET', `/api/checklist?date=${S.date}`);
       break;
     case 'purchases':
@@ -160,6 +164,7 @@ async function loadTab() {
       S.feedback = await api('GET', '/api/requests/feedback?days=7');
       break;
     case 'items':
+      if (S.sub.items === 'fichas') return loadTab('fichas');
       S.items = await api('GET', '/api/admin/items');
       S.users = (await api('GET', '/api/admin/users')).users;
       break;
@@ -167,7 +172,11 @@ async function loadTab() {
       S.users = (await api('GET', '/api/admin/users')).users;
       break;
     case 'logs':
+      if (S.sub.logs === 'presenca') return loadTab('presenca');
       S.logs = (await api('GET', '/api/admin/logs?limit=300')).logs;
+      break;
+    case 'account':
+      if (S.user.role === 'admin') S.about = await api('GET', '/api/about');
       break;
     case 'hoje':
       S.mine = await api('GET', '/api/tasks/mine');
@@ -219,6 +228,7 @@ async function loadTab() {
       break;
     }
     case 'reports':
+      if (S.sub.reports === 'impressos') break; // a aba Impressos não precisa de dados antes de gerar
       S.reports = await api('GET', `/api/reports?from=${S.reportRange.from}&to=${S.reportRange.to}`);
       break;
     case 'platform':
@@ -251,9 +261,7 @@ function tabsFor(user) {
     return [
       ['hoje', 'Hoje', '📋'],
       ['checklist', 'Checklist', '✅'],
-      ['camara', 'Câmara', '❄️'],
       ['purchases', 'Compras', '🛒'],
-      ['fichas', 'Fichas', '📖'],
       ['account', 'Conta', '👤'],
     ];
   }
@@ -261,15 +269,12 @@ function tabsFor(user) {
   const tabs = [
     ['painel', 'Painel', '🚨'],
     ['checklist', 'Checklist', '✅'],
-    ['camara', 'Câmara', '❄️'],
     ['purchases', 'Compras', '🛒'],
     ['items', 'Itens', '🧩'],
-    ['fichas', 'Fichas', '📖'],
     ['reports', 'Relatórios', '📊'],
-    ['impressos', 'Impressos', '🖨️'],
   ];
   if (user.role === 'admin') {
-    tabs.push(['presenca', 'Presença', '🗓️'], ['users', 'Usuários', '👥'], ['logs', 'Registros', '📜'], ['sobre', 'Sobre', 'ℹ️']);
+    tabs.push(['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
   }
   tabs.push(['account', 'Conta', '👤']);
   return tabs;
@@ -2203,7 +2208,8 @@ Object.assign(ACT, {
       S.impTpl = 'presenca-periodo';
       S.impRange = { ...S.presencaRange };
     }
-    S.tab = 'impressos';
+    S.tab = 'reports';
+    S.sub.reports = 'impressos';
     S.impHtml = null;
     S.impCsv = null;
     render();
@@ -2223,6 +2229,55 @@ document.addEventListener('submit', (e) => {
   const fd = new FormData(e.target);
   S.impRange = { from: fd.get('from'), to: fd.get('to') };
   generatePrint();
+});
+
+// ================= abas agrupadas =================
+function groupSeg(grp, options) {
+  const cur = S.sub[grp];
+  return `<div class="seg">${options
+    .map(([k, l]) => `<button class="${cur === k ? 'on' : ''}" data-act="grpSet" data-grp="${grp}" data-key="${k}">${esc(l)}</button>`)
+    .join('')}</div>`;
+}
+
+function viewChecklistGrp() {
+  const opts = [['checklist', 'Checklist'], ['camara', 'Câmara fria']];
+  if (S.user.role === 'user') opts.push(['fichas', 'Fichas técnicas']);
+  const cur = S.sub.checklist;
+  const body = cur === 'camara' ? viewCamara() : cur === 'fichas' ? viewFichas() : viewChecklist();
+  return groupSeg('checklist', opts) + body;
+}
+
+function viewItensGrp() {
+  return groupSeg('items', [['itens', 'Itens'], ['fichas', 'Fichas técnicas']]) + (S.sub.items === 'fichas' ? viewFichas() : viewItems());
+}
+
+function viewRelatoriosGrp() {
+  return groupSeg('reports', [['relatorios', 'Relatórios'], ['impressos', 'Impressos']]) +
+    (S.sub.reports === 'impressos' ? viewImpressos() : viewReports());
+}
+
+function viewRegistrosGrp() {
+  return groupSeg('logs', [['logs', 'Registros'], ['presenca', 'Presença']]) + (S.sub.logs === 'presenca' ? viewPresenca() : viewLogs());
+}
+
+function viewContaGrp() {
+  return viewAccount() + (S.user.role === 'admin' ? viewSobre() : '');
+}
+
+Object.assign(VIEWS, {
+  checklist: viewChecklistGrp,
+  items: viewItensGrp,
+  reports: viewRelatoriosGrp,
+  logs: viewRegistrosGrp,
+  account: viewContaGrp,
+});
+
+Object.assign(ACT, {
+  grpSet: async (el) => {
+    S.sub[el.dataset.grp] = el.dataset.key;
+    await loadTab();
+    render();
+  },
 });
 
 // ================= câmara fria =================
