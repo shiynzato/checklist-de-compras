@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '1.8.1');
+  assert.equal(r.data.version, '1.8.2');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.8.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.8.2');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -796,6 +796,24 @@ test('presença: só o administrador; freelancer com valor por dia; relatório; 
     name: 'Freela Bom', phone: '11988887777', address: 'Rua A, 10', defaultAmount: 150, notes: '', active: false,
   })).status, 200);
   assert.ok(!(await call('GET', `/api/admin/presenca?date=${hoje}`, caldinAdmin)).data.freelancers.some((x) => x.id === fl.id));
+});
+
+test('entrada: depois de muitas senhas erradas, o login fica bloqueado por um tempo', async () => {
+  for (let i = 0; i < 8; i += 1) {
+    assert.equal((await call('POST', '/api/login', null, { company: 'caldin', username: 'nao-existe', password: 'errada123' })).status, 401);
+  }
+  const bloqueado = await call('POST', '/api/login', null, { company: 'caldin', username: 'nao-existe', password: 'errada123' });
+  assert.equal(bloqueado.status, 429);
+  // Outro usuário continua podendo entrar
+  assert.equal((await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'nova-maria1' })).status, 200);
+});
+
+test('foto grande (perto do limite do celular) é aceita pelo servidor', async () => {
+  const big = `data:image/jpeg;base64,${'A'.repeat(380000)}`;
+  const r = await call('POST', '/api/admin/freelancers', caldinAdmin, {
+    name: 'Freela Foto Grande', phone: '', defaultAmount: 100, photo: big, photoConsent: true,
+  });
+  assert.equal(r.status, 201, `status ${r.status}: ${JSON.stringify(r.data)}`);
 });
 
 test('foto do cadastro: só com autorização; só o administrador lê; lista não traz a imagem', async () => {

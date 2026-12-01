@@ -25,6 +25,26 @@ const { version: APP_VERSION } = require('../package.json');
 const SEES_ALL = ['admin', 'supervisor'];
 
 const SESSION_DAYS = 30;
+
+// Proteção contra tentativas repetidas de senha (por endereço + empresa + usuário)
+const LOGIN_MAX_FAILURES = 8;
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const loginFailures = new Map();
+function loginBlocked(key) {
+  const f = loginFailures.get(key);
+  if (!f) return false;
+  if (Date.now() > f.until) {
+    loginFailures.delete(key);
+    return false;
+  }
+  return f.count >= LOGIN_MAX_FAILURES;
+}
+function loginFailed(key) {
+  const now = Date.now();
+  const f = loginFailures.get(key);
+  if (!f || now > f.until) loginFailures.set(key, { count: 1, until: now + LOGIN_WINDOW_MS });
+  else f.count += 1;
+}
 const USERNAME_RE = /^[a-z0-9._-]{2,30}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const newId = () => crypto.randomUUID();
@@ -39,10 +59,9 @@ function isValidDate(s) {
   return DATE_RE.test(String(s || '')) && !Number.isNaN(new Date(`${s}T12:00:00`).getTime());
 }
 
+// "Hoje" no fuso de Brasília (o servidor na nuvem roda em UTC)
 function todayISO() {
-  const d = new Date();
-  const pad = (n) => String(n).padStart(2, '0');
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  return todayBrasilia();
 }
 
 function parseSectors(text) {
@@ -90,7 +109,9 @@ function visibility(user, params, alias = 'i') {
 
 function createApp({ pool }) {
   const app = express();
-  app.use(express.json({ limit: '200kb' }));
+  // Foto comprimida no celular pode chegar a ~400 KB em base64; o limite precisa cobrir isso
+  app.set('trust proxy', 1); // o Render fica na frente do app: o endereço real vem no cabeçalho do proxy
+  app.use(express.json({ limit: '600kb' }));
   app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 
   // ---------- helpers de auth / log ----------
@@ -153,6 +174,10 @@ function createApp({ pool }) {
     const username = String(req.body.username || '').trim().toLowerCase();
     const password = String(req.body.password || '');
     if (!username || !password) throw httpError(400, 'Informe usuário e senha');
+    const key = `${req.ip}|${company}|${username}`;
+    if (loginBlocked(key)) {
+      throw httpError(429, 'Muitas tentativas de entrada. Aguarde 15 minutos e tente de novo.');
+    }
 
     const { rows } = await pool.query(
       `SELECT u.*, c.active AS company_active, c.name AS company_name
@@ -163,8 +188,10 @@ function createApp({ pool }) {
     );
     const u = rows[0];
     if (!u || !verifyPassword(password, u.password_hash) || !u.active || (u.company_id && !u.company_active)) {
+      loginFailed(key);
       throw httpError(401, 'Empresa, usuário ou senha inválidos');
     }
+    loginFailures.delete(key);
 
     await pool.query('DELETE FROM sessions WHERE expires_at < now()');
     const token = newToken();
@@ -731,6 +758,7 @@ function createApp({ pool }) {
   // eslint-disable-next-line no-unused-vars
   app.use((err, req, res, next) => {
     if (err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Dados inválidos (JSON)' });
+    if (err.type === 'entity.too.large') return res.status(413).json({ error: 'Os dados enviados são grandes demais' });
     if (err.status && err.status < 500) return res.status(err.status).json({ error: err.message });
     console.error(err);
     res.status(500).json({ error: 'Erro interno do servidor' });

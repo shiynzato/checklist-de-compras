@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '1.8.2',
+    date: '2026-12-01',
+    time: '00:16',
+    changes: [
+      'Correção: fotos do cadastro estavam sendo recusadas pelo servidor (limite de envio muito baixo). Agora o limite cobre a foto comprimida.',
+      'Correção: a data "hoje" do checklist usa o horário de Brasília, mesmo com o servidor na nuvem em outro fuso.',
+      'Segurança: bloqueio temporário do login depois de 8 senhas erradas em 15 minutos.',
+      'Mensagem de erro em português para dados grandes demais.',
+    ],
+  },
+  {
     version: '1.8.1',
     date: '2026-12-01',
     time: '00:10',
