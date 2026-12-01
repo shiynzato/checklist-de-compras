@@ -15,6 +15,8 @@ const {
 } = require('./constants');
 const { TEMPLATE } = require('./template');
 const { registerTaskRoutes, todayISO: todayBrasilia } = require('./tasks');
+const { CHANGELOG } = require('./changelog');
+const { version: APP_VERSION } = require('../package.json');
 
 // Admin e supervisor veem tudo da empresa; supervisor não gerencia usuários nem registros
 const SEES_ALL = ['admin', 'supervisor'];
@@ -140,7 +142,7 @@ function createApp({ pool }) {
   // Lista pública para a tela de entrada: só nome e código das empresas ativas
   app.get('/api/companies', async (req, res) => {
     const { rows } = await pool.query('SELECT name, slug FROM companies WHERE active ORDER BY name');
-    res.json({ companies: rows });
+    res.json({ companies: rows, version: APP_VERSION });
   });
 
   app.post('/api/login', async (req, res) => {
@@ -687,6 +689,11 @@ function createApp({ pool }) {
     );
     await audit(req.user, 'senha_redefinida_plataforma', `${username} (empresa ${req.params.id})`);
     res.json({ ok: true });
+  });
+
+  // ---------- aba Sobre (administrador): versão e histórico de alterações ----------
+  app.get('/api/about', auth, requireRole('admin'), (req, res) => {
+    res.json({ version: APP_VERSION, changelog: CHANGELOG });
   });
 
   // ---------- tarefas, alertas e relatórios ----------

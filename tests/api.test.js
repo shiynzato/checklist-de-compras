@@ -590,3 +590,13 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
   assert.equal(comprado.boughtBy, 'João Cozinha');
   assert.ok(!done.pending.some((x) => x.name === item.name));
 });
+
+test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
+  const r = await call('GET', '/api/about', caldinAdmin);
+  assert.equal(r.status, 200);
+  assert.equal(r.data.version, '1.1.1');
+  assert.ok(r.data.changelog.length > 0);
+  assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
+  assert.equal((await call('GET', '/api/about', joao)).status, 403);
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.1.1');
+});

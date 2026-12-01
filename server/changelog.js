@@ -1,0 +1,104 @@
+'use strict';
+
+// Histórico de alterações do sistema (o mais recente primeiro).
+// Para cada mudança: aumente a versão em package.json (e aqui), e adicione uma entrada com
+// a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
+const CHANGELOG = [
+  {
+    version: '1.1.1',
+    date: '2026-11-30',
+    time: '22:30',
+    changes: [
+      'Controle de versão: versão 1.1.1 e aba Sobre (para o administrador) com o histórico de alterações.',
+    ],
+  },
+  {
+    version: '1.1.1',
+    date: '2026-11-30',
+    time: '22:27',
+    changes: [
+      'Itens: não é mais preciso escolher os dias da semana; o item aparece todos os dias.',
+      'Quantidade mínima desejada em destaque no checklist e na aba Itens.',
+    ],
+  },
+  {
+    version: '1.1.1',
+    date: '2026-11-30',
+    time: '22:18',
+    changes: [
+      'Retorno das compras para o setor que pediu: itens comprados e pendentes (últimos 7 dias), com envio pelo WhatsApp.',
+    ],
+  },
+  {
+    version: '1.1.1',
+    date: '2026-11-30',
+    time: '22:15',
+    changes: [
+      'Depois de enviada a solicitação, o checklist do funcionário fica sem marcações.',
+      'Nova solicitação do mesmo item no mesmo dia só depois que a compra for dada.',
+    ],
+  },
+  {
+    version: '1.1.1',
+    date: '2026-11-30',
+    time: '22:12',
+    changes: [
+      'Checklist mostra sempre os três setores: Cozinha, Produção Cozinha e Recepção / Frente de caixa.',
+    ],
+  },
+  {
+    version: '1.1.1',
+    date: '2026-11-30',
+    time: '22:05',
+    changes: [
+      'Tela de entrada com a lista das empresas cadastradas (a única empresa já vem selecionada).',
+    ],
+  },
+  {
+    version: '1.1.1',
+    date: '2026-11-30',
+    time: '22:03',
+    changes: [
+      'Exclusão de tarefa, com confirmação e registro no log.',
+    ],
+  },
+  {
+    version: '1.1.1',
+    date: '2026-11-30',
+    time: '21:57',
+    changes: [
+      'Cores do sistema na paleta da marca (laranja, amarelo, branco e vermelho) e logotipo na entrada.',
+    ],
+  },
+  {
+    version: '1.1.1',
+    date: '2026-11-30',
+    time: '21:49',
+    changes: [
+      'Tarefa diária ("Todos os dias").',
+      'Setor Produção Cozinha.',
+      'Solicitação só vai ao supervisor depois que o funcionário revisa e confirma.',
+    ],
+  },
+  {
+    version: '1.1.1',
+    date: '2026-11-30',
+    time: '21:35',
+    changes: [
+      'Tarefas agendadas com status (pendente, em andamento, feito, não realizado com nova data).',
+      'Painel do supervisor com alertas de não verificado (vermelho) e não realizado; avisos urgentes.',
+      'Envio do pedido de compras pelo WhatsApp.',
+      'Relatórios: produtos pedidos, itens comprados, mais pedidos e tarefas.',
+    ],
+  },
+  {
+    version: '1.0.0',
+    date: '2026-11-30',
+    time: '20:47',
+    changes: [
+      'Versão inicial: checklist diário de cozinha e recepção, pedido de compras, login por empresa, plataforma e administração.',
+    ],
+  },
+];
+
+module.exports = { CHANGELOG };

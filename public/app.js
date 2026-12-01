@@ -70,6 +70,8 @@ const S = {
   taskList: null, // gestor: tarefas cadastradas
   reportRange: { from: `${todayISO().slice(0, 8)}01`, to: todayISO() },
   reports: null,
+  about: null, // administrador: versão e histórico
+  version: null, // versão mostrada na tela de entrada
 };
 try {
   S.token = localStorage.getItem('cl_token');
@@ -149,6 +151,9 @@ async function loadTab() {
     case 'hoje':
       S.mine = await api('GET', '/api/tasks/mine');
       break;
+    case 'sobre':
+      S.about = await api('GET', '/api/about');
+      break;
     case 'painel': {
       const [alerts, board, tasks, users] = await Promise.all([
         api('GET', '/api/tasks/alerts'),
@@ -209,7 +214,7 @@ function tabsFor(user) {
     ['reports', 'Relatórios', '📊'],
   ];
   if (user.role === 'admin') {
-    tabs.push(['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
+    tabs.push(['users', 'Usuários', '👥'], ['logs', 'Registros', '📜'], ['sobre', 'Sobre', 'ℹ️']);
   }
   tabs.push(['account', 'Conta', '👤']);
   return tabs;
@@ -232,6 +237,7 @@ function viewLogin() {
         </label>
         <button class="btn primary block" type="submit">Entrar</button>
       </form>
+      <p class="muted center">Versão ${esc(S.version || '')}</p>
     </div>
   </div>`;
 }
@@ -1127,7 +1133,29 @@ function viewReports() {
   </section>`;
 }
 
-Object.assign(VIEWS, { hoje: viewHoje, painel: viewPainel, reports: viewReports });
+function viewSobre() {
+  const a = S.about;
+  if (!a) return '<p class="muted pad">Carregando…</p>';
+  return `
+  <div class="pad-top">
+    <h2>Sobre</h2>
+    <div class="card pad">
+      <div><b>Checklist de Compras</b></div>
+      <div class="muted">Versão <b>${esc(a.version)}</b></div>
+      <div class="muted">Histórico de alterações, da mais recente para a mais antiga</div>
+    </div>
+  </div>
+  ${a.changelog.map((r) => `
+    <section class="group">
+      <h3>Versão ${esc(r.version)} <span>${fmtDate(r.date)} às ${esc(r.time)}</span></h3>
+      <div class="card pad">
+        <ul class="changes">${r.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>
+      </div>
+    </section>`).join('')}
+  `;
+}
+
+Object.assign(VIEWS, { hoje: viewHoje, painel: viewPainel, reports: viewReports, sobre: viewSobre });
 
 Object.assign(ACT, {
   taskStatus: async (el) => {
@@ -1235,7 +1263,9 @@ function companyField() {
 
 async function loadLoginCompanies() {
   try {
-    S.loginCompanies = (await api('GET', '/api/companies')).companies;
+    const data = await api('GET', '/api/companies');
+    S.loginCompanies = data.companies;
+    S.version = data.version;
   } catch {
     S.loginCompanies = [];
   }
