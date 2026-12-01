@@ -16,6 +16,7 @@ const {
 const { TEMPLATE } = require('./template');
 const { registerTaskRoutes, todayISO: todayBrasilia } = require('./tasks');
 const { CHANGELOG } = require('./changelog');
+const { registerFichaRoutes } = require('./fichas');
 const { version: APP_VERSION } = require('../package.json');
 
 // Admin e supervisor veem tudo da empresa; supervisor não gerencia usuários nem registros
@@ -690,6 +691,9 @@ function createApp({ pool }) {
     await audit(req.user, 'senha_redefinida_plataforma', `${username} (empresa ${req.params.id})`);
     res.json({ ok: true });
   });
+
+  // ---------- fichas técnicas ----------
+  registerFichaRoutes(app, { pool, auth, requireRole, requireCompany, audit });
 
   // ---------- aba Sobre (administrador): versão e histórico de alterações ----------
   app.get('/api/about', auth, requireRole('admin'), (req, res) => {

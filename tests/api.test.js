@@ -594,9 +594,52 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '1.1.1');
+  assert.equal(r.data.version, '1.2.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.1.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.2.0');
+});
+
+test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
+  const ativos = (await call('GET', '/api/admin/items', caldinAdmin)).data.items.filter((i) => i.active);
+  const [a, b] = ativos;
+  const bad = await call('POST', '/api/admin/fichas', caldinAdmin, { name: 'Caldo', ingredients: [{ itemId: 'nao-existe', quantity: '1' }] });
+  assert.equal(bad.status, 400);
+  assert.equal((await call('POST', '/api/admin/fichas', joao, { name: 'Caldo', ingredients: [{ itemId: a.id }] })).status, 403, 'funcionário não cria ficha');
+
+  const created = await call('POST', '/api/admin/fichas', caldinAdmin, {
+    name: 'Caldo de teste', yieldText: '10 litros', notes: 'Ferver por 2 horas',
+    ingredients: [{ itemId: a.id, quantity: '2 kg' }, { itemId: b.id, quantity: '1 maço' }],
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  const fichaId = created.data.id;
+
+  const lista = (await call('GET', '/api/fichas', joao)).data;
+  const ficha = lista.products.find((p) => p.id === fichaId);
+  assert.ok(ficha, 'funcionário vê a ficha');
+  assert.equal(ficha.ingredients.length, 2);
+  assert.equal(ficha.ingredients[0].quantity, '2 kg');
+  assert.ok('status' in ficha.ingredients[0]);
+
+  // Mandar a produção fazer: vira tarefa de hoje para o setor de Produção
+  const prod = await call('POST', `/api/fichas/${fichaId}/produzir`, caldinAdmin, { urgent: true });
+  assert.equal(prod.status, 201);
+  const tarefas = (await call('GET', '/api/admin/tasks', caldinAdmin)).data.tasks;
+  const tarefa = tarefas.find((t) => t.title === 'Produzir: Caldo de teste');
+  assert.ok(tarefa, 'tarefa criada');
+  assert.equal(tarefa.sector, 'producao');
+  assert.equal(tarefa.urgent, true);
+
+  // Editar: troca a lista de ingredientes
+  assert.equal((await call('PUT', `/api/admin/fichas/${fichaId}`, caldinAdmin, {
+    name: 'Caldo de teste', yieldText: '12 litros', ingredients: [{ itemId: b.id, quantity: '2 maços' }],
+  })).status, 200);
+  const editada = (await call('GET', '/api/fichas', joao)).data.products.find((p) => p.id === fichaId);
+  assert.equal(editada.ingredients.length, 1);
+  assert.equal(editada.yieldText, '12 litros');
+
+  // Excluir a ficha
+  assert.equal((await call('DELETE', `/api/admin/fichas/${fichaId}`, caldinAdmin)).status, 200);
+  assert.ok(!(await call('GET', '/api/fichas', joao)).data.products.some((p) => p.id === fichaId));
 });

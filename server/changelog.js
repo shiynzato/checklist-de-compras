@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '1.2.0',
+    date: '2026-11-30',
+    time: '22:45',
+    changes: [
+      'Fichas técnicas: cadastro de produtos (ex.: Caldo) com os itens do checklist e a quantidade de cada um.',
+      'Ficha mostra a situação de cada ingrediente hoje (tem, comprar, pedido enviado ou comprado).',
+      'Botão "Mandar a produção fazer": cria uma tarefa de hoje para o setor Produção Cozinha.',
+    ],
+  },
+  {
     version: '1.1.1',
     date: '2026-11-30',
     time: '22:30',

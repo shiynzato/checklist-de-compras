@@ -70,6 +70,7 @@ const S = {
   taskList: null, // gestor: tarefas cadastradas
   reportRange: { from: `${todayISO().slice(0, 8)}01`, to: todayISO() },
   reports: null,
+  fichas: null, // fichas técnicas e itens disponíveis
   about: null, // administrador: versão e histórico
   version: null, // versão mostrada na tela de entrada
 };
@@ -154,6 +155,9 @@ async function loadTab() {
     case 'sobre':
       S.about = await api('GET', '/api/about');
       break;
+    case 'fichas':
+      S.fichas = await api('GET', '/api/fichas');
+      break;
     case 'painel': {
       const [alerts, board, tasks, users] = await Promise.all([
         api('GET', '/api/tasks/alerts'),
@@ -202,6 +206,7 @@ function tabsFor(user) {
       ['hoje', 'Hoje', '📋'],
       ['checklist', 'Checklist', '✅'],
       ['purchases', 'Compras', '🛒'],
+      ['fichas', 'Fichas', '📖'],
       ['account', 'Conta', '👤'],
     ];
   }
@@ -211,6 +216,7 @@ function tabsFor(user) {
     ['checklist', 'Checklist', '✅'],
     ['purchases', 'Compras', '🛒'],
     ['items', 'Itens', '🧩'],
+    ['fichas', 'Fichas', '📖'],
     ['reports', 'Relatórios', '📊'],
   ];
   if (user.role === 'admin') {
@@ -1312,6 +1318,173 @@ Object.assign(ACT, {
   shareFeedback: () => {
     if (!S.feedback) return;
     window.open(`https://wa.me/?text=${encodeURIComponent(feedbackText(S.feedback))}`, '_blank');
+  },
+});
+
+// ================= fichas técnicas =================
+const ING_STATUS = {
+  tem: { label: '✓ tem', cls: 'tag green' },
+  comprar: { label: '🛒 comprar', cls: 'tag orange' },
+  enviado: { label: 'pedido enviado', cls: 'tag' },
+  comprado: { label: 'comprado ✔', cls: 'tag green' },
+};
+
+Object.assign(ACTION_LABELS, {
+  ficha_criada: 'Criou ficha técnica',
+  ficha_editada: 'Editou ficha técnica',
+  ficha_excluida: 'Excluiu ficha técnica',
+  ficha_produzir: 'Mandou produzir (ficha técnica)',
+});
+
+function viewFichas() {
+  const d = S.fichas;
+  if (!d) return '<p class="muted pad">Carregando fichas…</p>';
+  const manager = MANAGER.includes(S.user.role);
+  return `
+  <div class="row-between pad-top">
+    <h2>Fichas técnicas</h2>
+    ${manager ? '<button class="btn primary small" data-act="newFicha">+ Nova</button>' : ''}
+  </div>
+  <p class="muted">Ingredientes de cada produto. Toque em um produto para ver o que falta.</p>
+  ${d.products.length
+    ? d.products.map((p) => `
+      <div class="row" data-act="openFicha" data-id="${p.id}">
+        <div>
+          <div class="name">${esc(p.name)}</div>
+          <div class="min">${p.ingredients.length} ingrediente(s)${p.yieldText ? ` · rende ${esc(p.yieldText)}` : ''}</div>
+        </div>
+      </div>`).join('')
+    : '<div class="card pad center">Nenhuma ficha cadastrada ainda.</div>'}
+  `;
+}
+
+function ingRow(itemId, qty) {
+  const options = S.fichas.items
+    .map((i) => `<option value="${esc(i.id)}" ${i.id === itemId ? 'selected' : ''}>${esc(i.name)} · ${esc(sectorLabel(i.sector))}</option>`)
+    .join('');
+  return `
+    <div class="ing-row">
+      <select name="ingItem" aria-label="Ingrediente">${options}</select>
+      <input name="ingQty" maxlength="80" value="${esc(qty || '')}" placeholder="quantidade (ex.: 2 kg)" aria-label="Quantidade">
+    </div>`;
+}
+
+function fichaForm(f) {
+  const v = f || { name: '', yieldText: '', notes: '', ingredients: [] };
+  const rows = v.ingredients.length ? v.ingredients.map((x) => ingRow(x.itemId, x.quantity)).join('') : ingRow('', '');
+  return `
+    <label>Nome do produto
+      <input name="name" required maxlength="120" value="${esc(v.name)}" placeholder="ex.: Caldo de galinha">
+    </label>
+    <label>Rendimento (opcional)
+      <input name="yieldText" maxlength="80" value="${esc(v.yieldText)}" placeholder="ex.: 10 litros">
+    </label>
+    <label>Modo de preparo ou observações (opcional)
+      <input name="notes" maxlength="500" value="${esc(v.notes)}">
+    </label>
+    <fieldset>
+      <legend>Ingredientes (itens do checklist)</legend>
+      <div id="ingList">${rows}</div>
+      <button type="button" class="btn small" data-act="addIng">+ Ingrediente</button>
+    </fieldset>
+    ${f ? `<button type="button" class="btn danger block" data-act="deleteFicha" data-id="${f.id}">🗑 Excluir ficha</button>` : ''}
+  `;
+}
+
+function fichaBody(fd) {
+  const ids = fd.getAll('ingItem');
+  const qtys = fd.getAll('ingQty');
+  return {
+    name: fd.get('name'),
+    yieldText: fd.get('yieldText') || '',
+    notes: fd.get('notes') || '',
+    ingredients: ids.map((itemId, i) => ({ itemId, quantity: qtys[i] || '' })),
+  };
+}
+
+function openFicha(id) {
+  const p = S.fichas.products.find((x) => x.id === id);
+  if (!p) return;
+  const manager = MANAGER.includes(S.user.role);
+  const list = p.ingredients.length
+    ? p.ingredients.map((x) => {
+        const st = x.status ? ING_STATUS[x.status] : null;
+        return `
+          <div class="row">
+            <div>
+              <div class="name">${esc(x.name)} ${st ? `<span class="${st.cls}">${st.label}</span>` : '<span class="tag">sem marcação hoje</span>'}</div>
+              <div class="min">${esc(x.quantity || 'quantidade não informada')}${x.minimum ? ` · mínimo: ${esc(x.minimum)}` : ''} · ${esc(sectorLabel(x.sector))}</div>
+            </div>
+          </div>`;
+      }).join('')
+    : '<p class="muted">Sem ingredientes.</p>';
+  openModal(
+    p.name,
+    `
+    ${p.yieldText ? `<p class="muted">Rende: <b>${esc(p.yieldText)}</b></p>` : ''}
+    ${p.notes ? `<p class="muted">${esc(p.notes)}</p>` : ''}
+    <p class="muted">Situação dos ingredientes hoje (pelo checklist):</p>
+    ${list}
+    ${manager
+      ? `<div class="btns">
+           <button type="button" class="btn primary block" data-act="produceFicha" data-id="${p.id}">📣 Mandar a produção fazer</button>
+           <button type="button" class="btn block" data-act="editFicha" data-id="${p.id}">✏️ Editar ficha</button>
+         </div>`
+      : ''}
+    `,
+    async () => {},
+    'Fechar'
+  );
+}
+
+Object.assign(VIEWS, { fichas: viewFichas });
+
+Object.assign(ACT, {
+  openFicha: (el) => openFicha(el.dataset.id),
+
+  newFicha: () => {
+    openModal('Nova ficha técnica', fichaForm(null), async (fd) => {
+      await api('POST', '/api/admin/fichas', fichaBody(fd));
+      await loadTab();
+    });
+  },
+
+  editFicha: (el) => {
+    const p = S.fichas.products.find((x) => x.id === el.dataset.id);
+    const f = {
+      id: p.id,
+      name: p.name,
+      yieldText: p.yieldText,
+      notes: p.notes,
+      ingredients: p.ingredients.map((x) => ({ itemId: x.itemId, quantity: x.quantity })),
+    };
+    openModal('Editar ficha técnica', fichaForm(f), async (fd) => {
+      await api('PUT', `/api/admin/fichas/${f.id}`, fichaBody(fd));
+      await loadTab();
+    });
+  },
+
+  addIng: () => {
+    document.querySelector('#ingList')?.insertAdjacentHTML('beforeend', ingRow('', ''));
+  },
+
+  produceFicha: async (el) => {
+    const p = S.fichas.products.find((x) => x.id === el.dataset.id);
+    if (!confirm(`Mandar a produção fazer "${p.name}"? Vai aparecer como tarefa de hoje para o setor Produção Cozinha.`)) return;
+    await api('POST', `/api/fichas/${p.id}/produzir`, { urgent: false });
+    closeModal();
+    toast('Tarefa enviada para a produção');
+    await loadTab();
+    render();
+  },
+
+  deleteFicha: async (el) => {
+    if (!confirm('Excluir esta ficha técnica? Não dá para desfazer. As tarefas já criadas não são apagadas.')) return;
+    await api('DELETE', `/api/admin/fichas/${el.dataset.id}`);
+    closeModal();
+    toast('Ficha excluída');
+    await loadTab();
+    render();
   },
 });
 
