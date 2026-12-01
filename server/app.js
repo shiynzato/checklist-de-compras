@@ -537,6 +537,8 @@ function createApp({ pool }) {
     sectors: parseSectors(r.sectors),
     canBuy: r.can_buy,
     active: r.active,
+    address: r.address || '',
+    phone: r.phone || '',
   });
 
   // Supervisor pode ver a lista (para atribuir tarefas), mas só o administrador cria ou edita usuários
@@ -553,8 +555,14 @@ function createApp({ pool }) {
     const role = ['admin', 'supervisor'].includes(body.role) ? body.role : 'user';
     const sectors = Array.isArray(body.sectors) ? body.sectors.filter((s) => SECTOR_KEYS.includes(s)) : [];
     const canBuy = !!body.canBuy;
+    const address = String(body.address || '').trim().slice(0, 200);
+    // Celular só com números (DDD + número). Vazio é permitido.
+    const phone = String(body.phone || '').replace(/\D/g, '');
     if (!name) throw httpError(400, 'Informe o nome');
-    const out = { name, role, sectors: sectors.join(','), canBuy };
+    if (phone && (phone.length < 10 || phone.length > 13)) {
+      throw httpError(400, 'Celular inválido: informe o DDD e o número (ex.: 11 91234-5678)');
+    }
+    const out = { name, role, sectors: sectors.join(','), canBuy, address, phone };
     if (creating) {
       out.username = String(body.username || '').trim().toLowerCase();
       if (!USERNAME_RE.test(out.username)) {
@@ -574,9 +582,9 @@ function createApp({ pool }) {
     const v = validateUser(req.body, { creating: true });
     try {
       const { rows } = await pool.query(
-        `INSERT INTO users (id, company_id, username, name, password_hash, role, sectors, can_buy)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
-        [newId(), req.user.companyId, v.username, v.name, v.passwordHash, v.role, v.sectors, v.canBuy]
+        `INSERT INTO users (id, company_id, username, name, password_hash, role, sectors, can_buy, address, phone)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+        [newId(), req.user.companyId, v.username, v.name, v.passwordHash, v.role, v.sectors, v.canBuy, v.address, v.phone]
       );
       await audit(req.user, 'usuario_criado', v.username);
       res.status(201).json({ id: rows[0].id });
@@ -595,9 +603,10 @@ function createApp({ pool }) {
     }
     const { rowCount } = await pool.query(
       `UPDATE users SET name=$1, role=$2, sectors=$3, can_buy=$4, active=$5,
-                        password_hash = COALESCE($6, password_hash)
+                        password_hash = COALESCE($6, password_hash),
+                        address = $9, phone = $10
         WHERE id=$7 AND company_id=$8 AND role IN ('admin','supervisor','user')`,
-      [v.name, v.role, v.sectors, v.canBuy, active, v.passwordHash || null, req.params.id, req.user.companyId]
+      [v.name, v.role, v.sectors, v.canBuy, active, v.passwordHash || null, req.params.id, req.user.companyId, v.address, v.phone]
     );
     if (!rowCount) throw httpError(404, 'Usuário não encontrado');
     if (v.passwordHash) {

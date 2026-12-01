@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '1.4.1');
+  assert.equal(r.data.version, '1.5.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.4.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '1.5.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -715,6 +715,29 @@ test('avisos para uma pessoa: só ela vê e confirma', async () => {
   assert.equal((await call('POST', `/api/notices/${p.data.id}/read`, liaToken, {})).status, 404);
   assert.equal((await call('POST', `/api/notices/${p.data.id}/read`, joao, {})).status, 200);
   assert.equal((await call('DELETE', `/api/admin/notices/${p.data.id}`, caldinAdmin)).status, 200);
+});
+
+test('cadastro do funcionário: endereço e celular (só números, com DDD)', async () => {
+  const r = await call('POST', '/api/admin/users', caldinAdmin, {
+    username: 'rita', name: 'Rita Cozinha', password: 'rita1234', role: 'user', sectors: ['cozinha'],
+    address: 'Rua das Flores, 100', phone: '(11) 91234-5678',
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const u = (await call('GET', '/api/admin/users', caldinAdmin)).data.users.find((x) => x.username === 'rita');
+  assert.equal(u.phone, '11912345678');
+  assert.equal(u.address, 'Rua das Flores, 100');
+
+  assert.equal((await call('POST', '/api/admin/users', caldinAdmin, {
+    username: 'rita2', name: 'Outra', password: 'rita1234', role: 'user', phone: '123',
+  })).status, 400, 'celular incompleto é recusado');
+
+  assert.equal((await call('PUT', `/api/admin/users/${u.id}`, caldinAdmin, {
+    name: 'Rita Cozinha', role: 'user', sectors: ['cozinha'], canBuy: false, active: true,
+    address: 'Av. Central, 5', phone: '11999998888',
+  })).status, 200);
+  const editada = (await call('GET', '/api/admin/users', caldinAdmin)).data.users.find((x) => x.username === 'rita');
+  assert.equal(editada.address, 'Av. Central, 5');
+  assert.equal(editada.phone, '11999998888');
 });
 
 test('tarefa por período: fica em andamento até ser feita e alerta só no último dia', async () => {

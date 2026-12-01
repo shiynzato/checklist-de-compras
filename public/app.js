@@ -418,6 +418,8 @@ function viewUsers() {
       <div>
         <div class="name">${esc(u.name)} <span class="tag">${u.role === 'admin' ? 'administrador' : u.role === 'supervisor' ? 'supervisor' : 'funcionário'}</span> ${u.canBuy ? '<span class="tag green">baixa compras</span>' : ''} ${u.active ? '' : '<span class="tag red">inativo</span>'}</div>
         <div class="min">@${esc(u.username)} · ${u.sectors.map((s) => sectorLabel(s)).join(', ') || 'sem setor'}</div>
+        ${u.address ? `<div class="min">📍 ${esc(u.address)}</div>` : ''}
+        ${u.phone ? `<div class="min">📱 ${esc(u.phone)}</div><div class="btns"><button class="btn small" data-act="whatsUser" data-phone="${esc(u.phone)}">💬 WhatsApp</button></div>` : ''}
       </div>
     </div>`).join('')}
   `;
@@ -615,6 +617,12 @@ function userForm(u) {
     <label>Nome
       <input name="name" required maxlength="100" value="${esc(v.name)}">
     </label>
+    <label>Endereço (opcional)
+      <input name="address" maxlength="200" value="${esc(v.address || '')}" placeholder="rua, número, bairro">
+    </label>
+    <label>Celular com WhatsApp (opcional)
+      <input name="phone" type="tel" inputmode="tel" maxlength="20" value="${esc(v.phone || '')}" placeholder="DDD + número, ex.: 11 91234-5678">
+    </label>
     <label>${u ? 'Nova senha (deixe em branco para manter)' : 'Senha inicial (mín. 6)'}
       <input name="password" type="text" autocomplete="new-password" ${u ? '' : 'required minlength="6"'} placeholder="${u ? '' : 'mínimo 6 caracteres'}">
     </label>
@@ -742,6 +750,13 @@ const ACT = {
     });
   },
 
+  // Abre o WhatsApp com o número da pessoa (acrescenta 55 para celular brasileiro sem código do país)
+  whatsUser: (el) => {
+    const digits = String(el.dataset.phone || '').replace(/\D/g, '');
+    const full = digits.length <= 11 ? `55${digits}` : digits;
+    window.open(`https://wa.me/${full}`, '_blank');
+  },
+
   refreshLogs: async () => {
     S.logs = (await api('GET', '/api/admin/logs?limit=300')).logs;
     render();
@@ -808,6 +823,8 @@ function userBody(fd) {
   return {
     username: fd.get('username'),
     name: fd.get('name'),
+    address: fd.get('address') || '',
+    phone: fd.get('phone') || '',
     password: fd.get('password') || '',
     role: fd.get('role'),
     sectors: fd.getAll('sectors'),

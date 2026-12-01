@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '1.5.0',
+    date: '2026-11-30',
+    time: '23:39',
+    changes: [
+      'Cadastro de funcionário com endereço e celular (com DDD).',
+      'Botão WhatsApp na lista de usuários para abrir a conversa com o número cadastrado.',
+    ],
+  },
+  {
     version: '1.4.1',
     date: '2026-11-30',
     time: '23:35',

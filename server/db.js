@@ -151,6 +151,10 @@ CREATE TABLE IF NOT EXISTS audit_log (
 );
 CREATE INDEX IF NOT EXISTS audit_company ON audit_log (company_id, created_at);
 
+-- Endereço e celular do funcionário (celular só com números, com DDD; usado no botão WhatsApp)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT NOT NULL DEFAULT '';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
+
 -- Avisos que precisam de confirmação de leitura (ex.: ordem ou alteração passada à equipe)
 CREATE TABLE IF NOT EXISTS notices (
   id          TEXT PRIMARY KEY,
