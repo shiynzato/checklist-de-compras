@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '1.5.1',
+    date: '2026-11-30',
+    time: '23:42',
+    changes: [
+      'Cor principal do sistema passa a ser laranja; o vermelho fica reservado para destaques (urgente, não verificado).',
+      '"Comprar" usa tom âmbar, combinando com o amarelo da marca.',
+    ],
+  },
+  {
     version: '1.5.0',
     date: '2026-11-30',
     time: '23:39',

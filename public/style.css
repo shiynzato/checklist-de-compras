@@ -5,12 +5,12 @@
   --text: #3b1d0a;
   --muted: #7c5a3c;
   --line: #f6d7ad;
-  --primary: #d9480f;       /* laranja da marca (barra, botões principais) */
+  --primary: #ea580c;       /* laranja da marca (barra, botões principais) */
   --primary-soft: #ffedd5;
   --ok: #a16207;            /* "Tem" e "Feito": dourado escuro (amarelo da marca, legível) */
   --ok-soft: #fef9c3;
-  --buy: #c2410c;           /* "Comprar": laranja-avermelhado */
-  --buy-soft: #ffedd5;
+  --buy: #b45309;           /* "Comprar": âmbar (combina com o amarelo da marca) */
+  --buy-soft: #fef3c7;
   --danger: #b91c1c;        /* vermelho: urgente e não verificado */
   --danger-soft: #fee2e2;
   --radius: 14px;
@@ -27,7 +27,7 @@
     --primary-soft: #5c2e0a;
     --ok: #fde047;
     --ok-soft: #4a3a05;
-    --buy: #fb923c;
+    --buy: #fbbf24;
     --buy-soft: #5c2e0a;
     --danger: #f87171;
     --danger-soft: #4c1d1d;
@@ -44,7 +44,7 @@
   --primary-soft: #5c2e0a;
   --ok: #fde047;
   --ok-soft: #4a3a05;
-  --buy: #fb923c;
+  --buy: #fbbf24;
   --buy-soft: #5c2e0a;
   --danger: #f87171;
   --danger-soft: #4c1d1d;
