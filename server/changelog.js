@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.0.1',
+    date: '2026-12-01',
+    time: '00:40',
+    changes: [
+      'A aba Câmara passa a aparecer logo depois do Checklist no menu do administrador e do supervisor, sem precisar deslizar o menu.',
+    ],
+  },
+  {
     version: '2.0.0',
     date: '2026-12-01',
     time: '00:33',

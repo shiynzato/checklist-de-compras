@@ -261,10 +261,10 @@ function tabsFor(user) {
   const tabs = [
     ['painel', 'Painel', '🚨'],
     ['checklist', 'Checklist', '✅'],
+    ['camara', 'Câmara', '❄️'],
     ['purchases', 'Compras', '🛒'],
     ['items', 'Itens', '🧩'],
     ['fichas', 'Fichas', '📖'],
-    ['camara', 'Câmara', '❄️'],
     ['reports', 'Relatórios', '📊'],
     ['impressos', 'Impressos', '🖨️'],
   ];
