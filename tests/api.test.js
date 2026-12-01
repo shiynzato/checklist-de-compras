@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.2.0');
+  assert.equal(r.data.version, '2.2.1');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.2.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.2.1');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -980,6 +980,15 @@ test('custos: unidade e custo dos itens, preço sugerido e CMV da ficha', async 
   })).status, 400);
   // Cálculo puro: CMV acima do alvo em mais de 10 pontos vira "alto"
   assert.equal(productEconomics({ yieldQty: 1, yieldUnit: 'litro', portionQty: 1, portionUnit: 'litro', cmvTarget: 30, salePrice: 5 }, [4]).status, 'alto');
+
+  // Excluir item: bloqueado se está em uma ficha; liberado depois
+  assert.equal((await call('DELETE', `/api/admin/items/${idAgua}`, caldinAdmin)).status, 409, 'água está na ficha');
+  const novo = await call('POST', '/api/admin/items', caldinAdmin, { sector: 'producao', kind: 'estoque', name: 'Item para excluir', days: [0], unit: 'unidade', cost: 1 });
+  const idNovo = (await call('GET', '/api/admin/items', caldinAdmin)).data.items.find((i) => i.name === 'Item para excluir').id;
+  assert.equal(novo.status, 201);
+  assert.equal((await call('DELETE', `/api/admin/items/${idNovo}`, joao)).status, 403, 'funcionário não exclui item');
+  assert.equal((await call('DELETE', `/api/admin/items/${idNovo}`, caldinAdmin)).status, 200);
+  assert.ok(!(await call('GET', '/api/admin/items', caldinAdmin)).data.items.some((i) => i.id === idNovo));
 });
 
 test('tarefa por período: fica em andamento até ser feita e alerta só no último dia', async () => {

@@ -635,7 +635,7 @@ function itemForm(item) {
     <label>Tipo
       <select name="kind">
         <option value="estoque" ${v.kind === 'estoque' ? 'selected' : ''}>Estoque (tem / comprar)</option>
-        <option value="tarefa" ${v.kind === 'tarefa' ? 'selected' : ''}>Tarefa (feito)</option>
+        <option value="tarefa" ${v.kind === 'tarefa' ? 'selected' : ''}>Tarefa: feito na casa, sem compra (ex.: fundo de sacola com papelão)</option>
       </select>
     </label>
     <label>Nome do item
@@ -664,6 +664,7 @@ function itemForm(item) {
       </select>
     </label>
     ${item ? `<label class="chk"><input type="checkbox" name="active" ${v.active ? 'checked' : ''}> Ativo (aparece no checklist)</label>` : ''}
+    ${item ? `<button type="button" class="btn danger block" data-act="deleteItem" data-id="${item.id}">🗑 Excluir item</button>` : ''}
   `;
 }
 
@@ -1327,6 +1328,15 @@ Object.assign(ACT, {
       },
       'Confirmar solicitação'
     );
+  },
+
+  deleteItem: async (el) => {
+    if (!confirm('Excluir este item? O histórico de compras dele também será apagado. Não dá para desfazer. (Se preferir, desmarque "Ativo" para só tirar do checklist.)')) return;
+    await api('DELETE', `/api/admin/items/${el.dataset.id}`);
+    closeModal();
+    toast('Item excluído');
+    S.items = await api('GET', '/api/admin/items');
+    render();
   },
 
   deleteTask: async (el) => {

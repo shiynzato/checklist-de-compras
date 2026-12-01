@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.2.1',
+    date: '2026-12-01',
+    time: '11:38',
+    changes: [
+      'Itens feitos na casa (ex.: fundo de sacola com papelão) devem ser do tipo "Tarefa": aparecem só como Feito e nunca vão para a compra.',
+      'Botão "Excluir item" na edição do item. Itens que estão em uma ficha técnica não são excluídos até serem tirados da ficha.',
+    ],
+  },
+  {
     version: '2.2.0',
     date: '2026-12-01',
     time: '11:30',

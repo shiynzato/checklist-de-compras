@@ -565,6 +565,26 @@ function createApp({ pool }) {
     res.json({ ok: true });
   });
 
+  // Exclui o item. Se ele faz parte de alguma ficha técnica, não apaga (primeiro tire da ficha).
+  app.delete('/api/admin/items/:id', auth, requireRole(...SEES_ALL), async (req, res) => {
+    requireCompany(req);
+    const { rows } = await pool.query('SELECT name FROM items WHERE id = $1 AND company_id = $2', [
+      req.params.id,
+      req.user.companyId,
+    ]);
+    if (!rows[0]) throw httpError(404, 'Item não encontrado');
+    const { rows: used } = await pool.query(
+      `SELECT p.name FROM product_ingredients pi JOIN products p ON p.id = pi.product_id WHERE pi.item_id = $1 LIMIT 1`,
+      [req.params.id]
+    );
+    if (used[0]) {
+      throw httpError(409, `Este item está na ficha "${used[0].name}". Tire-o da ficha antes de excluir (ou desative o item).`);
+    }
+    await pool.query('DELETE FROM items WHERE id = $1 AND company_id = $2', [req.params.id, req.user.companyId]);
+    await audit(req.user, 'item_excluido', rows[0].name);
+    res.json({ ok: true });
+  });
+
   // Usuários da empresa
   const userRow = (r) => ({
     id: r.id,
