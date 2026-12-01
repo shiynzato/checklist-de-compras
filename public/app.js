@@ -72,6 +72,13 @@ const S = {
   reports: null,
   fichas: null, // fichas técnicas e itens disponíveis
   notices: null, // gestor: avisos e quem leu
+  impTpl: 'pedido', // modelo de impressão escolhido
+  impDate: todayISO(),
+  impRange: { from: `${todayISO().slice(0, 8)}01`, to: todayISO() },
+  impDays: 7,
+  impHtml: null,
+  impCsv: null,
+  impFile: 'relatorio.csv',
   presenca: null, // administrador: presença do dia
   presencaDate: todayISO(),
   presencaView: 'dia', // dia | freelas | relatorio
@@ -233,6 +240,7 @@ function tabsFor(user) {
     ['items', 'Itens', '🧩'],
     ['fichas', 'Fichas', '📖'],
     ['reports', 'Relatórios', '📊'],
+    ['impressos', 'Impressos', '🖨️'],
   ];
   if (user.role === 'admin') {
     tabs.push(['presenca', 'Presença', '🗓️'], ['users', 'Usuários', '👥'], ['logs', 'Registros', '📜'], ['sobre', 'Sobre', 'ℹ️']);
@@ -1629,6 +1637,7 @@ function viewPresenca() {
     ${isToday ? '' : '<button class="btn small" data-act="presToday">Hoje</button>'}
   </div>
   <p class="muted">Freelancers presentes: <b>${presentesF.length}</b> · total do dia: <b>${money(totalDia)}</b></p>
+  <div class="btns"><button class="btn small" data-act="presPrint" data-kind="dia">🖨️ Imprimir este dia (A4)</button></div>
   <section class="group">
     <h3>Funcionários <span>${d.employees.filter((e) => e.status === 'presente').length}/${d.employees.length}</span></h3>
     ${d.employees.map(presFuncRow).join('') || '<p class="muted">Nenhum funcionário cadastrado.</p>'}
@@ -1734,7 +1743,17 @@ function viewPresRelatorio() {
   </form>`;
   if (!r) return `${form}<p class="muted pad">Escolha o período e gere o relatório.</p>`;
   const totalGeral = r.freelancers.reduce((s, f) => s + f.total, 0);
+  const byDay = presDayGroups(r);
   return `${form}
+  <div class="btns"><button class="btn" data-act="presPrint" data-kind="periodo">🖨️ Imprimir relatório (A4)</button></div>
+  <section class="group">
+    <h3>Por dia: quem veio <span>${byDay.length} dia(s)</span></h3>
+    ${byDay.length ? byDay.map((g) => `
+      <div class="card pad" style="margin:8px 0">
+        <div class="name">${fmtDate(g.date)} <span class="tag">${g.people.length} pessoa(s)</span></div>
+        ${g.people.map((p) => `<div class="when">${esc(p.name)} · ${p.tipo}${p.valor != null ? ` · ${money(p.valor)}` : ''}${p.obs ? ` · ${esc(p.obs)}` : ''}</div>`).join('')}
+      </div>`).join('') : '<p class="muted">Nenhuma presença no período.</p>'}
+  </section>
   <section class="group">
     <h3>Freelancers <span>${money(totalGeral)}</span></h3>
     ${r.freelancers.length ? r.freelancers.map((f) => `
@@ -1898,6 +1917,261 @@ document.addEventListener('submit', async (e) => {
   } catch (err) {
     toast(err.message, 'error');
   }
+});
+
+// ================= presença: quem veio em cada dia =================
+function presDayGroups(r) {
+  const map = new Map();
+  const add = (date, item) => {
+    if (!map.has(date)) map.set(date, []);
+    map.get(date).push(item);
+  };
+  r.employees.forEach((e) => e.dates.forEach((d) => add(d, { name: e.name, tipo: 'Funcionário', valor: null, obs: '' })));
+  r.freelancers.forEach((f) => f.entries.forEach((x) => add(x.date, { name: f.name, tipo: 'Freelancer', valor: x.amount, obs: x.note })));
+  return [...map.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, people]) => ({ date, people: people.sort((a, b) => a.name.localeCompare(b.name)) }));
+}
+
+// ================= impressos (A4) e exportação para Excel (CSV) =================
+const PRINT_TEMPLATES = [
+  { key: 'presenca-dia', label: 'Presença do dia', kind: 'date', adminOnly: true },
+  { key: 'presenca-periodo', label: 'Presença e freelancers do período', kind: 'range', adminOnly: true },
+  { key: 'pedido', label: 'Pedido de compras (lista atual)', kind: 'none' },
+  { key: 'retorno', label: 'Retorno das compras', kind: 'days' },
+  { key: 'tarefas', label: 'Tarefas do dia', kind: 'date' },
+  { key: 'fichas', label: 'Fichas técnicas', kind: 'none' },
+];
+
+const csvNum = (v) => (v == null || v === '' ? '' : Number(v).toFixed(2).replace('.', ','));
+const SIT = { presente: 'Presente', ausente: 'Ausente' };
+
+function paperHeader(title, subtitle) {
+  return `
+  <header class="paper-head">
+    <div>
+      <h1>${esc(S.user.companyName || 'Empresa')}</h1>
+      <div class="paper-sub">${esc(title)}</div>
+    </div>
+    <div class="paper-sub right">${esc(subtitle)}<br>Emitido em ${new Date().toLocaleString('pt-BR')}</div>
+  </header>`;
+}
+
+function paperTable(headers, rows) {
+  if (!rows.length) return '<p class="paper-muted">Nada para mostrar.</p>';
+  return `<table>
+    <thead><tr>${headers.map((h) => `<th>${esc(h)}</th>`).join('')}</tr></thead>
+    <tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${c ?? ''}</td>`).join('')}</tr>`).join('')}</tbody>
+  </table>`;
+}
+
+const paperSign = (label) => `<div class="paper-sign">${esc(label)}: ______________________________________________</div>`;
+
+function downloadCsv(name, rows) {
+  const cell = (v) => {
+    const s = String(v ?? '');
+    return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const text = '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+// Monta a folha (HTML) e as linhas do CSV a partir dos dados do sistema
+async function buildPrint(key) {
+  if (key === 'presenca-dia') {
+    const d = await api('GET', `/api/admin/presenca?date=${S.impDate}`);
+    const rows = [
+      ...d.employees.map((e) => ({ name: e.name, tipo: 'Funcionário', sit: e.status, valor: null, obs: e.note })),
+      ...d.freelancers.map((f) => ({ name: f.name, tipo: 'Freelancer', sit: f.status, valor: f.status === 'presente' ? f.amount : null, obs: f.note })),
+    ];
+    const total = d.freelancers.filter((f) => f.status === 'presente').reduce((s, f) => s + (f.amount || 0), 0);
+    const presentes = rows.filter((r) => r.sit === 'presente').length;
+    const html = `
+      ${paperHeader('Presença do dia', fmtDate(d.date))}
+      <p class="paper-sum">Presentes: <b>${presentes}</b> de ${rows.length} · Total de freelancers no dia: <b>${money(total)}</b></p>
+      ${paperTable(['Nome', 'Tipo', 'Situação', 'Valor', 'Observação'],
+        rows.map((r) => [esc(r.name), r.tipo, SIT[r.sit] || '—', r.valor != null ? money(r.valor) : '', esc(r.obs || '')]))}
+      ${paperSign('Responsável pelo registro')}`;
+    const csv = [['Nome', 'Tipo', 'Situação', 'Valor (R$)', 'Observação'],
+      ...rows.map((r) => [r.name, r.tipo, SIT[r.sit] || '', csvNum(r.valor), r.obs || ''])];
+    return { html, csv, file: `presenca-${d.date}.csv` };
+  }
+
+  if (key === 'presenca-periodo') {
+    const { from, to } = S.impRange;
+    const r = await api('GET', `/api/admin/presenca/relatorio?from=${from}&to=${to}`);
+    const days = presDayGroups(r);
+    const totalGeral = r.freelancers.reduce((s, f) => s + f.total, 0);
+    const html = `
+      ${paperHeader('Presença do período', `${fmtDate(from)} a ${fmtDate(to)}`)}
+      <h2 class="paper-h2">Freelancers</h2>
+      ${paperTable(['Nome', 'Celular', 'Dias', 'Total'],
+        r.freelancers.map((f) => [esc(f.name), esc(f.phone || '—'), f.days, money(f.total)]))}
+      <p class="paper-sum">Total pago a freelancers no período: <b>${money(totalGeral)}</b></p>
+      <h2 class="paper-h2">Funcionários</h2>
+      ${paperTable(['Nome', 'Dias presentes'], r.employees.map((e) => [esc(e.name), e.days]))}
+      <h2 class="paper-h2">Quem veio em cada dia</h2>
+      ${paperTable(['Data', 'Pessoas presentes'],
+        days.map((g) => [fmtDate(g.date), g.people.map((p) => `${esc(p.name)}${p.valor != null ? ` (${money(p.valor)})` : ''}`).join(', ')]))}
+      ${paperSign('Conferido por')}`;
+    const csv = [['Data', 'Nome', 'Tipo', 'Valor (R$)', 'Observação'],
+      ...days.flatMap((g) => g.people.map((p) => [fmtDate(g.date), p.name, p.tipo, csvNum(p.valor), p.obs || ''])),
+    ];
+    return { html, csv, file: `presenca-${from}-a-${to}.csv` };
+  }
+
+  if (key === 'pedido') {
+    const { purchases } = await api('GET', '/api/purchases');
+    const groups = groupBy(purchases, (p) => p.sector);
+    const html = `
+      ${paperHeader('Pedido de compras', `${purchases.length} item(ns)`)}
+      ${groups.map(([sector, list]) => `
+        <h2 class="paper-h2">${esc(sectorLabel(sector))}</h2>
+        ${paperTable(['Item', 'Quantidade', 'Mínimo', 'Pedido por', 'Data'],
+          list.map((p) => [esc(p.name), esc(p.qty || '—'), esc(p.minimum || '—'), esc(p.requestedBy || '—'), fmtDate(p.date)]))}
+      `).join('') || '<p class="paper-muted">Nenhum pedido em aberto.</p>'}
+      ${paperSign('Recebido por')}`;
+    const csv = [['Setor', 'Item', 'Quantidade', 'Mínimo', 'Pedido por', 'Data'],
+      ...purchases.map((p) => [sectorLabel(p.sector), p.name, p.qty || '', p.minimum || '', p.requestedBy || '', fmtDate(p.date)])];
+    return { html, csv, file: `pedido-compras-${todayISO()}.csv` };
+  }
+
+  if (key === 'retorno') {
+    const f = await api('GET', `/api/requests/feedback?days=${S.impDays}`);
+    const html = `
+      ${paperHeader('Retorno das compras', `últimos ${f.days} dias`)}
+      <h2 class="paper-h2">Comprados</h2>
+      ${paperTable(['Item', 'Quantidade', 'Pedido em', 'Comprado em', 'Por'],
+        f.bought.map((x) => [esc(x.name), esc(x.qty || '—'), fmtDate(x.date), fmtDateTime(x.boughtAt), esc(x.boughtBy || '—')]))}
+      <h2 class="paper-h2">Pendentes</h2>
+      ${paperTable(['Item', 'Quantidade', 'Pedido em', 'Setor'],
+        f.pending.map((x) => [esc(x.name), esc(x.qty || '—'), fmtDate(x.date), esc(sectorLabel(x.sector))]))}`;
+    const csv = [['Situação', 'Item', 'Quantidade', 'Pedido em', 'Comprado em', 'Por'],
+      ...f.bought.map((x) => ['Comprado', x.name, x.qty || '', fmtDate(x.date), x.boughtAt || '', x.boughtBy || '']),
+      ...f.pending.map((x) => ['Pendente', x.name, x.qty || '', fmtDate(x.date), '', '']),
+    ];
+    return { html, csv, file: `retorno-compras-${todayISO()}.csv` };
+  }
+
+  if (key === 'tarefas') {
+    const b = await api('GET', `/api/tasks/board?date=${S.impDate}`);
+    const html = `
+      ${paperHeader('Tarefas do dia', fmtDate(b.date))}
+      ${paperTable(['Tarefa', 'Responsável', 'Situação', 'Feito por / hora', 'Observação'],
+        b.tasks.map((o) => [esc(o.title), esc(o.assignedName || sectorLabel(o.sector) || '—'),
+          (TASK_STATUS[o.status] || TASK_STATUS.pendente).label,
+          o.doneAt ? `${esc(o.doneBy || '')} · ${fmtDateTime(o.doneAt)}` : '—',
+          esc(o.note || '')]))}`;
+    const csv = [['Tarefa', 'Responsável', 'Situação', 'Feito por', 'Hora', 'Observação'],
+      ...b.tasks.map((o) => [o.title, o.assignedName || sectorLabel(o.sector) || '', (TASK_STATUS[o.status] || TASK_STATUS.pendente).label,
+        o.doneBy || '', o.doneAt ? fmtDateTime(o.doneAt) : '', o.note || ''])];
+    return { html, csv, file: `tarefas-${b.date}.csv` };
+  }
+
+  if (key === 'fichas') {
+    const { products } = await api('GET', '/api/fichas');
+    const html = `
+      ${paperHeader('Fichas técnicas', `${products.length} produto(s)`)}
+      ${products.map((p) => `
+        <h2 class="paper-h2">${esc(p.name)}${p.yieldText ? ` <span class="paper-muted">· rende ${esc(p.yieldText)}</span>` : ''}</h2>
+        ${paperTable(['Ingrediente', 'Quantidade', 'Setor'],
+          p.ingredients.map((x) => [esc(x.name), esc(x.quantity || '—'), esc(sectorLabel(x.sector))]))}
+        ${p.notes ? `<p class="paper-muted">${esc(p.notes)}</p>` : ''}
+      `).join('') || '<p class="paper-muted">Nenhuma ficha cadastrada.</p>'}`;
+    const csv = [['Produto', 'Rendimento', 'Ingrediente', 'Quantidade', 'Setor'],
+      ...products.flatMap((p) => p.ingredients.map((x) => [p.name, p.yieldText || '', x.name, x.quantity || '', sectorLabel(x.sector)]))];
+    return { html, csv, file: 'fichas-tecnicas.csv' };
+  }
+  throw new Error('Modelo desconhecido');
+}
+
+function viewImpressos() {
+  const isAdmin = S.user.role === 'admin';
+  const tpls = PRINT_TEMPLATES.filter((t) => !t.adminOnly || isAdmin);
+  const cur = tpls.find((t) => t.key === S.impTpl) || tpls[0];
+  return `
+  <div class="pad-top no-print">
+    <h2>Impressos</h2>
+    <p class="muted">Escolha o modelo, gere a folha e imprima em A4 ou exporte para o Excel (CSV).</p>
+  </div>
+  <div class="card pad no-print">
+    <div class="seg wrap">${tpls.map((t) => `<button class="${cur.key === t.key ? 'on' : ''}" data-act="impPick" data-tpl="${t.key}">${esc(t.label)}</button>`).join('')}</div>
+    ${cur.kind === 'date' ? `<label class="pad-top">Dia <input type="date" id="impDate" value="${S.impDate}"></label>` : ''}
+    ${cur.kind === 'days' ? `<label class="pad-top">Últimos dias <input type="number" id="impDays" min="1" max="60" value="${S.impDays}"></label>` : ''}
+    ${cur.kind === 'range' ? `
+      <form id="impRangeForm" class="form pad-top">
+        <label>De <input name="from" type="date" required value="${S.impRange.from}"></label>
+        <label>Até <input name="to" type="date" required value="${S.impRange.to}"></label>
+        <button class="btn" type="submit">Atualizar período</button>
+      </form>` : ''}
+    <div class="btns pad-top">
+      <button class="btn primary" data-act="impGen">Gerar folha</button>
+      ${S.impHtml ? '<button class="btn" data-act="impPrint">🖨️ Imprimir (A4)</button>' : ''}
+      ${S.impCsv ? '<button class="btn" data-act="impCsv">⬇️ Exportar CSV (Excel)</button>' : ''}
+    </div>
+  </div>
+  <div id="printArea" class="paper">${S.impHtml || '<p class="paper-muted center">Escolha um modelo e toque em "Gerar folha".</p>'}</div>`;
+}
+
+Object.assign(VIEWS, { impressos: viewImpressos });
+
+async function generatePrint() {
+  try {
+    const out = await buildPrint(S.impTpl);
+    S.impHtml = `${out.html}`;
+    S.impCsv = out.csv;
+    S.impFile = out.file;
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+  render();
+}
+
+Object.assign(ACT, {
+  impPick: (el) => {
+    S.impTpl = el.dataset.tpl;
+    S.impHtml = null;
+    S.impCsv = null;
+    render();
+  },
+  impGen: () => generatePrint(),
+  impPrint: () => window.print(),
+  impCsv: () => downloadCsv(S.impFile, S.impCsv),
+  presPrint: async (el) => {
+    if (el.dataset.kind === 'dia') {
+      S.impTpl = 'presenca-dia';
+      S.impDate = S.presenca ? S.presenca.date : todayISO();
+    } else {
+      S.impTpl = 'presenca-periodo';
+      S.impRange = { ...S.presencaRange };
+    }
+    S.tab = 'impressos';
+    S.impHtml = null;
+    S.impCsv = null;
+    render();
+    await generatePrint();
+  },
+});
+
+document.addEventListener('change', (e) => {
+  const el = e.target;
+  if (el.id === 'impDate') S.impDate = el.value || todayISO();
+  if (el.id === 'impDays') S.impDays = Math.min(60, Math.max(1, Number(el.value) || 7));
+});
+
+document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'impRangeForm') return;
+  e.preventDefault();
+  const fd = new FormData(e.target);
+  S.impRange = { from: fd.get('from'), to: fd.get('to') };
+  generatePrint();
 });
 
 // ================= avisos com confirmação de leitura =================

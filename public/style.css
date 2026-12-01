@@ -256,6 +256,33 @@ b { font-weight: 700; }
 .pending-list { color: var(--danger); font-size: .9rem; margin-top: 6px; }
 .ok-text { color: var(--ok); font-weight: 600; margin-top: 6px; }
 .item .extra input[type="number"] { text-align: left; }
+/* ----- impressos: folha A4 na tela e na impressão ----- */
+.seg.wrap { flex-wrap: wrap; overflow: visible; }
+.paper {
+  background: #fff; color: #111; max-width: 190mm; margin: 14px auto 40px; padding: 12mm 12mm 14mm;
+  border-radius: 8px; box-shadow: var(--shadow); font-size: 10.5pt; min-height: 40px;
+}
+.paper h1 { font-size: 16pt; color: #ea580c; margin: 0; }
+.paper-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px;
+  border-bottom: 3px solid #ea580c; padding-bottom: 6px; margin-bottom: 12px; }
+.paper-sub { color: #555; font-size: 9.5pt; }
+.paper-sub.right { text-align: right; }
+.paper-h2 { font-size: 12pt; margin: 14px 0 6px; color: #b45309; border-left: 4px solid #ea580c; padding-left: 6px; }
+.paper-sum { margin: 8px 0; }
+.paper-muted { color: #666; font-size: 9.5pt; }
+.paper table { width: 100%; border-collapse: collapse; margin-bottom: 6px; }
+.paper th, .paper td { border-bottom: 1px solid #d6d3d1; padding: 4px 6px; text-align: left; font-size: 9.5pt; vertical-align: top; }
+.paper thead th { background: #fff7ed; border-bottom: 2px solid #ea580c; color: #7c2d12; }
+.paper-sign { margin-top: 26px; font-size: 10pt; }
+@media print {
+  @page { size: A4; margin: 12mm; }
+  body * { visibility: hidden; }
+  #printArea, #printArea * { visibility: visible; }
+  #printArea { position: absolute; left: 0; top: 0; width: 100%; margin: 0; padding: 0; box-shadow: none; max-width: none; border-radius: 0; }
+  .no-print { display: none !important; }
+  .paper th, .paper td { font-size: 9pt; }
+  body { background: #fff; }
+}
 .photo-box { display: flex; align-items: center; justify-content: center; min-height: 80px; margin: 8px 0; }
 .photo-preview { width: 120px; height: 120px; object-fit: cover; border-radius: 12px; border: 1px solid var(--line); }
 .changes { margin: 0; padding-left: 20px; }

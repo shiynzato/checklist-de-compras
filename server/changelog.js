@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '1.8.0',
+    date: '2026-12-01',
+    time: '00:06',
+    changes: [
+      'Relatório de presença com visão "Por dia": quem veio em cada data, com valor e observação.',
+      'Nova aba Impressos: modelos em A4 com o cabeçalho da empresa, para presença do dia e do período, pedido de compras, retorno das compras, tarefas do dia e fichas técnicas.',
+      'Exportação CSV (abre no Excel) em todos os modelos.',
+      'Botões de impressão também na tela de presença e no relatório.',
+    ],
+  },
+  {
     version: '1.7.0',
     date: '2026-11-30',
     time: '23:58',
