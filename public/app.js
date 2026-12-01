@@ -134,6 +134,7 @@ async function loadTab() {
       break;
     case 'purchases':
       S.purchases = await api('GET', '/api/purchases');
+      S.feedback = await api('GET', '/api/requests/feedback?days=7');
       break;
     case 'items':
       S.items = await api('GET', '/api/admin/items');
@@ -350,6 +351,7 @@ function viewPurchases() {
         </article>`).join('')}
     </section>`).join('')
     : '<div class="card pad center">Nenhum pedido em aberto. 🎉</div>'}
+  ${feedbackBlock()}
   `;
 }
 
@@ -667,7 +669,7 @@ const ACT = {
   bought: async (el) => {
     await api('POST', `/api/purchases/${el.dataset.id}`, { bought: true });
     toast('Compra registrada');
-    S.purchases = await api('GET', '/api/purchases');
+    await loadTab();
     render();
   },
 
@@ -1243,6 +1245,50 @@ async function loadLoginCompanies() {
     S.loginCompanies = [];
   }
 }
+
+// ---------- retorno das compras para o setor que pediu ----------
+function feedbackText(f) {
+  const lines = [`Retorno das compras (últimos ${f.days} dias)`, ''];
+  lines.push('*Comprados*');
+  for (const x of f.bought) lines.push(`- ${x.name}${x.qty ? ` (${x.qty})` : ''} · comprado ${fmtDate(x.boughtAt?.slice(0, 10) || x.date)}`);
+  if (!f.bought.length) lines.push('- nada ainda');
+  lines.push('', '*Pendentes*');
+  for (const x of f.pending) lines.push(`- ${x.name}${x.qty ? ` (${x.qty})` : ''} · pedido em ${fmtDate(x.date)}`);
+  if (!f.pending.length) lines.push('- nenhum');
+  return lines.join('\n');
+}
+
+function feedbackBlock() {
+  const f = S.feedback;
+  if (!f || (!f.bought.length && !f.pending.length)) return '';
+  const row = (x, tag) => `
+    <div class="row">
+      <div>
+        <div class="name">${esc(x.name)} <span class="${tag.cls}">${tag.label}</span></div>
+        <div class="min">${esc(x.qty || '')}${x.note ? ` · ${esc(x.note)}` : ''}</div>
+        <div class="when">${x.boughtAt
+          ? `comprado em ${fmtDateTime(x.boughtAt)} por ${esc(x.boughtBy || '—')}`
+          : `pedido em ${fmtDate(x.date)} · ainda não comprado`}</div>
+      </div>
+    </div>`;
+  return `
+  <section class="group">
+    <div class="row-between">
+      <h3>Retorno das compras <span>últimos ${f.days} dias</span></h3>
+      <button class="btn small" data-act="shareFeedback">📤 WhatsApp</button>
+    </div>
+    <p class="muted">O que já foi comprado e o que ficou pendente. Itens pendentes podem ser pedidos de novo no checklist.</p>
+    ${f.bought.length ? `<h3>Comprados <span>${f.bought.length}</span></h3>${f.bought.map((x) => row(x, { cls: 'tag green', label: 'comprado' })).join('')}` : ''}
+    ${f.pending.length ? `<h3 class="danger-title">Pendentes <span>${f.pending.length}</span></h3>${f.pending.map((x) => row(x, { cls: 'tag orange', label: 'pendente' })).join('')}` : ''}
+  </section>`;
+}
+
+Object.assign(ACT, {
+  shareFeedback: () => {
+    if (!S.feedback) return;
+    window.open(`https://wa.me/?text=${encodeURIComponent(feedbackText(S.feedback))}`, '_blank');
+  },
+});
 
 // ---------- início ----------
 async function start() {

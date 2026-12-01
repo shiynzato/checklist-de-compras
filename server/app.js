@@ -14,7 +14,7 @@ const {
   maskToDays,
 } = require('./constants');
 const { TEMPLATE } = require('./template');
-const { registerTaskRoutes } = require('./tasks');
+const { registerTaskRoutes, todayISO: todayBrasilia } = require('./tasks');
 
 // Admin e supervisor veem tudo da empresa; supervisor não gerencia usuários nem registros
 const SEES_ALL = ['admin', 'supervisor'];
@@ -369,6 +369,44 @@ function createApp({ pool }) {
     if (!rows.length) throw httpError(400, 'Não há solicitações para confirmar');
     await audit(req.user, 'solicitacao_confirmada', `${rows.length} item(ns)`);
     res.json({ ok: true, count: rows.length });
+  });
+
+  // Retorno para o setor que pediu: o que já foi comprado e o que ficou pendente (últimos dias)
+  app.get('/api/requests/feedback', auth, async (req, res) => {
+    requireCompany(req);
+    const days = Math.min(Math.max(parseInt(req.query.days, 10) || 7, 1), 60);
+    const start = new Date(`${todayBrasilia()}T00:00:00Z`);
+    start.setUTCDate(start.getUTCDate() - days);
+    const params = [req.user.companyId, start.toISOString().slice(0, 10)];
+    let sectorSql = 'TRUE';
+    if (!SEES_ALL.includes(req.user.role)) {
+      params.push(req.user.sectors);
+      sectorSql = `i.sector = ANY($${params.length}::text[])`;
+    }
+    const { rows } = await pool.query(
+      `SELECT c.check_date, c.qty, c.note, c.confirmed_at, c.bought, c.bought_at, i.name, i.sector, bu.name AS bought_by
+         FROM checks c
+         JOIN items i ON i.id = c.item_id
+         LEFT JOIN users bu ON bu.id = c.bought_by
+        WHERE c.company_id = $1 AND c.status = 'comprar' AND c.confirmed_at IS NOT NULL
+          AND c.check_date >= $2::date AND i.active AND ${sectorSql}
+        ORDER BY c.confirmed_at DESC`,
+      params
+    );
+    const map = (r) => ({
+      name: r.name,
+      sector: r.sector,
+      qty: r.qty,
+      note: r.note,
+      date: r.check_date,
+      boughtAt: r.bought_at,
+      boughtBy: r.bought_by,
+    });
+    res.json({
+      days,
+      bought: rows.filter((r) => r.bought).map(map),
+      pending: rows.filter((r) => !r.bought).map(map),
+    });
   });
 
   // Confirma o envio da lista (o botão abre o WhatsApp; aqui fica o registro)

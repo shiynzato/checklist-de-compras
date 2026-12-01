@@ -563,3 +563,30 @@ test('tela de entrada: lista pública só com nome e código das empresas ativas
   assert.ok(slugs.includes('caldin'));
   assert.ok(r.data.companies.every((c) => Object.keys(c).sort().join(',') === 'name,slug'), 'não expõe mais nada');
 });
+
+test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente', async () => {
+  const today = todayISO();
+  const jc = (await call('GET', `/api/checklist?date=${today}`, joao)).data;
+  const emPedido = (await call('GET', '/api/purchases', joao)).data.purchases.map((x) => x.itemId);
+  const item = jc.items.find((i) => i.kind === 'estoque' && !i.personal && i.status === null && !emPedido.includes(i.id));
+  assert.ok(item, 'há um item livre');
+  assert.equal((await call('PUT', '/api/checks', joao, { itemId: item.id, date: today, status: 'comprar', qty: '4' })).status, 200);
+  assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 200);
+
+  const pend = (await call('GET', '/api/requests/feedback', joao)).data;
+  assert.ok(pend.pending.some((x) => x.name === item.name), 'aparece como pendente');
+  assert.ok(!pend.bought.some((x) => x.name === item.name));
+
+  // Recepção não vê pedidos da cozinha
+  const recep = (await call('GET', '/api/requests/feedback', liaToken)).data;
+  assert.ok(!recep.pending.some((x) => x.name === item.name), 'setor de outro departamento não vê');
+
+  // Supervisor dá a baixa: o retorno passa a mostrar como comprado
+  const p = (await call('GET', '/api/purchases', joao)).data.purchases.find((x) => x.name === item.name);
+  assert.equal((await call('POST', `/api/purchases/${p.checkId}`, joao, { bought: true })).status, 200);
+  const done = (await call('GET', '/api/requests/feedback', joao)).data;
+  const comprado = done.bought.find((x) => x.name === item.name);
+  assert.ok(comprado, 'aparece como comprado');
+  assert.equal(comprado.boughtBy, 'João Cozinha');
+  assert.ok(!done.pending.some((x) => x.name === item.name));
+});
