@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.5.0',
+    date: '2026-12-01',
+    time: '13:30',
+    changes: [
+      'Manutenção de todos os equipamentos, não só da câmara fria: freezer, ventiladores, climatizador, ar condicionado, coifa, motor da coifa, fogão etc.',
+      'Cada manutenção tem um equipamento; a lista de Manutenção é agrupada por equipamento.',
+      'Relatório de manutenção separado da produção: em Impressos, com situação atual e manutenções feitas no período (A4 e CSV).',
+      'Relatório para a vigilância sanitária ficou só com temperatura e produção.',
+    ],
+  },
+  {
     version: '2.4.0',
     date: '2026-12-01',
     time: '13:00',

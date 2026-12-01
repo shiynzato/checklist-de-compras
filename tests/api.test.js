@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.4.0');
+  assert.equal(r.data.version, '2.5.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.4.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.5.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -932,7 +932,7 @@ test('câmara fria: temperatura 2x ao dia, lotes com validade de 7 meses, contag
   assert.equal((await call('GET', '/api/camara/contagem', joao)).data.items.find((i) => i.id === lote.data.id).counted, 18);
 
   // Manutenção a cada 3 meses: vence sem registro; registrada hoje, próxima em 3 meses
-  const m = await call('POST', '/api/camara/manutencao', caldinAdmin, { name: 'Limpeza do evaporador', intervalMonths: 3 });
+  const m = await call('POST', '/api/camara/manutencao', caldinAdmin, { equipment: 'Câmara fria', name: 'Limpeza do evaporador', intervalMonths: 3 });
   assert.equal(m.status, 201);
   assert.equal((await call('POST', '/api/camara/manutencao', joao, { name: 'X' })).status, 403, 'funcionário não cadastra manutenção');
   const plano = (await call('GET', '/api/camara/manutencao', joao)).data.plans.find((p) => p.name === 'Limpeza do evaporador');
@@ -952,8 +952,23 @@ test('câmara fria: temperatura 2x ao dia, lotes com validade de 7 meses, contag
   assert.equal(rel.status, 200);
   assert.ok(rel.data.batches.some((b) => b.lot === 'L-001'));
   assert.ok(rel.data.temps.length >= 2);
-  assert.ok(rel.data.maintenance.some((x) => x.name === 'Limpeza do evaporador'));
+  assert.equal(rel.data.maintenance, undefined, 'manutenção não entra no relatório da vigilância');
   assert.equal((await call('GET', '/api/camara/relatorio', joao)).status, 403);
+
+  // Manutenção de outros equipamentos (freezer, coifa) e relatório próprio
+  const coifa = await call('POST', '/api/manutencao', caldinAdmin, { equipment: 'Coifa', name: 'Limpeza dos filtros', intervalMonths: 1 });
+  assert.equal(coifa.status, 201);
+  assert.equal((await call('POST', '/api/manutencao', caldinAdmin, { name: 'sem equipamento' })).status, 400, 'equipamento obrigatório');
+  const planos = (await call('GET', '/api/manutencao', caldinAdmin)).data.plans;
+  const filtros = planos.find((p) => p.name === 'Limpeza dos filtros');
+  assert.equal(filtros.equipment, 'Coifa');
+  assert.equal((await call('POST', `/api/manutencao/${filtros.id}/feita`, caldinAdmin, {})).status, 200);
+  const relM = await call('GET', `/api/manutencao/relatorio?from=${hojeIso}&to=${hojeIso}`, caldinAdmin);
+  assert.equal(relM.status, 200);
+  assert.ok(relM.data.done.some((x) => x.equipment === 'Coifa' && x.name === 'Limpeza dos filtros'));
+  assert.ok(relM.data.done.some((x) => x.equipment === 'Câmara fria' && x.name === 'Limpeza do evaporador'));
+  assert.ok(relM.data.status.some((x) => x.equipment === 'Coifa'));
+  assert.equal((await call('GET', '/api/manutencao/relatorio', joao)).status, 403);
 });
 
 test('custos: unidade e custo dos itens, preço sugerido e CMV da ficha', async () => {

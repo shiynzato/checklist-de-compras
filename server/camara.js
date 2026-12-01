@@ -261,6 +261,7 @@ function registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, au
     const days = daysBetween(today, next);
     return {
       id: m.id,
+      equipment: m.equipment || 'Câmara fria',
       name: m.name,
       intervalMonths: m.interval_months,
       lastDone: m.last_done,
@@ -270,11 +271,12 @@ function registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, au
     };
   };
 
-  app.get('/api/camara/manutencao', auth, async (req, res) => {
+  // Manutenções de todos os equipamentos (câmara fria, freezer, coifa, fogão, ar condicionado etc.)
+  app.get(['/api/manutencao', '/api/camara/manutencao'], auth, async (req, res) => {
     requireCompany(req);
     const today = todayISO();
     const { rows } = await pool.query(
-      'SELECT * FROM cold_maintenance WHERE company_id = $1 AND active ORDER BY name',
+      'SELECT * FROM cold_maintenance WHERE company_id = $1 AND active ORDER BY equipment, name',
       [req.user.companyId]
     );
     const { rows: logs } = await pool.query(
@@ -295,27 +297,29 @@ function registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, au
     });
   });
 
-  app.post('/api/camara/manutencao', auth, manager, async (req, res) => {
+  app.post(['/api/manutencao', '/api/camara/manutencao'], auth, manager, async (req, res) => {
     requireCompany(req);
+    const equipment = String(req.body.equipment || '').trim().slice(0, 80);
     const name = String(req.body.name || '').trim().slice(0, 120);
     const interval = Math.trunc(Number(req.body.intervalMonths || 3));
-    if (!name) throw httpError(400, 'Informe o nome da manutenção');
+    if (!equipment) throw httpError(400, 'Informe o equipamento (ex.: Freezer, Coifa, Câmara fria)');
+    if (!name) throw httpError(400, 'Informe o que deve ser feito na manutenção');
     if (!(interval >= 1 && interval <= 24)) throw httpError(400, 'Intervalo inválido (de 1 a 24 meses)');
     await pool.query(
-      'INSERT INTO cold_maintenance (id, company_id, name, interval_months) VALUES ($1,$2,$3,$4)',
-      [newId(), req.user.companyId, name, interval]
+      'INSERT INTO cold_maintenance (id, company_id, name, equipment, interval_months) VALUES ($1,$2,$3,$4,$5)',
+      [newId(), req.user.companyId, name, equipment, interval]
     );
-    await audit(req.user, 'manutencao_criada', `${name} (a cada ${interval} mês(es))`);
+    await audit(req.user, 'manutencao_criada', `${equipment}: ${name} (a cada ${interval} mês(es))`);
     res.status(201).json({ ok: true });
   });
 
   // Registra que a manutenção foi feita (zera o prazo a partir da data informada)
-  app.post('/api/camara/manutencao/:id/feita', auth, manager, async (req, res) => {
+  app.post(['/api/manutencao/:id/feita', '/api/camara/manutencao/:id/feita'], auth, manager, async (req, res) => {
     requireCompany(req);
     const date = req.body.date ? String(req.body.date) : todayISO();
     const note = String(req.body.note || '').trim().slice(0, 300);
     if (!isValidDate(date)) throw httpError(400, 'Data inválida');
-    const { rows } = await pool.query('SELECT name FROM cold_maintenance WHERE id = $1 AND company_id = $2', [
+    const { rows } = await pool.query('SELECT name, equipment FROM cold_maintenance WHERE id = $1 AND company_id = $2', [
       req.params.id,
       req.user.companyId,
     ]);
@@ -325,7 +329,7 @@ function registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, au
       'INSERT INTO cold_maintenance_logs (id, maintenance_id, done_date, done_by, note) VALUES ($1,$2,$3,$4,$5)',
       [newId(), req.params.id, date, req.user.id, note]
     );
-    await audit(req.user, 'manutencao_feita', `${rows[0].name} em ${date}`);
+    await audit(req.user, 'manutencao_feita', `${rows[0].equipment}: ${rows[0].name} em ${date}`);
     res.json({ ok: true });
   });
 
@@ -410,7 +414,7 @@ function registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, au
         alerts.push({
           kind: 'manut_vencida',
           urgent: true,
-          title: `Manutenção vencida: ${m.name}`,
+          title: `Manutenção vencida: ${m.equipment || 'Câmara fria'} · ${m.name}`,
           detail: m.last_done ? `Prevista para ${next.split('-').reverse().join('/')}` : 'Ainda não foi registrada',
           date: next,
         });
@@ -418,7 +422,7 @@ function registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, au
         alerts.push({
           kind: 'manut_proxima',
           urgent: false,
-          title: `Manutenção próxima: ${m.name}`,
+          title: `Manutenção próxima: ${m.equipment || 'Câmara fria'} · ${m.name}`,
           detail: `Prevista para ${next.split('-').reverse().join('/')} (em ${days} dia(s))`,
           date: next,
         });
@@ -450,21 +454,56 @@ function registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, au
         ORDER BY t.log_date, t.period`,
       [companyId, from, to]
     );
-    const { rows: maint } = await pool.query(
-      `SELECT m.name, l.done_date, l.note, u.name AS by_name FROM cold_maintenance_logs l
-         JOIN cold_maintenance m ON m.id = l.maintenance_id
-         LEFT JOIN users u ON u.id = l.done_by
-        WHERE m.company_id = $1 AND l.done_date BETWEEN $2 AND $3
-        ORDER BY l.done_date`,
-      [companyId, from, to]
-    );
+    // Só produção e temperatura: as manutenções têm relatório próprio (/api/manutencao/relatorio)
     res.json({
       from,
       to,
       range: { min: TEMP_MIN, max: TEMP_MAX },
       batches: batches.map((b) => batchRow(b, today)),
       temps: temps.map((t) => ({ date: t.log_date, ...tempRow(t) })),
-      maintenance: maint.map((m) => ({ name: m.name, date: m.done_date, note: m.note, by: m.by_name })),
+    });
+  });
+
+  // ---------- relatório de manutenção dos equipamentos (separado da produção) ----------
+  app.get('/api/manutencao/relatorio', auth, manager, async (req, res) => {
+    requireCompany(req);
+    const today = todayISO();
+    const from = isValidDate(req.query.from) ? req.query.from : `${today.slice(0, 8)}01`;
+    const to = isValidDate(req.query.to) ? req.query.to : today;
+    if (from > to) throw httpError(400, 'A data inicial é depois da final');
+    if (daysBetween(from, to) > MAX_RANGE_DAYS) throw httpError(400, 'Período máximo de 1 ano');
+    const companyId = req.user.companyId;
+
+    const { rows: logs } = await pool.query(
+      `SELECT m.equipment, m.name, l.done_date, l.note, u.name AS by_name FROM cold_maintenance_logs l
+         JOIN cold_maintenance m ON m.id = l.maintenance_id
+         LEFT JOIN users u ON u.id = l.done_by
+        WHERE m.company_id = $1 AND l.done_date BETWEEN $2 AND $3
+        ORDER BY m.equipment, l.done_date`,
+      [companyId, from, to]
+    );
+    // Situação atual de cada manutenção (vencida, próxima ou em dia)
+    const { rows: plans } = await pool.query(
+      'SELECT * FROM cold_maintenance WHERE company_id = $1 AND active ORDER BY equipment, name',
+      [companyId]
+    );
+    const status = plans.map((m) => {
+      const next = m.last_done ? addMonths(m.last_done, m.interval_months) : today;
+      const days = daysBetween(today, next);
+      return {
+        equipment: m.equipment || 'Câmara fria',
+        name: m.name,
+        intervalMonths: m.interval_months,
+        lastDone: m.last_done,
+        nextDue: next,
+        status: days < 0 || !m.last_done ? 'vencida' : days <= WARN_DAYS ? 'proxima' : 'ok',
+      };
+    });
+    res.json({
+      from,
+      to,
+      done: logs.map((l) => ({ equipment: l.equipment || 'Câmara fria', name: l.name, date: l.done_date, note: l.note, by: l.by_name })),
+      status,
     });
   });
 }

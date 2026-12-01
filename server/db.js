@@ -246,6 +246,9 @@ CREATE TABLE IF NOT EXISTS cold_maintenance (
   active            BOOLEAN NOT NULL DEFAULT TRUE
 );
 
+-- Equipamento de cada manutenção (ex.: Câmara fria, Freezer, Coifa). Registros antigos ficam em "Câmara fria"
+ALTER TABLE cold_maintenance ADD COLUMN IF NOT EXISTS equipment TEXT NOT NULL DEFAULT 'Câmara fria';
+
 CREATE TABLE IF NOT EXISTS cold_maintenance_logs (
   id              TEXT PRIMARY KEY,
   maintenance_id  TEXT NOT NULL REFERENCES cold_maintenance(id) ON DELETE CASCADE,

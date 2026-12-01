@@ -2107,6 +2107,7 @@ const PRINT_TEMPLATES = [
   { key: 'tarefas', label: 'Tarefas do dia', kind: 'date' },
   { key: 'fichas', label: 'Fichas técnicas', kind: 'none' },
   { key: 'vigilancia', label: 'Câmara fria: relatório para vigilância sanitária', kind: 'range' },
+  { key: 'manutencao', label: 'Manutenção dos equipamentos', kind: 'range' },
 ];
 
 const csvNum = (v) => (v == null || v === '' ? '' : Number(v).toFixed(2).replace('.', ','));
@@ -2276,12 +2277,27 @@ async function buildPrint(key) {
       ${paperTable(['Produto', 'Recipiente', 'Lote', 'Fabricação', 'Validade', 'Produzido', 'Atual', 'Situação'],
         r.batches.map((b) => [esc(b.product), esc(b.container || '—'), esc(b.lot || '—'), fmtDate(b.producedDate), fmtDate(b.expiryDate),
           b.qtyProduced, b.qtyCurrent, b.status === 'descartado' ? 'Descartado' : b.validity === 'vencido' ? 'Vencido' : b.status === 'esgotado' ? 'Esgotado' : 'Ativo']))}
-      <h2 class="paper-h2">Manutenções realizadas</h2>
-      ${paperTable(['Data', 'Manutenção', 'Por', 'Observação'], r.maintenance.map((m) => [fmtDate(m.date), esc(m.name), esc(m.by || '—'), esc(m.note || '')]))}
       ${paperSign('Responsável técnico')}`;
     const csv = [['Data', 'Período', 'Temperatura (°C)', 'Situação', 'Registrado por', 'Hora'],
       ...r.temps.map((t) => [t.date, t.period, csvNum(t.temp), t.outOfRange ? 'Fora da faixa' : 'Dentro', t.by || '', fmtDateTime(t.at)])];
     return { html, csv, file: `camara-fria-${from}-a-${to}.csv` };
+  }
+  if (key === 'manutencao') {
+    const { from, to } = S.impRange;
+    const r = await api('GET', `/api/manutencao/relatorio?from=${from}&to=${to}`);
+    const stLabel = { vencida: 'Vencida', proxima: 'Próxima', ok: 'Em dia' };
+    const html = `
+      ${paperHeader('Manutenção dos equipamentos', `${fmtDate(from)} a ${fmtDate(to)}`)}
+      <h2 class="paper-h2">Situação atual</h2>
+      ${paperTable(['Equipamento', 'Manutenção', 'Intervalo', 'Última', 'Próxima', 'Situação'],
+        r.status.map((s) => [esc(s.equipment), esc(s.name), `${s.intervalMonths} mês(es)`, s.lastDone ? fmtDate(s.lastDone) : 'nunca', fmtDate(s.nextDue), stLabel[s.status]]))}
+      <h2 class="paper-h2">Manutenções realizadas no período</h2>
+      ${paperTable(['Data', 'Equipamento', 'Manutenção', 'Por', 'Observação'],
+        r.done.map((m) => [fmtDate(m.date), esc(m.equipment), esc(m.name), esc(m.by || '—'), esc(m.note || '')]))}
+      ${paperSign('Responsável pela manutenção')}`;
+    const csv = [['Data', 'Equipamento', 'Manutenção', 'Por', 'Observação'],
+      ...r.done.map((m) => [m.date, m.equipment, m.name, m.by || '', m.note || ''])];
+    return { html, csv, file: `manutencao-${from}-a-${to}.csv` };
   }
   throw new Error('Modelo desconhecido');
 }
@@ -2517,24 +2533,32 @@ function viewCamProducao() {
   `;
 }
 
+// Equipamentos sugeridos no cadastro (pode digitar outro nome)
+const EQUIPMENT_SUGGESTIONS = ['Câmara fria', 'Freezer', 'Ventiladores', 'Climatizador', 'Ar condicionado', 'Coifa', 'Motor da coifa', 'Fogão'];
+
 function viewCamManut() {
   const plans = S.camManut || [];
   const manager = MANAGER.includes(S.user.role);
+  const groups = groupBy(plans, (p) => p.equipment || 'Câmara fria');
   return `
   <div class="row-between pad-top">
-    <h2>Manutenção da câmara</h2>
+    <h2>Manutenção dos equipamentos</h2>
     ${manager ? '<button class="btn primary small" data-act="camNewManut">+ Nova</button>' : ''}
   </div>
-  <p class="muted">Cada manutenção se repete no intervalo indicado (padrão: a cada 3 meses).</p>
-  ${plans.length ? plans.map((p) => `
-    <div class="row">
-      <div style="flex:1; min-width:0">
-        <div class="name">${esc(p.name)} ${p.status === 'vencida' ? '<span class="tag red">vencida</span>' : p.status === 'proxima' ? '<span class="tag orange">próxima</span>' : '<span class="tag green">em dia</span>'}</div>
-        <div class="min">a cada ${p.intervalMonths} mês(es) · última: ${p.lastDone ? fmtDate(p.lastDone) : 'nunca'} · próxima: ${fmtDate(p.nextDue)}</div>
-        ${p.logs.length ? `<div class="when">Últimas: ${p.logs.map((l) => `${fmtDate(l.date)} (${esc(l.by || '—')})`).join(' · ')}</div>` : ''}
-      </div>
-      ${manager ? `<button class="btn small ok" data-act="camManutDone" data-id="${p.id}">✓ Feita hoje</button>` : ''}
-    </div>`).join('') : '<div class="card pad center">Nenhuma manutenção cadastrada.</div>'}
+  <p class="muted">Cada manutenção se repete no intervalo indicado (padrão: a cada 3 meses). O relatório de manutenção fica em Impressos.</p>
+  ${groups.length ? groups.map(([equip, list]) => `
+    <section class="group">
+      <h3>${esc(equip)} <span>${list.length}</span></h3>
+      ${list.map((p) => `
+        <div class="row">
+          <div style="flex:1; min-width:0">
+            <div class="name">${esc(p.name)} ${p.status === 'vencida' ? '<span class="tag red">vencida</span>' : p.status === 'proxima' ? '<span class="tag orange">próxima</span>' : '<span class="tag green">em dia</span>'}</div>
+            <div class="min">a cada ${p.intervalMonths} mês(es) · última: ${p.lastDone ? fmtDate(p.lastDone) : 'nunca'} · próxima: ${fmtDate(p.nextDue)}</div>
+            ${p.logs.length ? `<div class="when">Últimas: ${p.logs.map((l) => `${fmtDate(l.date)} (${esc(l.by || '—')})`).join(' · ')}</div>` : ''}
+          </div>
+          ${manager ? `<button class="btn small ok" data-act="camManutDone" data-id="${p.id}">✓ Feita hoje</button>` : ''}
+        </div>`).join('')}
+    </section>`).join('') : '<div class="card pad center">Nenhuma manutenção cadastrada.</div>'}
   `;
 }
 
@@ -2608,14 +2632,22 @@ Object.assign(ACT, {
 
   camNewManut: () => {
     openModal('Nova manutenção', `
-      <label>Nome da manutenção
+      <label>Equipamento
+        <input name="equipment" required maxlength="80" list="equipList" value="Câmara fria" placeholder="ex.: Freezer 1">
+        <datalist id="equipList">${EQUIPMENT_SUGGESTIONS.map((e) => `<option value="${esc(e)}">`).join('')}</datalist>
+      </label>
+      <label>O que deve ser feito
         <input name="name" required maxlength="120" placeholder="ex.: Limpeza do evaporador e borrachas">
       </label>
       <label>Repetir a cada (meses)
         <input name="intervalMonths" type="number" min="1" max="24" value="3" required>
       </label>`,
       async (fd) => {
-        await api('POST', '/api/camara/manutencao', { name: fd.get('name'), intervalMonths: Number(fd.get('intervalMonths')) });
+        await api('POST', '/api/manutencao', {
+          equipment: fd.get('equipment'),
+          name: fd.get('name'),
+          intervalMonths: Number(fd.get('intervalMonths')),
+        });
         await loadTab();
       }
     );
