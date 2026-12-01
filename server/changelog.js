@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.7.0',
+    date: '2026-12-01',
+    time: '14:30',
+    changes: [
+      'Gerar PDF de qualquer relatório ou impresso (A4), pronto para imprimir.',
+      'Compartilhar PDF: no celular abre o menu do aparelho (WhatsApp, e-mail etc.) com o PDF; no computador baixa o arquivo.',
+      'O gerador de PDF é carregado só quando você toca no botão; precisa de internet nesse momento.',
+    ],
+  },
+  {
     version: '2.6.0',
     date: '2026-12-01',
     time: '14:00',

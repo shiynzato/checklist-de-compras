@@ -2142,27 +2142,80 @@ function csvText(rows) {
   return '﻿' + rows.map((r) => r.map(cell).join(';')).join('\r\n');
 }
 
-// Compartilhar o relatório: no celular abre o menu do aparelho (WhatsApp, e-mail etc.) com o CSV;
-// se o aparelho não envia arquivo, manda o texto do relatório; no computador abre o WhatsApp Web com o texto.
+// Gerador de PDF carregado sob demanda (só quando a pessoa pede um PDF)
+const PDF_SCRIPTS = [
+  'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js',
+  'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js',
+];
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error('Não foi possível preparar o PDF. Verifique a internet e tente de novo.'));
+    document.head.appendChild(s);
+  });
+}
+
+// Monta o PDF A4 a partir da folha que está na tela (mesmo visual da impressão)
+async function reportPdfFile() {
+  if (!window.html2canvas) await loadScript(PDF_SCRIPTS[0]);
+  if (!window.jspdf) await loadScript(PDF_SCRIPTS[1]);
+  const area = document.getElementById('printArea');
+  if (!area || !S.impHtml) throw new Error('Gere a folha antes de criar o PDF');
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait' });
+  await doc.html(area, {
+    x: 10,
+    y: 10,
+    width: 190,
+    windowWidth: 760,
+    autoPaging: 'text',
+    html2canvas: { scale: 0.3, useCORS: true },
+  });
+  const name = S.impFile.replace(/\.csv$/, '.pdf');
+  return new File([doc.output('blob')], name, { type: 'application/pdf' });
+}
+
+function downloadFile(file) {
+  const url = URL.createObjectURL(file);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = file.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+// Baixa o PDF (computador) ou abre o menu de compartilhar do celular com o PDF (WhatsApp, e-mail etc.)
 async function shareReport() {
   const title = S.impFile.replace(/\.csv$/, '').replace(/[-_]/g, ' ');
-  const area = document.getElementById('printArea');
-  const summary = (area ? area.innerText : '').replace(/\n{3,}/g, '\n\n').trim();
-  const file = S.impCsv ? new File([csvText(S.impCsv)], S.impFile, { type: 'text/csv' }) : null;
+  toast('Gerando o PDF…');
+  let file;
   try {
-    if (navigator.share && file && navigator.canShare && navigator.canShare({ files: [file] })) {
+    file = await reportPdfFile();
+  } catch (err) {
+    return toast(err.message, 'error');
+  }
+  try {
+    if (navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
       await navigator.share({ title, files: [file] });
-      return;
-    }
-    if (navigator.share) {
-      await navigator.share({ title, text: summary.slice(0, 4000) });
       return;
     }
   } catch (err) {
     if (err && err.name === 'AbortError') return; // a pessoa cancelou
   }
-  window.open(`https://wa.me/?text=${encodeURIComponent(`${title}\n\n${summary}`.slice(0, 3000))}`, '_blank');
-  toast('Abriu o WhatsApp com o texto do relatório. Para o arquivo, use Exportar CSV.');
+  downloadFile(file);
+  toast('PDF baixado. Anexe o arquivo no WhatsApp ou imprima.');
+}
+
+async function downloadPdf() {
+  toast('Gerando o PDF…');
+  try {
+    downloadFile(await reportPdfFile());
+  } catch (err) {
+    toast(err.message, 'error');
+  }
 }
 
 function downloadCsv(name, rows) {
@@ -2352,7 +2405,8 @@ function viewImpressos() {
       <button class="btn primary" data-act="impGen">Gerar folha</button>
       ${S.impHtml ? '<button class="btn" data-act="impPrint">🖨️ Imprimir (A4)</button>' : ''}
       ${S.impCsv ? '<button class="btn" data-act="impCsv">⬇️ Exportar CSV (Excel)</button>' : ''}
-      ${S.impHtml ? '<button class="btn ok" data-act="impShare">📤 Compartilhar</button>' : ''}
+      ${S.impHtml ? '<button class="btn primary" data-act="impPdf">📄 Gerar PDF</button>' : ''}
+      ${S.impHtml ? '<button class="btn ok" data-act="impShare">📤 Compartilhar PDF</button>' : ''}
     </div>
   </div>
   <div id="printArea" class="paper">${S.impHtml || '<p class="paper-muted center">Escolha um modelo e toque em "Gerar folha".</p>'}</div>`;
@@ -2383,6 +2437,7 @@ Object.assign(ACT, {
   impPrint: () => window.print(),
   impCsv: () => downloadCsv(S.impFile, S.impCsv),
   impShare: () => shareReport(),
+  impPdf: () => downloadPdf(),
   presPrint: async (el) => {
     if (el.dataset.kind === 'dia') {
       S.impTpl = 'presenca-dia';
