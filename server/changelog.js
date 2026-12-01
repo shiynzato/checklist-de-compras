@@ -5,6 +5,25 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.3.1',
+    date: '2026-12-01',
+    time: '12:30',
+    changes: [
+      'Painel: as tarefas de hoje agora têm os botões "Em andamento", "Feito" e "Não realizado", como na tela Hoje.',
+      'Tarefa feita aparece com um check verde, para ver de relance o que ainda falta.',
+    ],
+  },
+  {
+    version: '2.3.0',
+    date: '2026-12-01',
+    time: '12:00',
+    changes: [
+      'Novo visual: fonte Inter, títulos mais firmes, cantos mais arredondados e sombras suaves em cartões, botões e listas.',
+      'Botões e campos com destaque ao toque e ao foco; janela de ação com fundo desfocado.',
+      'Barra superior e menu inferior com cantos maiores e sombra em degradê laranja.',
+    ],
+  },
+  {
     version: '2.2.1',
     date: '2026-12-01',
     time: '11:38',

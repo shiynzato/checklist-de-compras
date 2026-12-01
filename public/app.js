@@ -1035,7 +1035,7 @@ function taskItem(o) {
     : o.note ? `<div class="who">${esc(o.note)}</div>` : '';
   return `
   <article class="item ${o.urgent ? 'st-urgent' : ''} ${o.status === 'feito' ? 'st-tem' : o.status === 'nao_realizado' ? 'st-comprar' : ''}">
-    <div class="name">${esc(o.title)} ${badges}</div>
+    <div class="name">${o.status === 'feito' ? '<span class="check-ok" title="Feito">✓</span>' : ''}${esc(o.title)} ${badges}</div>
     ${o.details ? `<div class="min">${esc(o.details)}</div>` : ''}
     <div class="min">${esc(o.assignedName || sectorLabel(o.sector) || '')}</div>
     ${taskBtns(o)}
@@ -1073,11 +1073,13 @@ function alertCard(x) {
 
 function boardRow(o) {
   const st = TASK_STATUS[o.status] || TASK_STATUS.pendente;
+  const done = o.status === 'feito';
   return `
-  <div class="row ${o.status === 'feito' ? 'off' : ''}">
-    <div>
-      <div class="name">${o.urgent ? '🚨 ' : ''}${esc(o.title)} <span class="${st.cls}">${st.label}</span></div>
+  <div class="row board-row ${done ? 'is-done' : ''}">
+    <div class="board-main">
+      <div class="name">${done ? '<span class="check-ok" title="Feito">✓</span>' : '<span class="check-empty"></span>'}${o.urgent ? '🚨 ' : ''}${esc(o.title)} <span class="${st.cls}">${st.label}</span></div>
       <div class="min">${esc(o.assignedName || sectorLabel(o.sector) || '')}${o.doneAt ? ` · ${esc(o.doneBy || '')} em ${fmtDateTime(o.doneAt)}` : ''}${o.rescheduleTo ? ` · remarcada para ${fmtDate(o.rescheduleTo)}` : ''}</div>
+      ${taskBtns(o)}
     </div>
   </div>`;
 }
