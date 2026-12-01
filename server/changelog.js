@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '1.8.1',
+    date: '2026-12-01',
+    time: '00:10',
+    changes: [
+      'Presença do dia (impressão e CSV): só são listadas as pessoas presentes naquele dia; ausentes e sem marcação não saem na folha.',
+    ],
+  },
+  {
     version: '1.8.0',
     date: '2026-12-01',
     time: '00:06',

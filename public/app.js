@@ -1987,20 +1987,24 @@ function downloadCsv(name, rows) {
 async function buildPrint(key) {
   if (key === 'presenca-dia') {
     const d = await api('GET', `/api/admin/presenca?date=${S.impDate}`);
-    const rows = [
+    // Só quem esteve presente entra na folha: ausentes e sem marcação não são impressos
+    const todos = [
       ...d.employees.map((e) => ({ name: e.name, tipo: 'Funcionário', sit: e.status, valor: null, obs: e.note })),
       ...d.freelancers.map((f) => ({ name: f.name, tipo: 'Freelancer', sit: f.status, valor: f.status === 'presente' ? f.amount : null, obs: f.note })),
     ];
+    const rows = todos.filter((r) => r.sit === 'presente');
     const total = d.freelancers.filter((f) => f.status === 'presente').reduce((s, f) => s + (f.amount || 0), 0);
-    const presentes = rows.filter((r) => r.sit === 'presente').length;
+    const freelasPresentes = rows.filter((r) => r.tipo === 'Freelancer').length;
     const html = `
       ${paperHeader('Presença do dia', fmtDate(d.date))}
-      <p class="paper-sum">Presentes: <b>${presentes}</b> de ${rows.length} · Total de freelancers no dia: <b>${money(total)}</b></p>
+      <p class="paper-sum">Presentes: <b>${rows.length}</b> (${rows.length - freelasPresentes} funcionário(s) e ${freelasPresentes} freelancer(s)) · Total pago a freelancers no dia: <b>${money(total)}</b></p>
+      <p class="paper-muted">Só são listadas as pessoas que estiveram presentes neste dia.</p>
       ${paperTable(['Nome', 'Tipo', 'Situação', 'Valor', 'Observação'],
         rows.map((r) => [esc(r.name), r.tipo, SIT[r.sit] || '—', r.valor != null ? money(r.valor) : '', esc(r.obs || '')]))}
       ${paperSign('Responsável pelo registro')}`;
     const csv = [['Nome', 'Tipo', 'Situação', 'Valor (R$)', 'Observação'],
       ...rows.map((r) => [r.name, r.tipo, SIT[r.sit] || '', csvNum(r.valor), r.obs || ''])];
+    // (CSV também só com os presentes)
     return { html, csv, file: `presenca-${d.date}.csv` };
   }
 
