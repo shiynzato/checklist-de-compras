@@ -73,7 +73,7 @@ const S = {
   fichas: null, // fichas técnicas e itens disponíveis
   notices: null, // gestor: avisos e quem leu
   // Abas agrupadas: qual tela está aberta dentro de cada aba
-  sub: { checklist: 'checklist', items: 'itens', reports: 'relatorios', logs: 'logs' },
+  sub: { checklist: 'checklist', items: 'itens', reports: 'relatorios', logs: 'logs', taskView: 'pessoa' },
   camView: 'hoje', // câmara fria: hoje | producao | manut
   camHoje: null,
   camLotes: null,
@@ -1223,11 +1223,32 @@ function viewPainel() {
   const late = a.alerts.filter((x) => x.kind === 'nao_verificado');
   const notDone = a.alerts.filter((x) => x.kind === 'nao_realizado');
   const canNotify = 'Notification' in window && Notification.permission === 'default';
+  const isAdmin = S.user.role === 'admin';
   return `
   <div class="row-between pad-top">
-    <h2>Painel</h2>
+    <h2>Gestão</h2>
     ${canNotify ? '<button class="btn small" data-act="enableNotify">🔔 Avisos urgentes</button>' : ''}
   </div>
+  <div class="quick-actions">
+    <button class="btn primary" data-act="newTask">＋ Nova tarefa</button>
+    ${isAdmin ? '<button class="btn" data-act="msgNew">📢 Novo recado</button>' : ''}
+  </div>
+
+  ${isAdmin ? msgsBlock() : ''}
+
+  <section class="group">
+    <div class="row-between">
+      <h3>Tarefas cadastradas <span>${(S.taskList || []).length}</span></h3>
+    </div>
+    ${groupSeg('taskView', [['pessoa', 'Por funcionário'], ['lista', 'Lista geral']])}
+    <p class="muted">Toque em uma tarefa para editar ou excluir. Tarefas inativas não aparecem para os funcionários.</p>
+    ${S.taskList
+      ? (S.sub.taskView === 'lista'
+        ? (S.taskList.map(taskAdminRow).join('') || '<p class="muted">Nenhuma tarefa cadastrada.</p>')
+        : (taskGroups(S.taskList).map(taskGroupCard).join('') || '<p class="muted">Nenhuma tarefa cadastrada.</p>'))
+      : ''}
+  </section>
+
   ${a.alerts.length
     ? `<section class="group"><h3 class="danger-title">⚠ Não verificado <span>${late.length}</span></h3>
          ${late.map(alertCard).join('') || '<p class="muted">Nenhuma tarefa atrasada. ✔</p>'}
@@ -1239,17 +1260,44 @@ function viewPainel() {
   <section class="group"><h3>Hoje <span>${b.tasks.length}</span></h3>
     ${b.tasks.map(boardRow).join('') || '<p class="muted">Sem tarefas hoje.</p>'}
   </section>
-  ${S.user.role === 'admin' ? msgsBlock() : ''}
-  <section class="group">
-    <div class="row-between"><h3>Tarefas cadastradas</h3><button class="btn primary small" data-act="newTask">+ Nova</button></div>
-    <p class="muted">Toque em uma tarefa para editar. Tarefas inativas não aparecem para os funcionários.</p>
-    ${S.taskList ? S.taskList.map(taskAdminRow).join('') || '<p class="muted">Nenhuma tarefa cadastrada.</p>' : ''}
-  </section>
   ${avisosBlock()}`;
 }
 
-function taskForm(t) {
-  const v = t || { title: '', details: '', assignedUserId: '', sector: '', startDate: todayISO(), recurrence: 'none', urgent: false, active: true };
+// Tarefas cadastradas agrupadas por funcionário (tarefas sem pessoa ficam por setor)
+function taskGroups(list) {
+  const map = new Map();
+  for (const t of list) {
+    const key = t.assignedUserId ? `u|${t.assignedUserId}` : `s|${t.sector || ''}`;
+    if (!map.has(key)) {
+      map.set(key, {
+        userId: t.assignedUserId || null,
+        sector: t.assignedUserId ? null : t.sector || null,
+        label: t.assignedUserId ? t.assignedName || 'Funcionário' : sectorLabel(t.sector || '') || 'Sem setor',
+        tasks: [],
+      });
+    }
+    map.get(key).tasks.push(t);
+  }
+  return [...map.values()].sort((a, b) => (a.userId ? 0 : 1) - (b.userId ? 0 : 1) || a.label.localeCompare(b.label));
+}
+
+function taskGroupCard(g) {
+  const ativas = g.tasks.filter((t) => t.active).length;
+  return `
+  <div class="card pad task-group">
+    <div class="row-between">
+      <div style="min-width:0">
+        <div class="name">${g.userId ? '👤' : '🏷️'} ${esc(g.label)}</div>
+        <div class="min">${ativas} tarefa(s) ativa(s)${g.tasks.length > ativas ? ` · ${g.tasks.length - ativas} inativa(s)` : ''}</div>
+      </div>
+      <button class="btn small primary" data-act="newTaskFor" data-user="${esc(g.userId || '')}" data-sector="${esc(g.sector || '')}">+ Tarefa</button>
+    </div>
+    <div class="task-list">${g.tasks.map(taskAdminRow).join('')}</div>
+  </div>`;
+}
+
+function taskForm(t, pre) {
+  const v = t || { title: '', details: '', assignedUserId: '', sector: '', startDate: todayISO(), recurrence: 'none', urgent: false, active: true, ...(pre || {}) };
   const people = (S.users || []).filter((u) => u.active);
   const types = S.taskTypes || [];
   const inList = types.some((x) => x.title === v.title);
@@ -1485,6 +1533,21 @@ Object.assign(ACT, {
     S.purchases = await api('GET', '/api/purchases');
     toast('Pedido enviado');
     render();
+  },
+
+  taskView: (el) => {
+    S.sub.taskView = el.dataset.key;
+    render();
+  },
+
+  // Nova tarefa já com o funcionário (ou o setor) do grupo escolhido
+  newTaskFor: (el) => {
+    const pre = { assignedUserId: el.dataset.user || '', sector: el.dataset.sector || '' };
+    openModal('Nova tarefa', taskForm(null, pre), async (fd) => {
+      await api('POST', '/api/admin/tasks', taskBody(fd));
+      await loadTab();
+      render();
+    });
   },
 
   newTask: () => {

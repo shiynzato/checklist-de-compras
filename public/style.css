@@ -340,6 +340,13 @@ input, select, textarea, button { font-family: var(--font); }
 .bottom { overflow-x: auto; }
 .bottom button { min-width: 64px; }
 
+/* ----- Gestão: atalhos e tarefas por funcionário ----- */
+.quick-actions { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
+.quick-actions .btn { flex: 1; min-width: 150px; }
+.task-group { margin: 10px 0; padding: 12px 14px; }
+.task-list { margin-top: 6px; }
+.task-list .row { margin: 6px 0; padding: 10px 12px; }
+
 /* ----- Meu dia (tela inicial de todos) ----- */
 .hello {
   margin: 14px 0 6px; padding: 18px; border-radius: 24px; color: #fff;

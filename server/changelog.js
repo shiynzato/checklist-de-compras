@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.9.0',
+    date: '2026-12-03',
+    time: '14:00',
+    changes: [
+      'Gestão: os botões "Nova tarefa" e "Novo recado" ficam no topo, e os recados do dia logo abaixo.',
+      'Tarefas cadastradas agrupadas por funcionário (ou por setor), com botão "+ Tarefa" em cada grupo para incluir uma tarefa já com a pessoa escolhida.',
+      'Opção "Lista geral" para ver todas as tarefas em uma lista só.',
+    ],
+  },
+  {
     version: '2.8.2',
     date: '2026-12-03',
     time: '13:00',
