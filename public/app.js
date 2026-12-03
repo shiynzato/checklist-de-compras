@@ -319,11 +319,7 @@ function viewChecklist() {
   }
   if (!S.sector || !keys.includes(S.sector)) S.sector = keys[0];
 
-  const items = d.items.filter((i) => i.sector === S.sector);
-  const done = items.filter((i) => i.status).length;
-  const pct = items.length ? Math.round((done / items.length) * 100) : 0;
   const isToday = S.date === todayISO();
-  const groups = groupBy(items, (i) => i.group || 'Itens');
 
   return `
   <div class="datebar">
@@ -337,6 +333,30 @@ function viewChecklist() {
     ${keys.map((k) => `<button class="${k === S.sector ? 'on' : ''}" data-act="sector" data-key="${k}">${esc(sectorLabel(k))}</button>`).join('')}
   </div>` : ''}
   <div class="pad-top"><button class="btn primary block" data-act="reviewRequest">🧾 Revisar e confirmar solicitação</button></div>
+  <div class="search-box"><input id="itemSearch" type="search" placeholder="🔎 Buscar produto (em todos os setores)" value="${esc(S.itemQuery || '')}" autocomplete="off" aria-label="Buscar produto"></div>
+  <div id="checkList">${checkListBody(checkItems(d), !!normText(S.itemQuery))}</div>
+  `;
+}
+
+// Sem busca: itens do setor escolhido. Com busca: itens de todos os setores que contêm o texto.
+function checkItems(d) {
+  const q = normText(S.itemQuery);
+  if (q) return d.items.filter((i) => normText(i.name).includes(q));
+  return d.items.filter((i) => i.sector === S.sector);
+}
+
+function normText(s) {
+  return String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
+}
+
+function checkListBody(items, searching) {
+  const done = items.filter((i) => i.status).length;
+  const pct = items.length ? Math.round((done / items.length) * 100) : 0;
+  const isToday = S.date === todayISO();
+  const groups = searching
+    ? groupBy(items, (i) => `${sectorLabel(i.sector)} · ${i.group || 'Itens'}`)
+    : groupBy(items, (i) => i.group || 'Itens');
+  return `
   <div class="progress-wrap">
     <div class="progress"><div style="width:${pct}%"></div></div>
     <p class="muted">${done} de ${items.length} marcados · ${fmtDate(S.date)}${isToday ? ' (hoje)' : ''} · ${WD[(new Date(S.date + 'T12:00:00').getDay() + 6) % 7]}</p>
@@ -345,16 +365,23 @@ function viewChecklist() {
     <section class="group">
       <h3>${esc(g)} <span>${list.filter((i) => i.status).length}/${list.length}</span></h3>
       ${list.map(itemCard).join('')}
-    </section>`).join('') : '<p class="muted pad">Nenhum item para este dia.</p>'}
-  `;
+    </section>`).join('') : `<p class="muted pad">${searching ? `Nenhum item encontrado para “${esc(S.itemQuery)}”.` : 'Nenhum item para este dia.'}</p>`}`;
 }
+
+// Busca: atualiza só a lista, para o campo não perder o foco ao digitar
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'itemSearch') return;
+  S.itemQuery = e.target.value;
+  const box = document.getElementById('checkList');
+  if (box && S.data) box.innerHTML = checkListBody(checkItems(S.data), !!normText(S.itemQuery));
+});
 
 function itemCard(i) {
   const isTask = i.kind === 'tarefa';
   const buttons = isTask
     ? `<button class="btn ok ${i.status === 'tem' ? 'on' : ''}" data-act="mark" data-id="${i.id}" data-status="tem">✓ Feito</button>`
-    : `<button class="btn ok ${i.status === 'tem' ? 'on' : ''}" data-act="mark" data-id="${i.id}" data-status="tem">✓ Tem</button>
-       <button class="btn buy ${i.status === 'comprar' ? 'on' : ''}" data-act="mark" data-id="${i.id}" data-status="comprar">🛒 Comprar</button>`;
+    : `<button class="btn ok icon-btn ${i.status === 'tem' ? 'on' : ''}" data-act="mark" data-id="${i.id}" data-status="tem" title="Tem" aria-label="Tem">✓ Tem</button>
+       <button class="btn buy icon-btn ${i.status === 'comprar' ? 'on' : ''}" data-act="mark" data-id="${i.id}" data-status="comprar" title="Comprar" aria-label="Comprar">🛒</button>`;
   const extra =
     !isTask && i.status === 'comprar'
       ? `<div class="extra">
@@ -371,9 +398,8 @@ function itemCard(i) {
   ].join('');
   const who = i.status && i.checkedBy ? `<div class="who">${esc(i.checkedBy)} · ${fmtDateTime(i.checkedAt)}</div>` : '';
   return `
-  <article class="item ${i.status ? `st-${i.status}` : ''}">
-    <div class="name">${esc(i.name)} ${badges}</div>
-    ${i.minimum ? `<div class="min-chip">Mínimo: ${esc(i.minimum)}</div>` : ''}
+  <article class="item compact ${i.status ? `st-${i.status}` : ''}">
+    <div class="name">${esc(i.name)} ${badges}${i.minimum ? ` <span class="min-chip">Mín.: ${esc(i.minimum)}</span>` : ''}</div>
     <div class="btns">${buttons}</div>
     ${extra}
     ${who}

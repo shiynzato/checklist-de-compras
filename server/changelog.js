@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.13.0',
+    date: '2026-12-03',
+    time: '18:00',
+    changes: [
+      'Checklist: campo de busca para achar um produto sem rolar a lista; a busca mostra o item de todos os setores.',
+      'Cada item ocupa uma linha só, com fonte menor e botões compactos (✓ Tem e 🛒 Comprar).',
+    ],
+  },
+  {
     version: '2.12.0',
     date: '2026-12-03',
     time: '17:00',
