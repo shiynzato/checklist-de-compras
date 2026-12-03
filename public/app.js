@@ -1085,6 +1085,31 @@ function todoCard(o, { late = false } = {}) {
   </article>`;
 }
 
+// Atrasadas agrupadas por tarefa (ex.: "gás fechado" não marcado em 3 dias vira um cartão com 3 datas)
+function lateGroups(late) {
+  const map = new Map();
+  for (const o of late) {
+    if (!map.has(o.taskId)) map.set(o.taskId, { title: o.title, urgent: o.urgent, personal: o.personal, taskId: o.taskId, items: [] });
+    map.get(o.taskId).items.push(o);
+  }
+  return [...map.values()].map((g) => ({ ...g, items: g.items.sort((a, b) => a.dueDate.localeCompare(b.dueDate)) }));
+}
+
+function lateCard(g) {
+  return `
+  <div class="late-card ${g.urgent ? 'is-urgent' : ''}">
+    <div class="late-head">
+      <div class="todo-title">${g.urgent ? '🚨 ' : ''}${esc(g.title)}</div>
+      ${g.personal ? `<button class="link danger-link" data-act="personalDelete" data-id="${g.taskId}">Excluir</button>` : ''}
+    </div>
+    ${g.items.map((o) => `
+      <div class="late-row">
+        <span class="late-date">${fmtDate(o.dueDate)}</span>
+        <button class="todo-check sm" data-act="taskCheck" data-task="${o.taskId}" data-date="${o.dueDate}" aria-label="Marcar como feita"></button>
+      </div>`).join('')}
+  </div>`;
+}
+
 function viewHoje() {
   const d = S.mine;
   if (!d) return '<p class="muted pad">Carregando seu dia…</p>';
@@ -1117,17 +1142,18 @@ function viewHoje() {
       ${m.endDate !== m.startDate ? `<div class="notice-day-foot">Vale até ${fmtDate(m.endDate)}</div>` : ''}
     </section>`).join('')}
 
-  ${late.length ? `<section class="group">
-    <h3 class="danger-title">Pendentes de dias anteriores <span>${late.length}</span></h3>
-    ${late.map((o) => todoCard(o, { late: true })).join('')}
-  </section>` : ''}
-
   <section class="group">
     <h3>Para fazer hoje <span>${pending.length}</span></h3>
     ${pending.length
       ? pending.map((o) => todoCard(o)).join('')
       : `<div class="card pad center cheer">${all.length ? 'Tudo feito por hoje! 🎉' : 'Nenhuma tarefa para hoje. Aproveite para organizar o dia. 🙂'}</div>`}
   </section>
+
+  ${late.length ? `<details class="group late-box" ${late.length <= 3 ? 'open' : ''}>
+    <summary>Atrasadas e pendentes <span>${late.length}</span></summary>
+    <p class="muted">Não foram marcadas nos dias anteriores. Marque aqui quando fizer.</p>
+    ${lateGroups(late).map(lateCard).join('')}
+  </details>` : ''}
 
   ${finished.length ? `<details class="group done-box">
     <summary>Concluídas hoje <span>${finished.length}</span></summary>

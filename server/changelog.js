@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.8.1',
+    date: '2026-12-03',
+    time: '12:00',
+    changes: [
+      'Meu dia: as tarefas de hoje aparecem primeiro.',
+      'Atrasadas e pendentes ficam em um bloco à parte, recolhido quando há muitas; cada tarefa aparece uma vez, com as datas em que ficou pendente.',
+      'Letras e espaçamentos da lista menores, para caber mais tarefas na tela.',
+    ],
+  },
+  {
     version: '2.8.0',
     date: '2026-12-03',
     time: '10:00',
