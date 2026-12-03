@@ -107,16 +107,19 @@ function registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, au
   app.get('/api/camara/hoje', auth, async (req, res) => {
     requireCompany(req);
     const today = todayISO();
+    const date = isValidDate(req.query.date) ? req.query.date : today;
     const agora = horaAgora();
     const { rows } = await pool.query(
       `SELECT t.period, t.temp, t.note, t.recorded_at, u.name AS by_name FROM cold_temps t
          LEFT JOIN users u ON u.id = t.recorded_by
         WHERE t.company_id = $1 AND t.log_date = $2`,
-      [req.user.companyId, today]
+      [req.user.companyId, date]
     );
     const byPeriod = new Map(rows.map((r) => [r.period, tempRow(r)]));
     res.json({
-      date: today,
+      date,
+      today,
+      isAdmin: req.user.role === 'admin',
       now: agora,
       range: { min: TEMP_MIN, max: TEMP_MAX },
       slots: SLOTS.map((s) => {
@@ -126,7 +129,8 @@ function registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, au
           label: s.label,
           deadline: s.deadline,
           record,
-          late: !record && agora >= s.deadline,
+          // Atrasada só vale para hoje: dia passado sem registro não gera alerta de atraso
+          late: date === today && !record && agora >= s.deadline,
         };
       }),
     });
@@ -134,11 +138,18 @@ function registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, au
 
   app.post('/api/camara/temperatura', auth, async (req, res) => {
     requireCompany(req);
-    const date = req.body.date ? String(req.body.date) : todayISO();
+    const today = todayISO();
+    const date = req.body.date ? String(req.body.date) : today;
     const period = String(req.body.period || '');
     const temp = Number(req.body.temp);
     const note = String(req.body.note || '').trim().slice(0, 300);
     if (!isValidDate(date)) throw httpError(400, 'Data inválida');
+    if (date > today) throw httpError(400, 'Não é possível registrar temperatura de um dia que ainda não chegou');
+    // Dias anteriores: só o administrador pode registrar ou corrigir (ex.: quando esqueceram de anotar)
+    const retroativo = date !== today;
+    if (retroativo && req.user.role !== 'admin') {
+      throw httpError(403, 'Só o administrador pode registrar ou corrigir a temperatura de dias anteriores');
+    }
     if (!SLOTS.some((s) => s.period === period)) throw httpError(400, 'Escolha almoço ou noite');
     if (!Number.isFinite(temp) || temp < -60 || temp > 20) throw httpError(400, 'Temperatura inválida');
     await pool.query(
@@ -149,7 +160,11 @@ function registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, au
       [newId(), req.user.companyId, date, period, money1(temp), note, req.user.id]
     );
     const fora = money1(temp) < TEMP_MIN || money1(temp) > TEMP_MAX;
-    await audit(req.user, 'temperatura_registrada', `${date} ${period}: ${money1(temp)}°C${fora ? ' (FORA DA FAIXA)' : ''}`);
+    await audit(
+      req.user,
+      retroativo ? 'temperatura_ajustada' : 'temperatura_registrada',
+      `${date} ${period}: ${money1(temp)}°C${fora ? ' (FORA DA FAIXA)' : ''}${retroativo ? ' (dia anterior, ajuste do administrador)' : ''}`
+    );
     res.json({ ok: true, outOfRange: fora });
   });
 

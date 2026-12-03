@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.10.0',
+    date: '2026-12-03',
+    time: '15:00',
+    changes: [
+      'Câmara fria: o administrador pode escolher um dia anterior e registrar ou corrigir a temperatura esquecida (dia anterior fica marcado no registro).',
+      'Não é possível registrar temperatura de um dia que ainda não chegou; funcionários só registram o dia de hoje.',
+    ],
+  },
+  {
     version: '2.9.0',
     date: '2026-12-03',
     time: '14:00',

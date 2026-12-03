@@ -48,6 +48,7 @@ const ACTION_LABELS = {
   empresa_ativada: 'Ativou empresa',
   empresa_desativada: 'Desativou empresa',
   senha_redefinida_plataforma: 'Redefiniu senha (plataforma)',
+  temperatura_ajustada: 'Ajustou temperatura de dia anterior',
 };
 
 // ---------- estado ----------
@@ -76,6 +77,7 @@ const S = {
   sub: { checklist: 'checklist', items: 'itens', reports: 'relatorios', logs: 'logs', taskView: 'pessoa' },
   camView: 'hoje', // câmara fria: hoje | producao | manut
   camHoje: null,
+  camDate: todayISO(), // dia da temperatura que está na tela (o administrador pode voltar a dias anteriores)
   camLotes: null,
   camContagem: null,
   camManut: null,
@@ -192,7 +194,7 @@ async function loadTab(tab = S.tab) {
       break;
     case 'camara': {
       const [hoje, lotes, contagem, manut] = await Promise.all([
-        api('GET', '/api/camara/hoje'),
+        api('GET', `/api/camara/hoje?date=${S.camDate}`),
         api('GET', '/api/camara/lotes'),
         api('GET', `/api/camara/contagem?date=${todayISO()}`),
         api('GET', '/api/camara/manutencao'),
@@ -726,6 +728,17 @@ const ACT = {
 
   day: async (el) => {
     S.date = shiftDate(S.date, Number(el.dataset.delta));
+    await loadTab();
+    render();
+  },
+  camDay: async (el) => {
+    const d = shiftDate(S.camDate, Number(el.dataset.delta));
+    S.camDate = d > todayISO() ? todayISO() : d;
+    await loadTab();
+    render();
+  },
+  camToday: async () => {
+    S.camDate = todayISO();
     await loadTab();
     render();
   },
@@ -2707,8 +2720,15 @@ Object.assign(ACT, {
   },
 });
 
-document.addEventListener('change', (e) => {
+document.addEventListener('change', async (e) => {
   const el = e.target;
+  if (el.id === 'camDate') {
+    if (!el.value) return;
+    S.camDate = el.value > todayISO() ? todayISO() : el.value;
+    await loadTab();
+    render();
+    return;
+  }
   if (el.id === 'impDate') S.impDate = el.value || todayISO();
   if (el.id === 'impDays') S.impDays = Math.min(60, Math.max(1, Number(el.value) || 7));
 });
@@ -2794,23 +2814,37 @@ function camAlertsBlock() {
   </section>`;
 }
 
-function camSlot(s) {
+function camSlot(s, date) {
   const r = s.record;
   const status = r
     ? `<div class="${r.outOfRange ? 'danger-title' : ''}"><b>${r.temp.toFixed(1).replace('.', ',')} °C</b> ${r.outOfRange ? '· FORA DA FAIXA' : '· dentro da faixa'} · ${esc(r.by || '—')} às ${fmtDateTime(r.at).slice(-5)}</div>`
     : s.late
       ? `<div class="danger-title"><b>ATRASADA</b> · limite era ${s.deadline}</div>`
-      : `<div class="min">Verificar até ${s.deadline}</div>`;
+      : `<div class="min">${date === todayISO() ? `Verificar até ${s.deadline}` : 'Sem registro neste dia'}</div>`;
   return `
   <article class="item ${r ? (r.outOfRange ? 'st-urgent' : 'st-tem') : ''}">
     <div class="name">${esc(s.label)}</div>
     ${status}
-    <form class="extra" data-cam-form="${s.period}">
+    <form class="extra" data-cam-form="${s.period}" data-cam-date="${date}">
       <input name="temp" type="number" step="0.1" inputmode="decimal" placeholder="°C (ex.: -10)" value="${r ? r.temp : ''}" required>
       <input name="note" placeholder="observação (opcional)" value="${r ? esc(r.note) : ''}">
-      <button class="btn primary" type="submit">Salvar temperatura</button>
+      <button class="btn primary" type="submit">${r ? 'Corrigir' : 'Salvar'} temperatura</button>
     </form>
   </article>`;
+}
+
+// Seletor de dia: só o administrador muda para dias anteriores
+function camDayBar(h) {
+  if (S.user.role !== 'admin') return ''; // só o administrador troca de dia
+  const passado = h.date !== h.today;
+  return `
+  <div class="datebar">
+    <button class="btn icon" data-act="camDay" data-delta="-1" aria-label="Dia anterior">‹</button>
+    <input type="date" id="camDate" value="${esc(h.date)}" max="${h.today}">
+    <button class="btn icon" data-act="camDay" data-delta="1" aria-label="Próximo dia" ${h.date >= h.today ? 'disabled' : ''}>›</button>
+    ${passado ? '<button class="btn small" data-act="camToday">Hoje</button>' : ''}
+  </div>
+  ${passado ? `<p class="muted"><b>Ajuste de dia anterior.</b> Só o administrador pode registrar ou corrigir este dia.</p>` : ''}`;
 }
 
 function viewCamara() {
@@ -2820,14 +2854,16 @@ function viewCamara() {
   if (S.camView === 'producao') return `${camaraSeg()}${viewCamProducao()}`;
   if (S.camView === 'manut') return `${camaraSeg()}${viewCamManut()}`;
   const contagem = S.camContagem || [];
+  const hoje = h.date === h.today;
   return `${camaraSeg()}
   <div class="pad-top">
     <h2>Câmara fria · ${fmtDate(h.date)}</h2>
     <p class="muted">Faixa aceita: <b>${h.range.min} °C a ${h.range.max} °C</b>. Verifique no almoço e à noite.</p>
   </div>
-  ${manager ? camAlertsBlock() : ''}
-  <section class="group"><h3>Temperatura de hoje</h3>${h.slots.map(camSlot).join('')}</section>
-  <section class="group">
+  ${camDayBar(h)}
+  ${manager && hoje ? camAlertsBlock() : ''}
+  <section class="group"><h3>Temperatura ${hoje ? 'de hoje' : `de ${fmtDate(h.date)}`}</h3>${h.slots.map((s) => camSlot(s, h.date)).join('')}</section>
+  ${hoje ? `<section class="group">
     <h3>Contagem do estoque <span>${contagem.filter((i) => i.counted != null).length}/${contagem.length}</span></h3>
     <p class="muted">Conte os potes de cada lote e confirme. Lotes com quantidade 0 saem do estoque.</p>
     ${contagem.length ? `
@@ -2842,7 +2878,7 @@ function viewCamara() {
           </div>`).join('')}
         <div class="btns"><button class="btn primary" data-act="camSaveCount">Salvar contagem de hoje</button></div>
       </div>` : '<div class="card pad center">Nenhum lote em estoque. Registre a produção em "Produção".</div>'}
-  </section>`;
+  </section>` : ''}`;
 }
 
 function viewCamProducao() {
@@ -3006,6 +3042,7 @@ document.addEventListener('submit', async (e) => {
   try {
     const r = await api('POST', '/api/camara/temperatura', {
       period,
+      date: e.target.dataset.camDate,
       temp: Number(fd.get('temp')),
       note: fd.get('note') || '',
     });

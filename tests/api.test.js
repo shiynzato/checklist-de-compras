@@ -588,14 +588,29 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
   assert.ok(!done.pending.some((x) => x.name === item.name));
 });
 
+test('câmara fria: administrador corrige temperatura de dia anterior; funcionário não; dia futuro não', async () => {
+  const dias = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
+  const passado = dias(-3);
+  const futuro = dias(5);
+
+  const admin = await call('POST', '/api/camara/temperatura', caldinAdmin, { period: 'almoco', date: passado, temp: -9, note: 'esquecida' });
+  assert.equal(admin.status, 200);
+  const lido = (await call('GET', `/api/camara/hoje?date=${passado}`, caldinAdmin)).data;
+  assert.equal(lido.date, passado);
+  assert.equal(lido.slots.find((s) => s.period === 'almoco').record.temp, -9);
+
+  assert.equal((await call('POST', '/api/camara/temperatura', joao, { period: 'noite', date: passado, temp: -9 })).status, 403);
+  assert.equal((await call('POST', '/api/camara/temperatura', caldinAdmin, { period: 'noite', date: futuro, temp: -9 })).status, 400);
+});
+
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.9.0');
+  assert.equal(r.data.version, '2.10.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.9.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.10.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
