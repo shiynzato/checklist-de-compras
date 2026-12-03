@@ -2037,8 +2037,16 @@ function presSeg() {
 function presStatusBtns(type, id, status) {
   const b = (st, label, cls) =>
     `<button class="btn small ${cls} ${status === st ? 'on' : ''}" data-act="presMark" data-type="${type}" data-id="${id}" data-status="${st}">${label}</button>`;
-  return `<div class="btns">${b('presente', '✓ Presente', 'ok')}${b('ausente', '✕ Ausente', '')}</div>`;
+  return `<div class="btns">${b('presente', '✓ Presente', 'ok')}${b('ausente', '✕ Ausente', '')}${b('falta', '⚠ Faltou', 'buy')}</div>`;
 }
+
+// Motivo da falta (ex.: não avisou, avisou em cima da hora). Salva ao sair do campo.
+function presFaltaNote(type, id, status, note) {
+  if (status !== 'falta') return '';
+  return `<div class="extra"><input id="pnote-${type}-${id}" value="${esc(note || '')}" placeholder="Motivo da falta (ex.: não avisou)" aria-label="Motivo da falta"></div>`;
+}
+
+const PRES_STATUS_TEXT = { presente: 'presente', ausente: 'ausente', falta: 'faltou' };
 
 // Turno pelo horário de entrada: antes das 12:00 é manhã, a partir daí é tarde
 const TURNO_ORDER = ['Turno da manhã', 'Turno da tarde', 'Sem horário cadastrado'];
@@ -2065,12 +2073,13 @@ function presTimeInputs(type, id, p) {
 
 function presFuncRow(e) {
   return `
-  <article class="item ${e.status === 'presente' ? 'st-tem' : ''}">
+  <article class="item ${e.status === 'presente' ? 'st-tem' : e.status === 'falta' ? 'st-urgent' : ''}">
     <div class="name">${esc(e.name)}</div>
     <div class="min">${presHorarioLine(e)}</div>
-    <div class="min">${e.status === 'presente' ? 'presente' : e.status === 'ausente' ? 'ausente' : 'sem marcação'}${e.note ? ` · ${esc(e.note)}` : ''}</div>
+    <div class="min">${PRES_STATUS_TEXT[e.status] || 'sem marcação'}${e.note && e.status !== 'falta' ? ` · ${esc(e.note)}` : ''}</div>
     ${presStatusBtns('funcionario', e.id, e.status)}
     ${e.status === 'presente' ? presTimeInputs('funcionario', e.id, e) : ''}
+    ${presFaltaNote('funcionario', e.id, e.status, e.note)}
   </article>`;
 }
 
@@ -2082,6 +2091,7 @@ function presFreeRow(f) {
     <div class="min">${f.phone ? `📱 ${esc(f.phone)}` : ''}${f.address ? ` · 📍 ${esc(f.address)}` : ''}</div>
     <div class="min">${presHorarioLine(f)}</div>
     ${presStatusBtns('freelancer', f.id, f.status)}
+    ${presFaltaNote('freelancer', f.id, f.status, f.note)}
     ${f.status === 'presente' ? `
       ${presTimeInputs('freelancer', f.id, f)}
       <div class="extra">
@@ -2143,6 +2153,10 @@ function presBody(type, id, status) {
   const tout = document.getElementById(`tout-${type}-${id}`);
   if (tin) body.timeIn = tin.value;
   if (tout) body.timeOut = tout.value;
+  if (status === 'falta') {
+    const motivo = document.getElementById(`pnote-${type}-${id}`);
+    body.note = motivo ? motivo.value : '';
+  }
   if (type === 'freelancer' && status === 'presente') {
     const amt = document.getElementById(`amt-${id}`);
     const note = document.getElementById(`note-${id}`);
@@ -2272,6 +2286,14 @@ function viewPresRelatorio() {
         <div class="name">${fmtDate(g.date)} <span class="tag">${g.people.length} pessoa(s)</span></div>
         ${g.people.map((p) => `<div class="when">${esc(p.name)} · ${p.tipo}${p.valor != null ? ` · ${money(p.valor)}` : ''}${p.obs ? ` · ${esc(p.obs)}` : ''}</div>`).join('')}
       </div>`).join('') : '<p class="muted">Nenhuma presença no período.</p>'}
+  </section>
+  <section class="group">
+    <h3>Faltas <span>${(r.absences || []).length}</span></h3>
+    ${(r.absences || []).length ? (r.absences || []).map((a) => `
+      <div class="card pad" style="margin:8px 0">
+        <div class="name">${fmtDate(a.date)} · ${esc(a.name)} <span class="tag orange">faltou</span></div>
+        ${a.note ? `<div class="when">${esc(a.note)}</div>` : ''}
+      </div>`).join('') : '<p class="muted">Nenhuma falta no período.</p>'}
   </section>
   <section class="group">
     <h3>Freelancers <span>${money(totalGeral)}</span></h3>
@@ -2456,7 +2478,7 @@ const PRINT_TEMPLATES = [
 ];
 
 const csvNum = (v) => (v == null || v === '' ? '' : Number(v).toFixed(2).replace('.', ','));
-const SIT = { presente: 'Presente', ausente: 'Ausente' };
+const SIT = { presente: 'Presente', ausente: 'Ausente', falta: 'Faltou' };
 
 function paperHeader(title, subtitle) {
   return `
@@ -2806,6 +2828,14 @@ document.addEventListener('change', async (e) => {
   if (el.name === 'role') {
     const box = document.getElementById('permsBox');
     if (box) box.hidden = el.value !== 'supervisor';
+  }
+  // Motivo da falta: salva quando a pessoa sai do campo
+  const motivo = el.id && el.id.match(/^pnote-(funcionario|freelancer)-(.+)$/);
+  if (motivo) {
+    await api('PUT', '/api/admin/presenca', presBody(motivo[1], motivo[2], 'falta'));
+    await loadTab();
+    render();
+    return;
   }
   if (el.id === 'camDate') {
     if (!el.value) return;

@@ -186,6 +186,7 @@ CREATE TABLE IF NOT EXISTS freelancers (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Situações da presença: presente, ausente (não estava previsto) e falta (tinha combinado de vir e não veio)
 CREATE TABLE IF NOT EXISTS attendance (
   id            TEXT PRIMARY KEY,
   company_id    TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
@@ -199,6 +200,9 @@ CREATE TABLE IF NOT EXISTS attendance (
   marked_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
   UNIQUE (company_id, check_date, person_type, person_id)
 );
+
+ALTER TABLE attendance DROP CONSTRAINT IF EXISTS attendance_status_check;
+ALTER TABLE attendance ADD CONSTRAINT attendance_status_check CHECK (status IN ('presente', 'ausente', 'falta'));
 
 -- Foto do cadastro (só com autorização; visível só ao administrador)
 ALTER TABLE users ADD COLUMN IF NOT EXISTS photo TEXT NOT NULL DEFAULT '';

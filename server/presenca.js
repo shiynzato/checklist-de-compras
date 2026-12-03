@@ -153,7 +153,7 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requirePerm, req
     const status = req.body.status ?? null;
     if (!isValidDate(date)) throw httpError(400, 'Data inválida');
     if (!['funcionario', 'freelancer'].includes(personType)) throw httpError(400, 'Tipo de pessoa inválido');
-    if (status !== null && !['presente', 'ausente'].includes(status)) throw httpError(400, 'Situação inválida');
+    if (status !== null && !['presente', 'ausente', 'falta'].includes(status)) throw httpError(400, 'Situação inválida');
 
     let name;
     let shift = { shift_in: '', shift_out: '' };
@@ -273,6 +273,13 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requirePerm, req
         ORDER BY check_date`,
       [companyId, from, to]
     );
+    // Faltas: tinha combinado de vir e não veio
+    const { rows: absent } = await pool.query(
+      `SELECT check_date, person_type, person_id, note FROM attendance
+        WHERE company_id = $1 AND status = 'falta' AND check_date BETWEEN $2 AND $3
+        ORDER BY check_date`,
+      [companyId, from, to]
+    );
     const { rows: users } = await pool.query('SELECT id, name FROM users WHERE company_id = $1', [companyId]);
     const { rows: free } = await pool.query('SELECT id, name, phone FROM freelancers WHERE company_id = $1', [companyId]);
     const userName = new Map(users.map((u) => [u.id, u.name]));
@@ -313,6 +320,10 @@ function registerPresencaRoutes(app, { pool, auth, requireRole, requirePerm, req
           total: money(f.total),
           entries: f.entries,
         })),
+      absences: absent.map((m) => {
+        const who = m.person_type === 'funcionario' ? userName.get(m.person_id) : freeById.get(m.person_id)?.name;
+        return { date: m.check_date, type: m.person_type, name: who || '—', note: m.note };
+      }),
     });
   });
 }

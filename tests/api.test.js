@@ -603,6 +603,21 @@ test('câmara fria: administrador corrige temperatura de dia anterior; funcioná
   assert.equal((await call('POST', '/api/camara/temperatura', caldinAdmin, { period: 'noite', date: futuro, temp: -9 })).status, 400);
 });
 
+test('presença: marca falta (combinou de vir e não veio) com motivo, aparece no relatório', async () => {
+  const dia = new Date(Date.now() - 2 * 864e5).toISOString().slice(0, 10);
+  const marca = await call('PUT', '/api/admin/presenca', caldinAdmin, { date: dia, personType: 'funcionario', personId: joaoUserId, status: 'falta', note: 'não avisou' });
+  assert.equal(marca.status, 200);
+  const dia1 = (await call('GET', `/api/admin/presenca?date=${dia}`, caldinAdmin)).data;
+  const linha = dia1.employees.find((e) => e.id === joaoUserId);
+  assert.equal(linha.status, 'falta');
+  assert.equal(linha.note, 'não avisou');
+  const rel = (await call('GET', `/api/admin/presenca/relatorio?from=${dia}&to=${dia}`, caldinAdmin)).data;
+  assert.ok(rel.absences.some((a) => a.type === 'funcionario' && a.name === 'João Cozinha' && a.note === 'não avisou'));
+  assert.equal((await call('PUT', '/api/admin/presenca', caldinAdmin, { date: dia, personType: 'funcionario', personId: joaoUserId, status: 'xpto' })).status, 400);
+  // Desmarcar volta a não ter marcação
+  await call('PUT', '/api/admin/presenca', caldinAdmin, { date: dia, personType: 'funcionario', personId: joaoUserId, status: null });
+});
+
 test('hierarquia: administrador libera cada permissão do supervisor; funcionário fica restrito', async () => {
   const cria = await call('POST', '/api/admin/users', caldinAdmin, {
     username: 'sup.parcial', name: 'Supervisor Parcial', password: 'senha123', role: 'supervisor', sectors: ['cozinha'], perms: ['relatorios'],
@@ -652,11 +667,11 @@ test('relatório de tarefas: período próprio e filtro feitas / pendentes', asy
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.13.0');
+  assert.equal(r.data.version, '2.14.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.13.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.14.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {

@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.14.0',
+    date: '2026-12-03',
+    time: '19:00',
+    changes: [
+      'Presença: novo botão "⚠ Faltou" para quem combinou de vir e não veio (diferente de ausente).',
+      'Falta pode ter motivo (ex.: não avisou); o relatório do período lista as faltas.',
+    ],
+  },
+  {
     version: '2.13.0',
     date: '2026-12-03',
     time: '18:00',
