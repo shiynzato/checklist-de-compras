@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.12.0',
+    date: '2026-12-03',
+    time: '17:00',
+    changes: [
+      'Relatórios: as tarefas têm período próprio (de / até), separado do relatório de compras.',
+      'Filtro das tarefas: Todas, Feitas ou Pendentes (não feitas até o dia de hoje).',
+    ],
+  },
+  {
     version: '2.11.0',
     date: '2026-12-03',
     time: '16:00',

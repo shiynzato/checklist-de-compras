@@ -634,14 +634,29 @@ test('hierarquia: administrador libera cada permissão do supervisor; funcionár
   assert.equal((await call('GET', '/api/reports', joao)).status, 403, 'funcionário não vê relatórios');
 });
 
+test('relatório de tarefas: período próprio e filtro feitas / pendentes', async () => {
+  const hoje = new Date().toISOString().slice(0, 10);
+  const ini = `${hoje.slice(0, 8)}01`;
+  const url = (f) => `/api/reports/tarefas?from=${ini}&to=${hoje}&filter=${f}`;
+  const todas = (await call('GET', url('todas'), caldinAdmin)).data.tasks;
+  const feitas = (await call('GET', url('feitas'), caldinAdmin)).data.tasks;
+  const pend = (await call('GET', url('pendentes'), caldinAdmin)).data.tasks;
+  assert.ok(feitas.every((t) => t.status === 'feito'), 'feitas só traz feitas');
+  assert.ok(pend.every((t) => t.status !== 'feito' && t.date <= hoje), 'pendentes: não feitas até hoje');
+  assert.ok(todas.every((t) => t.date >= ini && t.date <= hoje), 'respeita o período');
+  assert.ok(feitas.length + pend.length <= todas.length);
+  assert.equal((await call('GET', `/api/reports/tarefas?from=${hoje}&to=${ini}`, caldinAdmin)).status, 400, 'início depois do fim');
+  assert.equal((await call('GET', url('todas'), joao)).status, 403, 'funcionário não vê relatórios');
+});
+
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.11.0');
+  assert.equal(r.data.version, '2.12.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.11.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.12.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {

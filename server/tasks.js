@@ -497,6 +497,42 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requirePerm, require
       },
     });
   });
+
+  // Tarefas do relatório com período próprio: feitas, pendentes (não feitas até hoje) ou todas
+  app.get('/api/reports/tarefas', auth, relatorios, async (req, res) => {
+    requireCompany(req);
+    const today = todayISO();
+    const from = isValidDate(req.query.from) ? req.query.from : `${today.slice(0, 8)}01`;
+    const to = isValidDate(req.query.to) ? req.query.to : today;
+    if (from > to) throw httpError(400, 'A data inicial é depois da final');
+    const days = (new Date(`${to}T00:00:00Z`) - new Date(`${from}T00:00:00Z`)) / 864e5;
+    if (days > MAX_RANGE_DAYS) throw httpError(400, 'Período máximo de 1 ano');
+    const filter = ['feitas', 'pendentes', 'todas'].includes(req.query.filter) ? req.query.filter : 'todas';
+
+    const occ = (await loadOccurrences(pool, req.user.companyId, from, to)).filter((o) => !o.personal);
+    let tasks = occ;
+    if (filter === 'feitas') tasks = occ.filter((o) => o.status === 'feito');
+    // Pendente: não foi feita e o dia já chegou (inclui hoje)
+    if (filter === 'pendentes') tasks = occ.filter((o) => o.status !== 'feito' && o.dueDate <= today);
+    tasks.sort((a, b) => (a.dueDate < b.dueDate ? 1 : a.dueDate > b.dueDate ? -1 : a.title.localeCompare(b.title)));
+
+    res.json({
+      from,
+      to,
+      filter,
+      tasks: tasks.map((o) => ({
+        title: o.title,
+        date: o.dueDate,
+        status: o.status,
+        sector: o.sector,
+        assignedName: o.assignedName,
+        doneBy: o.doneBy,
+        doneAt: o.doneAt,
+        rescheduleTo: o.rescheduleTo,
+        note: o.note,
+      })),
+    });
+  });
 }
 
 module.exports = { registerTaskRoutes, taskOccursOn, isValidDate, todayISO, STATUSES };

@@ -71,6 +71,8 @@ const S = {
   taskList: null, // gestor: tarefas cadastradas
   reportRange: { from: `${todayISO().slice(0, 8)}01`, to: todayISO() },
   reports: null,
+  taskRange: { from: `${todayISO().slice(0, 8)}01`, to: todayISO(), filter: 'todas' }, // relatório: tarefas do período
+  taskReport: null,
   fichas: null, // fichas técnicas e itens disponíveis
   notices: null, // gestor: avisos e quem leu
   // Abas agrupadas: qual tela está aberta dentro de cada aba
@@ -236,6 +238,7 @@ async function loadTab(tab = S.tab) {
     case 'reports':
       if (S.sub.reports === 'impressos') break; // a aba Impressos não precisa de dados antes de gerar
       S.reports = await api('GET', `/api/reports?from=${S.reportRange.from}&to=${S.reportRange.to}`);
+      S.taskReport = await api('GET', `/api/reports/tarefas?from=${S.taskRange.from}&to=${S.taskRange.to}&filter=${S.taskRange.filter}`);
       break;
     case 'platform':
       S.companies = (await api('GET', '/api/platform/companies')).companies;
@@ -1424,6 +1427,8 @@ function viewReports() {
   </form>`;
   const r = S.reports;
   if (!r) return `${form}<p class="muted pad">Carregando…</p>`;
+  const tr = S.taskRange;
+  const tasks = S.taskReport ? S.taskReport.tasks : [];
   const list = (rows, fn, empty) =>
     rows.length ? `<div class="card list">${rows.map(fn).join('')}</div>` : `<div class="card pad muted">${empty}</div>`;
   return `${form}
@@ -1440,9 +1445,26 @@ function viewReports() {
     ${list(r.bought, (x) => `<div class="log"><b>${esc(x.name)}</b>${x.qty ? ` · ${esc(x.qty)}` : ''}
       <div class="when">comprado em ${fmtDateTime(x.boughtAt)} por ${esc(x.boughtBy || '—')}</div></div>`, 'Nenhuma compra no período.')}
   </section>
-  <section class="group"><h3>Tarefas feitas <span>${r.tasks.done.length}</span></h3>
-    ${list(r.tasks.done, (o) => `<div class="log"><b>${esc(o.title)}</b> <span class="tag green">feito</span>
-      <div class="when">data ${fmtDate(o.dueDate)} · ${esc(o.doneBy || '—')} · ${fmtDateTime(o.doneAt)}</div></div>`, 'Nenhuma tarefa feita no período.')}
+  <form id="taskReportForm" class="card pad form">
+    <h3>Tarefas do período</h3>
+    <label>De <input name="from" type="date" required value="${esc(tr.from)}"></label>
+    <label>Até <input name="to" type="date" required value="${esc(tr.to)}"></label>
+    <label>Mostrar
+      <select name="filter">
+        <option value="todas" ${tr.filter === 'todas' ? 'selected' : ''}>Todas</option>
+        <option value="feitas" ${tr.filter === 'feitas' ? 'selected' : ''}>Feitas</option>
+        <option value="pendentes" ${tr.filter === 'pendentes' ? 'selected' : ''}>Pendentes (não feitas)</option>
+      </select>
+    </label>
+    <button class="btn primary block" type="submit">Filtrar tarefas</button>
+  </form>
+  <section class="group"><h3>${{ todas: 'Tarefas', feitas: 'Tarefas feitas', pendentes: 'Tarefas pendentes' }[tr.filter]} <span>${tasks.length}</span></h3>
+    ${list(tasks, (o) => {
+      const st = TASK_STATUS[o.status] || TASK_STATUS.pendente;
+      const feita = o.status === 'feito';
+      return `<div class="log"><b>${esc(o.title)}</b> <span class="${feita ? 'tag green' : st.cls}">${feita ? 'feito' : st.label}</span>
+        <div class="when">data ${fmtDate(o.date)} · ${esc(o.assignedName || sectorLabel(o.sector) || '—')}${feita ? ` · ${esc(o.doneBy || '—')} · ${fmtDateTime(o.doneAt)}` : ''}${o.rescheduleTo ? ` · remarcada para ${fmtDate(o.rescheduleTo)}` : ''}</div></div>`;
+    }, tr.filter === 'pendentes' ? 'Nenhuma tarefa pendente no período. 🎉' : 'Nenhuma tarefa no período.')}
   </section>
   ${r.tasks.notDone ? `<section class="group"><h3>Tarefas não feitas <span>${r.tasks.notDone.length}</span></h3>
     ${list(r.tasks.notDone, (o) => {
@@ -1652,6 +1674,18 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'taskReportForm') {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    S.taskRange = { from: fd.get('from'), to: fd.get('to'), filter: fd.get('filter') || 'todas' };
+    try {
+      S.taskReport = await api('GET', `/api/reports/tarefas?from=${S.taskRange.from}&to=${S.taskRange.to}&filter=${S.taskRange.filter}`);
+      render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    return;
+  }
   if (e.target.id !== 'reportForm') return;
   e.preventDefault();
   const fd = new FormData(e.target);
