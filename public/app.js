@@ -178,9 +178,12 @@ async function loadTab(tab = S.tab) {
     case 'account':
       if (S.user.role === 'admin') S.about = await api('GET', '/api/about');
       break;
-    case 'hoje':
-      S.mine = await api('GET', '/api/tasks/mine');
+    case 'hoje': {
+      const [mine, msgs] = await Promise.all([api('GET', '/api/tasks/mine'), api('GET', '/api/messages/today')]);
+      S.mine = mine;
+      S.msgs = msgs.messages;
       break;
+    }
     case 'sobre':
       S.about = await api('GET', '/api/about');
       break;
@@ -224,6 +227,7 @@ async function loadTab(tab = S.tab) {
       S.board = board;
       S.taskList = tasks.tasks;
       S.users = users.users;
+      S.adminMsgs = S.user.role === 'admin' ? (await api('GET', '/api/admin/messages')).messages : null;
       maybeNotifyUrgent(alerts.alerts);
       break;
     }
@@ -259,15 +263,16 @@ function tabsFor(user) {
   }
   if (user.role === 'user') {
     return [
-      ['hoje', 'Hoje', '📋'],
+      ['hoje', 'Meu dia', '☀️'],
       ['checklist', 'Checklist', '✅'],
       ['purchases', 'Compras', '🛒'],
       ['account', 'Conta', '👤'],
     ];
   }
-  // admin e supervisor
+  // admin e supervisor: primeiro "Meu dia" (a própria lista), depois a gestão
   const tabs = [
-    ['painel', 'Painel', '🚨'],
+    ['hoje', 'Meu dia', '☀️'],
+    ['painel', 'Gestão', '🚨'],
     ['checklist', 'Checklist', '✅'],
     ['purchases', 'Compras', '🛒'],
     ['items', 'Itens', '🧩'],
@@ -982,8 +987,7 @@ const REC_LABEL = {
 
 function defaultTab(user) {
   if (user.role === 'superadmin') return 'platform';
-  if (user.role === 'user') return 'hoje';
-  return 'painel';
+  return 'hoje'; // todos abrem o próprio dia
 }
 
 Object.assign(ACTION_LABELS, {
@@ -1046,19 +1050,89 @@ function taskItem(o) {
   </article>`;
 }
 
+// Saudação pelo horário de Brasília
+function saudacao() {
+  const h = Number(new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hour12: false }).format(new Date()));
+  if (h < 12) return 'Bom dia';
+  if (h < 18) return 'Boa tarde';
+  return 'Boa noite';
+}
+
+// Uma tarefa na tela "Meu dia": círculo grande para marcar como feita
+function todoCard(o, { late = false } = {}) {
+  const tags = [
+    late ? `<span class="tag red">Atrasada · ${fmtDate(o.dueDate)}</span>` : '',
+    o.personal ? '<span class="tag orange">Meu lembrete</span>' : '',
+    o.status === 'em_andamento' ? '<span class="tag orange">Fazendo agora</span>' : '',
+    o.status === 'nao_realizado' ? `<span class="tag">Remarcada${o.rescheduleTo ? ` para ${fmtDate(o.rescheduleTo)}` : ''}</span>` : '',
+    o.recurrence === 'period' && o.endDate ? `<span class="tag">Até ${fmtDate(o.endDate)}</span>` : '',
+  ].join(' ');
+  const done = o.status === 'feito';
+  return `
+  <article class="todo ${done ? 'is-done' : ''} ${o.urgent ? 'is-urgent' : ''}">
+    <button class="todo-check ${done ? 'on' : ''}" data-act="taskCheck" data-task="${o.taskId}" data-date="${o.dueDate}" aria-label="${done ? 'Desmarcar' : 'Marcar como feita'}">${done ? '✓' : ''}</button>
+    <div class="todo-main">
+      <div class="todo-title">${o.urgent ? '🚨 ' : ''}${esc(o.title)}</div>
+      ${o.details ? `<div class="todo-sub">${esc(o.details)}</div>` : ''}
+      ${o.sector && !o.assignedName ? `<div class="todo-sub">${esc(sectorLabel(o.sector))}</div>` : ''}
+      ${tags ? `<div class="todo-meta">${tags}</div>` : ''}
+      ${done ? '' : `<div class="todo-actions">
+        ${o.status !== 'em_andamento' && o.recurrence !== 'period' ? `<button class="link" data-act="taskStatus" data-task="${o.taskId}" data-date="${o.dueDate}" data-status="em_andamento">▶ Estou fazendo</button>` : ''}
+        ${o.personal ? `<button class="link danger-link" data-act="personalDelete" data-id="${o.taskId}">Excluir lembrete</button>` : ''}
+        ${!o.personal && o.recurrence !== 'period' ? `<button class="link" data-act="taskNotDone" data-task="${o.taskId}" data-date="${o.dueDate}">Não vou conseguir</button>` : ''}
+      </div>`}
+    </div>
+  </article>`;
+}
+
 function viewHoje() {
   const d = S.mine;
-  if (!d) return '<p class="muted pad">Carregando suas tarefas…</p>';
-  const overdue = d.overdue || [];
+  if (!d) return '<p class="muted pad">Carregando seu dia…</p>';
+  const msgs = S.msgs || [];
+  const late = d.overdue || [];
+  const all = d.tasks || [];
+  const pending = all.filter((o) => o.status !== 'feito' && o.status !== 'nao_realizado');
+  const finished = all.filter((o) => o.status === 'feito' || o.status === 'nao_realizado');
+  const feitas = all.filter((o) => o.status === 'feito').length;
+  const pct = all.length ? Math.round((feitas / all.length) * 100) : 0;
   return `
-  <div class="pad-top">
-    <h2>Hoje <span class="count">${d.tasks.length}</span></h2>
-    <p class="muted">${fmtDate(d.date)} · marque o que você já fez ou o que ainda não foi possível fazer.</p>
-  </div>
-  ${overdue.length ? `<section class="group"><h3 class="danger-title">Não verificadas <span>${overdue.length}</span></h3>${overdue.map(taskItem).join('')}</section>` : ''}
-  ${d.tasks.length
-    ? `<section class="group">${d.tasks.map(taskItem).join('')}</section>`
-    : '<div class="card pad center">Nenhuma tarefa para hoje. 🎉</div>'}
+  <section class="hello">
+    <div class="hello-top">
+      <div>
+        <div class="hello-hi">${saudacao()}, ${esc((S.user.name || '').split(' ')[0])}!</div>
+        <div class="hello-date">${fmtDate(d.date)}</div>
+      </div>
+      <button class="btn primary small" data-act="personalNew">+ Lembrete</button>
+    </div>
+    <div class="hello-progress">
+      <div class="hello-bar"><div style="width:${pct}%"></div></div>
+      <div class="hello-count">${feitas} de ${all.length} ${all.length === 1 ? 'feita' : 'feitas'} hoje</div>
+    </div>
+  </section>
+
+  ${msgs.map((m) => `
+    <section class="notice-day">
+      <div class="notice-day-title">📢 Recado do dia</div>
+      <div class="notice-day-text">${esc(m.text)}</div>
+      ${m.endDate !== m.startDate ? `<div class="notice-day-foot">Vale até ${fmtDate(m.endDate)}</div>` : ''}
+    </section>`).join('')}
+
+  ${late.length ? `<section class="group">
+    <h3 class="danger-title">Pendentes de dias anteriores <span>${late.length}</span></h3>
+    ${late.map((o) => todoCard(o, { late: true })).join('')}
+  </section>` : ''}
+
+  <section class="group">
+    <h3>Para fazer hoje <span>${pending.length}</span></h3>
+    ${pending.length
+      ? pending.map((o) => todoCard(o)).join('')
+      : `<div class="card pad center cheer">${all.length ? 'Tudo feito por hoje! 🎉' : 'Nenhuma tarefa para hoje. Aproveite para organizar o dia. 🙂'}</div>`}
+  </section>
+
+  ${finished.length ? `<details class="group done-box">
+    <summary>Concluídas hoje <span>${finished.length}</span></summary>
+    ${finished.map((o) => todoCard(o)).join('')}
+  </details>` : ''}
   `;
 }
 
@@ -1097,6 +1171,25 @@ function taskAdminRow(t) {
   </div>`;
 }
 
+// Recados do dia (administrador): aparecem em "Meu dia" de todos, entre as datas escolhidas
+function msgsBlock() {
+  const list = S.adminMsgs || [];
+  const hoje = todayISO();
+  return `
+  <section class="group">
+    <div class="row-between"><h3>Recados do dia</h3><button class="btn primary small" data-act="msgNew">+ Novo recado</button></div>
+    <p class="muted">Aparecem na tela "Meu dia" de todos, só nas datas escolhidas.</p>
+    ${list.length ? list.map((m) => `
+      <div class="row">
+        <div style="min-width:0">
+          <div class="name">${esc(m.text)}</div>
+          <div class="min">${m.endDate < hoje ? 'encerrado · ' : m.startDate <= hoje && m.endDate >= hoje ? '<b>valendo hoje</b> · ' : ''}${fmtDate(m.startDate)}${m.endDate !== m.startDate ? ` até ${fmtDate(m.endDate)}` : ''}</div>
+        </div>
+        <button class="btn small danger" data-act="msgDel" data-id="${m.id}">Excluir</button>
+      </div>`).join('') : '<p class="muted">Nenhum recado cadastrado.</p>'}
+  </section>`;
+}
+
 function viewPainel() {
   const a = S.alerts;
   const b = S.board;
@@ -1120,6 +1213,7 @@ function viewPainel() {
   <section class="group"><h3>Hoje <span>${b.tasks.length}</span></h3>
     ${b.tasks.map(boardRow).join('') || '<p class="muted">Sem tarefas hoje.</p>'}
   </section>
+  ${S.user.role === 'admin' ? msgsBlock() : ''}
   <section class="group">
     <div class="row-between"><h3>Tarefas cadastradas</h3><button class="btn primary small" data-act="newTask">+ Nova</button></div>
     <p class="muted">Toque em uma tarefa para editar. Tarefas inativas não aparecem para os funcionários.</p>
@@ -1243,13 +1337,13 @@ function viewReports() {
     ${list(r.tasks.done, (o) => `<div class="log"><b>${esc(o.title)}</b> <span class="tag green">feito</span>
       <div class="when">data ${fmtDate(o.dueDate)} · ${esc(o.doneBy || '—')} · ${fmtDateTime(o.doneAt)}</div></div>`, 'Nenhuma tarefa feita no período.')}
   </section>
-  <section class="group"><h3>Tarefas não feitas <span>${r.tasks.notDone.length}</span></h3>
+  ${r.tasks.notDone ? `<section class="group"><h3>Tarefas não feitas (só administrador) <span>${r.tasks.notDone.length}</span></h3>
     ${list(r.tasks.notDone, (o) => {
       const st = TASK_STATUS[o.status] || TASK_STATUS.pendente;
       return `<div class="log"><b>${esc(o.title)}</b> <span class="${st.cls}">${st.label}</span>
         <div class="when">data ${fmtDate(o.dueDate)} · ${esc(o.assignedName || sectorLabel(o.sector) || '—')}${o.rescheduleTo ? ` · remarcada para ${fmtDate(o.rescheduleTo)}` : ''}</div></div>`;
     }, 'Nenhuma tarefa atrasada no período.')}
-  </section>`;
+  </section>` : ''}`;
 }
 
 function viewSobre() {
@@ -1283,6 +1377,74 @@ Object.assign(ACT, {
     const o = findOcc(taskId, date);
     const next = o && o.status === status ? 'pendente' : status; // clicar de novo desmarca
     await api('PUT', `/api/tasks/${taskId}/occurrence`, { date, status: next });
+    await loadTab();
+    render();
+  },
+
+  // Marcar como feita (toque de novo para desmarcar)
+  taskCheck: async (el) => {
+    const { task: taskId, date } = el.dataset;
+    const o = findOcc(taskId, date);
+    const done = o && o.status === 'feito';
+    await api('PUT', `/api/tasks/${taskId}/occurrence`, { date, status: done ? 'pendente' : 'feito' });
+    await loadTab();
+    render();
+  },
+
+  taskNotDone: (el) => openNotDone(el.dataset.task, el.dataset.date),
+
+  personalNew: () => {
+    openModal(
+      'Novo lembrete',
+      `<label>O que precisa ser feito
+         <input name="title" required maxlength="150" placeholder="ex.: Comprar embalagem">
+       </label>
+       <label>Dia em que quer ser lembrado
+         <input name="date" type="date" required value="${todayISO()}">
+       </label>
+       <label>Detalhes (opcional)
+         <input name="details" maxlength="500">
+       </label>`,
+      async (fd) => {
+        await api('POST', '/api/tasks/personal', { title: fd.get('title'), date: fd.get('date'), details: fd.get('details') || '' });
+        await loadTab();
+        render();
+      }
+    );
+  },
+
+  personalDelete: async (el) => {
+    if (!confirm('Excluir este lembrete?')) return;
+    await api('DELETE', `/api/tasks/personal/${el.dataset.id}`);
+    await loadTab();
+    render();
+  },
+
+  msgNew: () => {
+    const hoje = todayISO();
+    openModal(
+      'Novo recado do dia',
+      `<label>Recado
+         <textarea name="text" required maxlength="500" placeholder="ex.: Semana de muito movimento, capricho na limpeza!"></textarea>
+       </label>
+       <label>Mostrar a partir de
+         <input name="startDate" type="date" required value="${hoje}">
+       </label>
+       <label>Até
+         <input name="endDate" type="date" required value="${shiftDate(hoje, 6)}">
+       </label>
+       <p class="muted">Para um só dia, use a mesma data nos dois campos. Para uma semana, deixe 6 dias depois.</p>`,
+      async (fd) => {
+        await api('POST', '/api/admin/messages', { text: fd.get('text'), startDate: fd.get('startDate'), endDate: fd.get('endDate') });
+        await loadTab();
+        render();
+      }
+    );
+  },
+
+  msgDel: async (el) => {
+    if (!confirm('Excluir este recado?')) return;
+    await api('DELETE', `/api/admin/messages/${el.dataset.id}`);
     await loadTab();
     render();
   },

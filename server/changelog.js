@@ -5,6 +5,19 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.8.0',
+    date: '2026-12-03',
+    time: '10:00',
+    changes: [
+      'Nova tela inicial "Meu dia" para todos (inclusive administradores): saudação de bom dia, boa tarde ou boa noite e as tarefas do dia, com um círculo para marcar como feita.',
+      'Tarefas feitas saem da lista e ficam em "Concluídas hoje"; pendências de dias anteriores aparecem no topo.',
+      'Lembrete pessoal: qualquer pessoa cria um lembrete para o próprio dia (ex.: comprar embalagem na semana que vem). Só a própria pessoa vê.',
+      'Recados do dia: o administrador escreve um recado e escolhe as datas em que ele aparece (um dia, uma semana etc.), em Gestão.',
+      'Relatório de tarefas não realizadas agora é só para o administrador.',
+      'A aba Painel virou Gestão, para o administrador e o supervisor.',
+    ],
+  },
+  {
     version: '2.7.0',
     date: '2026-12-01',
     time: '14:30',

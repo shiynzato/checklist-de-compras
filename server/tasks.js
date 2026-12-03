@@ -55,6 +55,8 @@ function taskOccursOn(task, date) {
 
 // Quem pode ver/atualizar a tarefa: a pessoa atribuída, ou quem é do setor (se não tiver pessoa)
 function canSeeTask(user, task) {
+  // Lembrete pessoal: só a própria pessoa vê (nem o administrador)
+  if (task.personal) return task.assignedUserId === user.id;
   if (MANAGER_ROLES.includes(user.role)) return true;
   if (task.assignedUserId) return task.assignedUserId === user.id;
   return !!task.sector && user.sectors.includes(task.sector);
@@ -72,6 +74,7 @@ function toOccurrence(t, date, rec) {
     assignedUserId: t.assigned_user_id,
     assignedName: t.assigned_name || null,
     dueDate: date,
+    personal: !!t.personal,
     status: rec ? rec.status : 'pendente',
     note: rec ? rec.note : '',
     doneBy: rec ? rec.done_name || null : null,
@@ -161,23 +164,58 @@ async function assertAssignee(pool, companyId, userId) {
 function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audit }) {
   const manager = requireRole('admin', 'supervisor');
 
-  // ---------- funcionário: "Hoje" ----------
+  // ---------- "Meu dia" (todas as pessoas) ----------
   app.get('/api/tasks/mine', auth, async (req, res) => {
     requireCompany(req);
     const date = isValidDate(req.query.date) ? req.query.date : todayISO();
     const today = todayISO();
     const occ = (await loadOccurrences(pool, req.user.companyId, date, date)).filter((o) => canSeeTask(req.user, o));
-    // Pendências de dias anteriores (não verificadas) para o funcionário ver
-    const overdue = (
-      await loadOccurrences(pool, req.user.companyId, addDays(today, -ALERT_WINDOW_DAYS), addDays(today, -1))
-    ).filter(
-      (o) =>
-        canSeeTask(req.user, o) &&
-        o.status !== 'feito' &&
-        o.status !== 'nao_realizado' &&
-        (!o.endDate || o.dueDate === o.endDate) // tarefa por período: aparece como pendência só no último dia
+    // Pendências de dias anteriores: da equipe, nos últimos 7 dias; lembretes pessoais, até serem feitos
+    const late = (o) => o.status !== 'feito' && o.status !== 'nao_realizado' && (!o.endDate || o.dueDate === o.endDate);
+    const recent = (await loadOccurrences(pool, req.user.companyId, addDays(today, -ALERT_WINDOW_DAYS), addDays(today, -1)))
+      .filter((o) => !o.personal && canSeeTask(req.user, o) && late(o));
+    const mineOld = (await loadOccurrences(pool, req.user.companyId, addDays(today, -365), addDays(today, -1)))
+      .filter((o) => o.personal && canSeeTask(req.user, o) && late(o));
+    res.json({ date, tasks: occ, overdue: [...recent, ...mineOld] });
+  });
+
+  // Lembrete pessoal: qualquer pessoa cria para si (ex.: "comprar embalagem" na semana que vem)
+  app.post('/api/tasks/personal', auth, async (req, res) => {
+    requireCompany(req);
+    const title = String(req.body.title || '').trim().slice(0, 150);
+    const details = String(req.body.details || '').trim().slice(0, 500);
+    const date = String(req.body.date || '');
+    if (!title) throw httpError(400, 'Escreva o que precisa ser feito');
+    if (!isValidDate(date)) throw httpError(400, 'Informe o dia em que quer ser lembrado');
+    await pool.query(
+      `INSERT INTO tasks (id, company_id, title, details, sector, assigned_user_id, start_date, recurrence, urgent, personal)
+       VALUES ($1,$2,$3,$4,NULL,$5,$6,'none',FALSE,TRUE)`,
+      [newId(), req.user.companyId, title, details, req.user.id, date]
     );
-    res.json({ date, tasks: occ, overdue });
+    res.status(201).json({ ok: true });
+  });
+
+  // Só a própria pessoa apaga o próprio lembrete
+  app.delete('/api/tasks/personal/:id', auth, async (req, res) => {
+    requireCompany(req);
+    const { rowCount } = await pool.query(
+      'DELETE FROM tasks WHERE id = $1 AND company_id = $2 AND personal AND assigned_user_id = $3',
+      [req.params.id, req.user.companyId, req.user.id]
+    );
+    if (!rowCount) throw httpError(404, 'Lembrete não encontrado');
+    res.json({ ok: true });
+  });
+
+  // Recados do dia que valem hoje (para todos)
+  app.get('/api/messages/today', auth, async (req, res) => {
+    requireCompany(req);
+    const today = todayISO();
+    const { rows } = await pool.query(
+      `SELECT id, text, start_date, end_date FROM day_messages
+        WHERE company_id = $1 AND start_date <= $2 AND end_date >= $2 ORDER BY created_at`,
+      [req.user.companyId, today]
+    );
+    res.json({ messages: rows.map((r) => ({ id: r.id, text: r.text, startDate: r.start_date, endDate: r.end_date })) });
   });
 
   // Funcionário (ou gestor) atualiza o status de uma ocorrência
@@ -335,11 +373,52 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
     res.json({ ok: true });
   });
 
-  // Painel do dia: todas as tarefas com status de cada pessoa
+  // Recados do dia (só o administrador escreve): aparecem para todos entre as datas escolhidas
+  app.get('/api/admin/messages', auth, requireRole('admin'), async (req, res) => {
+    requireCompany(req);
+    const { rows } = await pool.query(
+      'SELECT id, text, start_date, end_date FROM day_messages WHERE company_id = $1 ORDER BY end_date DESC, created_at DESC',
+      [req.user.companyId]
+    );
+    res.json({ messages: rows.map((r) => ({ id: r.id, text: r.text, startDate: r.start_date, endDate: r.end_date })) });
+  });
+
+  app.post('/api/admin/messages', auth, requireRole('admin'), async (req, res) => {
+    requireCompany(req);
+    const text = String(req.body.text || '').trim().slice(0, 500);
+    const startDate = String(req.body.startDate || '');
+    const endDate = String(req.body.endDate || startDate);
+    if (!text) throw httpError(400, 'Escreva o recado');
+    if (!isValidDate(startDate) || !isValidDate(endDate)) throw httpError(400, 'Informe as datas do recado');
+    if (endDate < startDate) throw httpError(400, 'A data final é antes da inicial');
+    if ((new Date(`${endDate}T00:00:00Z`) - new Date(`${startDate}T00:00:00Z`)) / 864e5 > MAX_RANGE_DAYS) {
+      throw httpError(400, 'Um recado pode valer no máximo 1 ano');
+    }
+    await pool.query(
+      'INSERT INTO day_messages (id, company_id, text, start_date, end_date, created_by) VALUES ($1,$2,$3,$4,$5,$6)',
+      [newId(), req.user.companyId, text, startDate, endDate, req.user.id]
+    );
+    await audit(req.user, 'recado_criado', `${startDate} a ${endDate}: ${text.slice(0, 80)}`);
+    res.status(201).json({ ok: true });
+  });
+
+  app.delete('/api/admin/messages/:id', auth, requireRole('admin'), async (req, res) => {
+    requireCompany(req);
+    const { rowCount } = await pool.query('DELETE FROM day_messages WHERE id = $1 AND company_id = $2', [
+      req.params.id,
+      req.user.companyId,
+    ]);
+    if (!rowCount) throw httpError(404, 'Recado não encontrado');
+    await audit(req.user, 'recado_excluido', req.params.id);
+    res.json({ ok: true });
+  });
+
+  // Painel do dia: todas as tarefas da equipe com status de cada pessoa (lembretes pessoais ficam de fora)
   app.get('/api/tasks/board', auth, manager, async (req, res) => {
     requireCompany(req);
     const date = isValidDate(req.query.date) ? req.query.date : todayISO();
-    res.json({ date, tasks: await loadOccurrences(pool, req.user.companyId, date, date) });
+    const occ = await loadOccurrences(pool, req.user.companyId, date, date);
+    res.json({ date, tasks: occ.filter((o) => !o.personal) });
   });
 
   // Alertas: o que deveria ter sido feito e não foi (últimos dias), com destaque para urgentes
@@ -350,6 +429,7 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
     // Regra: "não realizado" aparece no dia; "não verificado" aparece quando a data já passou sem feito.
     // Tarefa de hoje ainda pendente não é alerta, porque o dia ainda não acabou.
     const alerts = occ
+      .filter((o) => !o.personal)
       .filter((o) => o.status !== 'feito' && (o.status === 'nao_realizado' || o.dueDate < today))
       .filter((o) => !o.endDate || o.dueDate === o.endDate) // tarefa por período: alerta só no último dia
       .map((o) => ({
@@ -395,7 +475,7 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
         GROUP BY i.name, i.sector ORDER BY vezes DESC, i.name LIMIT 15`,
       [companyId, from, to]
     );
-    const occ = await loadOccurrences(pool, companyId, from, to);
+    const occ = (await loadOccurrences(pool, companyId, from, to)).filter((o) => !o.personal);
 
     res.json({
       from,
@@ -410,7 +490,8 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
       topItems: top.rows.map((r) => ({ name: r.name, sector: r.sector, times: r.vezes })),
       tasks: {
         done: occ.filter((o) => o.status === 'feito'),
-        notDone: occ.filter((o) => o.status !== 'feito' && o.dueDate < today),
+        // Não realizadas: só o administrador vê este relatório
+        notDone: req.user.role === 'admin' ? occ.filter((o) => o.status !== 'feito' && o.dueDate < today) : null,
       },
     });
   });

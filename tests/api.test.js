@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.7.0');
+  assert.equal(r.data.version, '2.8.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.7.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.8.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -1048,4 +1048,39 @@ test('tarefa por período: fica em andamento até ser feita e alerta só no últ
   assert.equal(alertas.length, 1, 'um só alerta');
   assert.equal(alertas[0].dueDate, shiftDays(-1));
   assert.equal(alertas[0].kind, 'nao_verificado');
+});
+
+test('Meu dia: lembrete pessoal, recados do dia e não realizadas só para o administrador', async () => {
+  const hoje = todayISO();
+  // Qualquer pessoa cria lembrete para si
+  assert.equal((await call('POST', '/api/tasks/personal', joao, { title: 'Comprar embalagem', date: shiftDays(7) })).status, 201);
+  const futuro = (await call('GET', '/api/tasks/mine', joao)).data.tasks;
+  assert.ok(!futuro.some((t) => t.title === 'Comprar embalagem'), 'lembrete de daqui a 7 dias não aparece hoje');
+  assert.equal((await call('POST', '/api/tasks/personal', joao, { title: 'Ligar pro fornecedor', date: hoje })).status, 201);
+  const hojeJoao = (await call('GET', '/api/tasks/mine', joao)).data.tasks.find((t) => t.title === 'Ligar pro fornecedor');
+  assert.ok(hojeJoao && hojeJoao.personal);
+  // O administrador não vê o lembrete pessoal da equipe
+  assert.ok(!(await call('GET', `/api/tasks/board?date=${hoje}`, caldinAdmin)).data.tasks.some((t) => t.title === 'Ligar pro fornecedor'));
+  // Só a própria pessoa apaga o lembrete
+  assert.equal((await call('DELETE', `/api/tasks/personal/${hojeJoao.taskId}`, caldinAdmin)).status, 404);
+  assert.equal((await call('PUT', `/api/tasks/${hojeJoao.taskId}/occurrence`, joao, { date: hoje, status: 'feito' })).status, 200);
+
+  // Recados do dia: só o administrador escreve; aparecem para a equipe nas datas escolhidas
+  assert.equal((await call('POST', '/api/admin/messages', joao, { text: 'x', startDate: hoje })).status, 403);
+  assert.equal((await call('POST', '/api/admin/messages', caldinAdmin, { text: 'Semana forte, bora!', startDate: hoje, endDate: shiftDays(6) })).status, 201);
+  assert.equal((await call('POST', '/api/admin/messages', caldinAdmin, { text: 'Fim antes do início', startDate: hoje, endDate: shiftDays(-2) })).status, 400);
+  const msgs = (await call('GET', '/api/messages/today', joao)).data.messages;
+  assert.ok(msgs.some((m) => m.text === 'Semana forte, bora!'));
+  const recado = (await call('GET', '/api/admin/messages', caldinAdmin)).data.messages.find((m) => m.text === 'Semana forte, bora!');
+  assert.equal((await call('DELETE', `/api/admin/messages/${recado.id}`, caldinAdmin)).status, 200);
+  assert.ok(!(await call('GET', '/api/messages/today', joao)).data.messages.some((m) => m.text === 'Semana forte, bora!'));
+
+  // Relatório de não realizadas: só administrador
+  const relAdmin = await call('GET', `/api/reports?from=${shiftDays(-1)}&to=${hoje}`, caldinAdmin);
+  assert.equal(relAdmin.status, 200);
+  assert.ok(Array.isArray(relAdmin.data.tasks.notDone));
+  const relSup = await call('GET', `/api/reports?from=${shiftDays(-1)}&to=${hoje}`, supervisorToken);
+  assert.equal(relSup.status, 200);
+  assert.equal(relSup.data.tasks.notDone, null, 'supervisor não vê não realizadas');
+  assert.equal((await call('GET', '/api/admin/messages', supervisorToken)).status, 403);
 });

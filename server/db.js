@@ -96,6 +96,19 @@ CREATE INDEX IF NOT EXISTS tasks_company ON tasks (company_id);
 ALTER TABLE tasks DROP CONSTRAINT IF EXISTS tasks_recurrence_check;
 ALTER TABLE tasks ADD CONSTRAINT tasks_recurrence_check CHECK (recurrence IN ('none', 'daily', 'weekly', 'monthly', 'period'));
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS end_date DATE;
+-- Lembrete pessoal: cada pessoa cria para si mesma (ex.: comprar embalagem). Não aparece nos relatórios da equipe
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS personal BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Recados do dia: o administrador escreve e escolhe por quantos dias aparece (ex.: uma semana, só hoje)
+CREATE TABLE IF NOT EXISTS day_messages (
+  id          TEXT PRIMARY KEY,
+  company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  text        TEXT NOT NULL,
+  start_date  DATE NOT NULL,
+  end_date    DATE NOT NULL,
+  created_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
 
 -- Catálogo de tarefas: cada ação tem um nome só (evita nomes repetidos)
 CREATE TABLE IF NOT EXISTS task_types (
