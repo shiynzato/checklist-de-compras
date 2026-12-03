@@ -1749,6 +1749,7 @@ function fichaBody(fd) {
 // Painel de custo da ficha: custo, preço sugerido e CMV
 function economicsPanel(p) {
   const e = p.economics;
+  if (!e) return ''; // sem preços (funcionário): não mostra o painel de custo
   const cls = e.status === 'bom' ? 'green' : e.status === 'atenção' ? 'orange' : e.status === 'alto' ? 'red' : '';
   const r = (v) => (v == null ? '—' : money(v));
   return `

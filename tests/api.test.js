@@ -591,11 +591,11 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.8.1');
+  assert.equal(r.data.version, '2.8.2');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.8.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.8.2');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -999,7 +999,7 @@ test('custos: unidade e custo dos itens, preço sugerido e CMV da ficha', async 
     ingredients: [{ itemId: idCarne, qtyNum: 1, qtyUnit: 'kg' }, { itemId: idAgua, qtyNum: 9, qtyUnit: 'litro' }],
   });
   assert.equal(ficha.status, 201, JSON.stringify(ficha.data));
-  const p = (await call('GET', '/api/fichas', joao)).data.products.find((x) => x.name === 'Caldo custo teste');
+  const p = (await call('GET', '/api/fichas', caldinAdmin)).data.products.find((x) => x.name === 'Caldo custo teste');
   assert.equal(p.economics.total, 58);
   assert.equal(p.economics.costPerPortion, 2.9);
   assert.equal(p.economics.suggestedPrice, 9.67);
@@ -1083,4 +1083,22 @@ test('Meu dia: lembrete pessoal, recados do dia e não realizadas só para o adm
   assert.equal(relSup.status, 200);
   assert.equal(relSup.data.tasks.notDone, null, 'supervisor não vê não realizadas');
   assert.equal((await call('GET', '/api/admin/messages', supervisorToken)).status, 403);
+});
+
+test('preços e relatórios: funcionário não vê custo, CMV nem relatórios', async () => {
+  const hoje = todayISO();
+  const fichaFunc = await call('GET', '/api/fichas', joao);
+  assert.equal(fichaFunc.status, 200);
+  const jsonFunc = JSON.stringify(fichaFunc.data);
+  assert.ok(!jsonFunc.includes('economics'), 'funcionário não recebe economics');
+  assert.ok(!jsonFunc.includes('cmvTarget'), 'funcionário não recebe CMV alvo');
+  assert.ok(!jsonFunc.includes('salePrice'), 'funcionário não recebe preço de venda');
+  assert.ok(!jsonFunc.includes('itemCost') && !/"cost":/.test(jsonFunc), 'funcionário não recebe custos');
+  // Administrador continua vendo os preços
+  const fichaAdmin = await call('GET', '/api/fichas', caldinAdmin);
+  assert.ok(JSON.stringify(fichaAdmin.data).includes('economics'));
+  // Relatórios e cadastro de itens: só gestão
+  assert.equal((await call('GET', `/api/reports?from=${hoje}&to=${hoje}`, joao)).status, 403);
+  assert.equal((await call('GET', '/api/admin/items', joao)).status, 403);
+  assert.equal((await call('POST', '/api/admin/items', joao, { name: 'X', sector: 'cozinha', unit: 'unidade' })).status, 403);
 });

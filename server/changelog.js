@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.8.2',
+    date: '2026-12-03',
+    time: '13:00',
+    changes: [
+      'Preços (custo, CMV, preço de venda) só aparecem para administrador e supervisor; funcionário vê só a receita e as quantidades.',
+      'Cadastro de itens, relatórios e preços ficam restritos a administrador e supervisor.',
+    ],
+  },
+  {
     version: '2.8.1',
     date: '2026-12-03',
     time: '12:00',

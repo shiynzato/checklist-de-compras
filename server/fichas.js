@@ -195,7 +195,18 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requireCompany, aud
 
   app.get('/api/fichas', auth, async (req, res) => {
     requireCompany(req);
-    res.json(await loadFichas(pool, req.user.companyId));
+    const data = await loadFichas(pool, req.user.companyId);
+    // Preços (custo, CMV, preço de venda) só para administrador e supervisor
+    if (MANAGER_ROLES.includes(req.user.role)) return res.json(data);
+    res.json({
+      today: data.today,
+      units: data.units,
+      products: data.products.map(({ economics, salePrice, cmvTarget, ingredients, ...p }) => ({
+        ...p,
+        ingredients: ingredients.map(({ itemCost, cost, ...x }) => x),
+      })),
+      items: data.items.map(({ cost, ...i }) => i),
+    });
   });
 
   app.post('/api/admin/fichas', auth, manager, async (req, res) => {
