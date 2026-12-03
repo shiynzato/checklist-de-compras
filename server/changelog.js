@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.11.0',
+    date: '2026-12-03',
+    time: '16:00',
+    changes: [
+      'Permissões do supervisor: o administrador marca o que cada supervisor pode fazer (itens, preços, relatórios, tarefas e Gestão, avisos, câmara fria, não realizadas, presença).',
+      'Administrador tem tudo; funcionário continua restrito ao próprio checklist, compras e Meu dia.',
+      'Supervisor sem a permissão de preços não vê nem altera custos; sem a permissão de itens não vê a aba Itens.',
+    ],
+  },
+  {
     version: '2.10.0',
     date: '2026-12-03',
     time: '15:00',

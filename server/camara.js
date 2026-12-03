@@ -99,8 +99,8 @@ function batchRow(b, today) {
   };
 }
 
-function registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, audit }) {
-  const manager = requireRole(...MANAGER_ROLES);
+function registerCamaraRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit }) {
+  const manager = requirePerm('camara');
 
   // ---------- temperatura ----------
   // Situação de hoje: cada verificação, com o horário limite e se está atrasada

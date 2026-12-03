@@ -4,6 +4,7 @@
 // alertas para o supervisor e relatórios.
 const crypto = require('crypto');
 const { SECTOR_KEYS } = require('./constants');
+const { hasPerm } = require('./permissions');
 
 const STATUSES = ['pendente', 'em_andamento', 'feito', 'nao_realizado'];
 const RECURRENCES = ['none', 'daily', 'weekly', 'monthly', 'period'];
@@ -161,8 +162,9 @@ async function assertAssignee(pool, companyId, userId) {
   if (!rows[0]) throw httpError(400, 'Funcionário inválido');
 }
 
-function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audit }) {
-  const manager = requireRole('admin', 'supervisor');
+function registerTaskRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit }) {
+  const manager = requirePerm('tarefas');
+  const relatorios = requirePerm('relatorios');
 
   // ---------- "Meu dia" (todas as pessoas) ----------
   app.get('/api/tasks/mine', auth, async (req, res) => {
@@ -441,7 +443,7 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
   });
 
   // ---------- relatórios ----------
-  app.get('/api/reports', auth, manager, async (req, res) => {
+  app.get('/api/reports', auth, relatorios, async (req, res) => {
     requireCompany(req);
     const today = todayISO();
     const from = isValidDate(req.query.from) ? req.query.from : `${today.slice(0, 8)}01`;
@@ -491,7 +493,7 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audi
       tasks: {
         done: occ.filter((o) => o.status === 'feito'),
         // Não realizadas: só o administrador vê este relatório
-        notDone: req.user.role === 'admin' ? occ.filter((o) => o.status !== 'feito' && o.dueDate < today) : null,
+        notDone: hasPerm(req.user, 'nao_realizadas') ? occ.filter((o) => o.status !== 'feito' && o.dueDate < today) : null,
       },
     });
   });

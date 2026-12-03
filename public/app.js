@@ -204,7 +204,7 @@ async function loadTab(tab = S.tab) {
       S.camContagem = contagem.items;
       S.camManut = manut.plans;
       S.camAlertas = null;
-      if (MANAGER.includes(S.user.role)) {
+      if (hasPerm('camara')) {
         S.camAlertas = (await api('GET', '/api/camara/alertas')).alerts;
         maybeNotifyUrgent(S.camAlertas.filter((a) => a.urgent));
       }
@@ -221,7 +221,7 @@ async function loadTab(tab = S.tab) {
         api('GET', '/api/admin/tasks'),
         api('GET', '/api/admin/users'),
         api('GET', '/api/admin/task-types'),
-        api('GET', '/api/admin/notices'),
+        hasPerm('avisos') ? api('GET', '/api/admin/notices') : Promise.resolve({ notices: [] }),
       ]);
       S.taskTypes = types.types;
       S.notices = notices.notices;
@@ -271,15 +271,12 @@ function tabsFor(user) {
       ['account', 'Conta', '👤'],
     ];
   }
-  // admin e supervisor: primeiro "Meu dia" (a própria lista), depois a gestão
-  const tabs = [
-    ['hoje', 'Meu dia', '☀️'],
-    ['painel', 'Gestão', '🚨'],
-    ['checklist', 'Checklist', '✅'],
-    ['purchases', 'Compras', '🛒'],
-    ['items', 'Itens', '🧩'],
-    ['reports', 'Relatórios', '📊'],
-  ];
+  // admin e supervisor: primeiro "Meu dia" (a própria lista); as demais abas dependem das permissões
+  const tabs = [['hoje', 'Meu dia', '☀️']];
+  if (hasPerm('tarefas', user)) tabs.push(['painel', 'Gestão', '🚨']);
+  tabs.push(['checklist', 'Checklist', '✅'], ['purchases', 'Compras', '🛒']);
+  if (hasPerm('itens', user)) tabs.push(['items', 'Itens', '🧩']);
+  if (hasPerm('relatorios', user)) tabs.push(['reports', 'Relatórios', '📊']);
   if (user.role === 'admin') {
     tabs.push(['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
   }
@@ -453,7 +450,7 @@ function viewItems() {
           <div>
             <div class="name">${esc(i.name)} ${i.kind === 'tarefa' ? '<span class="tag">tarefa</span>' : ''} ${i.assignedUserName ? `<span class="tag">👤 ${esc(i.assignedUserName)}</span>` : ''} ${i.active ? '' : '<span class="tag red">inativo</span>'}</div>
             <div class="min">${i.minimum ? `<span class="min-chip">Mín.: ${esc(i.minimum)}</span>` : 'sem quantidade mínima'}
-              <span class="cost-tag">${i.cost ? `custo ${money(i.cost)} / ${esc(i.unit)}` : `sem custo · ${esc(i.unit || 'unidade')}`}</span></div>
+              ${hasPerm('precos') ? `<span class="cost-tag">${i.cost ? `custo ${money(i.cost)} / ${esc(i.unit)}` : `sem custo · ${esc(i.unit || 'unidade')}`}</span>` : ''}</div>
           </div>
         </div>`).join('')}
     </section>`;
@@ -660,9 +657,9 @@ function itemForm(item) {
         <select name="unit">${(S.fichas?.units || ['unidade', 'kg', 'g', 'mg', 'litro', 'ml', 'pacote', 'pote', 'lata', 'garrafa', 'caixa', 'balde', 'maço', 'porção', 'fatia'])
           .map((u) => `<option value="${esc(u)}" ${(v.unit || 'unidade') === u ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select>
       </label>
-      <label>Custo por unidade (R$)
+      ${hasPerm('precos') ? `<label>Custo por unidade (R$)
         <input name="cost" type="number" min="0" step="0.01" inputmode="decimal" value="${v.cost ? Number(v.cost).toFixed(2) : ''}" placeholder="ex.: 12,50">
-      </label>
+      </label>` : ''}
     </div>
     <label>Quem confere
       <select name="assignedUserId">
@@ -676,7 +673,8 @@ function itemForm(item) {
 }
 
 function userForm(u) {
-  const v = u || { username: '', name: '', role: 'user', sectors: [], canBuy: false, active: true };
+  const v = u || { username: '', name: '', role: 'user', sectors: [], canBuy: false, active: true, perms: SUPERVISOR_DEFAULT_PERMS };
+  const permsAtivas = v.perms || [];
   return `
     ${u ? '' : `<label>Usuário (login)
       <input name="username" required autocapitalize="off" pattern="[a-z0-9._\\-]{2,30}" title="2 a 30 letras minúsculas, números, ponto, traço ou _" value="${esc(v.username)}">
@@ -704,6 +702,11 @@ function userForm(u) {
     <fieldset>
       <legend>Setores que confere</legend>
       ${SECTOR_KEYS_UI.map((k) => `<label class="chk"><input type="checkbox" name="sectors" value="${k}" ${v.sectors.includes(k) ? 'checked' : ''}> ${esc(sectorLabel(k))}</label>`).join('')}
+    </fieldset>
+    <fieldset id="permsBox" ${v.role === 'supervisor' ? '' : 'hidden'}>
+      <legend>Permissões do supervisor</legend>
+      <p class="min">O administrador tem tudo. Marque o que este supervisor pode fazer.</p>
+      ${PERM_OPTIONS.map(([k, label]) => `<label class="chk"><input type="checkbox" name="perms" value="${k}" ${permsAtivas.includes(k) ? 'checked' : ''}> ${esc(label)}</label>`).join('')}
     </fieldset>
     <label class="chk"><input type="checkbox" name="canBuy" ${v.canBuy ? 'checked' : ''}> Pode dar baixa nas compras (marcar “Comprado”)</label>
     ${photoFieldset(v.hasPhoto, 'funcionario', u ? u.id : '')}
@@ -913,6 +916,7 @@ function userBody(fd) {
     password: fd.get('password') || '',
     role: fd.get('role'),
     sectors: fd.getAll('sectors'),
+    perms: fd.getAll('perms'),
     canBuy: fd.has('canBuy'),
   };
 }
@@ -984,6 +988,22 @@ document.addEventListener('submit', async (e) => {
 
 // ================= tarefas, painel, alertas, relatórios e envio do pedido =================
 const MANAGER = ['admin', 'supervisor'];
+
+// Permissões do supervisor (o administrador liga ou desliga cada uma). Administrador tem tudo; funcionário nenhuma.
+function hasPerm(key, u = S.user) {
+  return !!u && (u.role === 'admin' || (u.role === 'supervisor' && (u.perms || []).includes(key)));
+}
+const PERM_OPTIONS = [
+  ['itens', 'Cadastrar e editar itens do checklist'],
+  ['precos', 'Ver e alterar preços, custos e CMV das fichas'],
+  ['relatorios', 'Ver e exportar relatórios'],
+  ['tarefas', 'Criar e editar tarefas, ver a aba Gestão e alertas'],
+  ['avisos', 'Publicar avisos'],
+  ['camara', 'Câmara fria: temperaturas, lotes, contagem e manutenção'],
+  ['nao_realizadas', 'Ver o relatório de tarefas não realizadas'],
+  ['presenca', 'Presença da equipe e freelancers'],
+];
+const SUPERVISOR_DEFAULT_PERMS = ['itens', 'precos', 'relatorios', 'tarefas', 'avisos', 'camara'];
 const TASK_STATUS = {
   pendente: { label: 'Pendente', cls: 'tag' },
   em_andamento: { label: 'Em andamento', cls: 'tag orange' },
@@ -1424,7 +1444,7 @@ function viewReports() {
     ${list(r.tasks.done, (o) => `<div class="log"><b>${esc(o.title)}</b> <span class="tag green">feito</span>
       <div class="when">data ${fmtDate(o.dueDate)} · ${esc(o.doneBy || '—')} · ${fmtDateTime(o.doneAt)}</div></div>`, 'Nenhuma tarefa feita no período.')}
   </section>
-  ${r.tasks.notDone ? `<section class="group"><h3>Tarefas não feitas (só administrador) <span>${r.tasks.notDone.length}</span></h3>
+  ${r.tasks.notDone ? `<section class="group"><h3>Tarefas não feitas <span>${r.tasks.notDone.length}</span></h3>
     ${list(r.tasks.notDone, (o) => {
       const st = TASK_STATUS[o.status] || TASK_STATUS.pendente;
       return `<div class="log"><b>${esc(o.title)}</b> <span class="${st.cls}">${st.label}</span>
@@ -1732,7 +1752,7 @@ Object.assign(ACTION_LABELS, {
 function viewFichas() {
   const d = S.fichas;
   if (!d) return '<p class="muted pad">Carregando fichas…</p>';
-  const manager = MANAGER.includes(S.user.role);
+  const manager = hasPerm('precos');
   return `
   <div class="row-between pad-top">
     <h2>Fichas técnicas</h2>
@@ -1758,7 +1778,7 @@ function ingRow(itemId, qtyNum, qtyUnit) {
   // Agrupado por setor: os itens de cada setor (inclusive Produção) aparecem em sua própria seção
   const options = groupBy(S.fichas.items, (i) => i.sector)
     .map(([sector, list]) => `<optgroup label="${esc(sectorLabel(sector))}">${list
-      .map((i) => `<option value="${esc(i.id)}" ${i.id === itemId ? 'selected' : ''}>${esc(i.name)} (R$ ${Number(i.cost || 0).toFixed(2).replace('.', ',')}/${esc(i.unit || 'un')})</option>`)
+      .map((i) => `<option value="${esc(i.id)}" ${i.id === itemId ? 'selected' : ''}>${esc(i.name)}${hasPerm('precos') ? ` (R$ ${Number(i.cost || 0).toFixed(2).replace('.', ',')}/${esc(i.unit || 'un')})` : ` (${esc(i.unit || 'un')})`}</option>`)
       .join('')}</optgroup>`)
     .join('');
   return `
@@ -1842,7 +1862,7 @@ function economicsPanel(p) {
 function openFicha(id) {
   const p = S.fichas.products.find((x) => x.id === id);
   if (!p) return;
-  const manager = MANAGER.includes(S.user.role);
+  const manager = hasPerm('precos');
   const list = p.ingredients.length
     ? p.ingredients.map((x) => {
         const st = x.status ? ING_STATUS[x.status] : null;
@@ -2722,6 +2742,11 @@ Object.assign(ACT, {
 
 document.addEventListener('change', async (e) => {
   const el = e.target;
+  // Formulário de usuário: as permissões só aparecem para o cargo supervisor
+  if (el.name === 'role') {
+    const box = document.getElementById('permsBox');
+    if (box) box.hidden = el.value !== 'supervisor';
+  }
   if (el.id === 'camDate') {
     if (!el.value) return;
     S.camDate = el.value > todayISO() ? todayISO() : el.value;
@@ -2850,7 +2875,7 @@ function camDayBar(h) {
 function viewCamara() {
   const h = S.camHoje;
   if (!h) return `${camaraSeg()}<p class="muted pad">Carregando…</p>`;
-  const manager = MANAGER.includes(S.user.role);
+  const manager = hasPerm('camara');
   if (S.camView === 'producao') return `${camaraSeg()}${viewCamProducao()}`;
   if (S.camView === 'manut') return `${camaraSeg()}${viewCamManut()}`;
   const contagem = S.camContagem || [];
@@ -2910,7 +2935,7 @@ const EQUIPMENT_SUGGESTIONS = ['Câmara fria', 'Freezer', 'Ventiladores', 'Clima
 
 function viewCamManut() {
   const plans = S.camManut || [];
-  const manager = MANAGER.includes(S.user.role);
+  const manager = hasPerm('camara');
   const groups = groupBy(plans, (p) => p.equipment || 'Câmara fria');
   return `
   <div class="row-between pad-top">
@@ -3097,6 +3122,7 @@ function showNotice(list, i) {
 }
 
 function avisosBlock() {
+  if (!hasPerm('avisos')) return '';
   const list = S.notices;
   return `
   <section class="group">

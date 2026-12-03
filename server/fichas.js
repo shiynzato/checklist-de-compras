@@ -7,7 +7,7 @@ const { todayISO } = require('./tasks');
 const { UNITS, convert, ingredientCost, productEconomics, family } = require('./custos');
 
 const newId = () => crypto.randomUUID();
-const MANAGER_ROLES = ['admin', 'supervisor'];
+const { hasPerm } = require('./permissions');
 
 function httpError(status, message) {
   const e = new Error(message);
@@ -190,14 +190,17 @@ async function saveIngredients(client, productId, ingredients) {
   }
 }
 
-function registerFichaRoutes(app, { pool, auth, requireRole, requireCompany, audit }) {
-  const manager = requireRole(...MANAGER_ROLES);
+function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit }) {
+  // Fichas e preços: quem tem a permissão de preços
+  const manager = requirePerm('precos');
+  // "Mandar produzir" cria tarefa para a produção: permissão de tarefas
+  const tarefas = requirePerm('tarefas');
 
   app.get('/api/fichas', auth, async (req, res) => {
     requireCompany(req);
     const data = await loadFichas(pool, req.user.companyId);
-    // Preços (custo, CMV, preço de venda) só para administrador e supervisor
-    if (MANAGER_ROLES.includes(req.user.role)) return res.json(data);
+    // Preços (custo, CMV, preço de venda) só para quem tem a permissão de preços
+    if (hasPerm(req.user, 'precos')) return res.json(data);
     res.json({
       today: data.today,
       units: data.units,
@@ -272,7 +275,7 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requireCompany, aud
   });
 
   // "Mandar produzir": cria uma tarefa de hoje para o setor de Produção, com a lista de ingredientes
-  app.post('/api/fichas/:id/produzir', auth, manager, async (req, res) => {
+  app.post('/api/fichas/:id/produzir', auth, tarefas, async (req, res) => {
     requireCompany(req);
     const { rows: prod } = await pool.query('SELECT * FROM products WHERE id = $1 AND company_id = $2', [
       req.params.id,

@@ -78,9 +78,9 @@ function validateFreelancer(body) {
   };
 }
 
-function registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, audit }) {
-  // Somente administrador
-  const admin = requireRole('admin');
+function registerPresencaRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit }) {
+  // Administrador, ou supervisor com a permissão de presença
+  const admin = requirePerm('presenca');
 
   const freelancerRow = (f) => ({
     id: f.id,

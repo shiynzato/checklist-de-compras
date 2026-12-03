@@ -603,14 +603,45 @@ test('câmara fria: administrador corrige temperatura de dia anterior; funcioná
   assert.equal((await call('POST', '/api/camara/temperatura', caldinAdmin, { period: 'noite', date: futuro, temp: -9 })).status, 400);
 });
 
+test('hierarquia: administrador libera cada permissão do supervisor; funcionário fica restrito', async () => {
+  const cria = await call('POST', '/api/admin/users', caldinAdmin, {
+    username: 'sup.parcial', name: 'Supervisor Parcial', password: 'senha123', role: 'supervisor', sectors: ['cozinha'], perms: ['relatorios'],
+  });
+  assert.equal(cria.status, 201);
+  const sup = (await call('POST', '/api/login', null, { company: 'caldin', username: 'sup.parcial', password: 'senha123' })).data;
+  const token = sup.token;
+  assert.deepEqual(sup.user.perms, ['relatorios'], 'perms devolvidas no login');
+
+  assert.equal((await call('GET', '/api/reports', token)).status, 200, 'tem relatórios');
+  assert.equal((await call('GET', '/api/reports', token)).data.tasks.notDone, null, 'não realizadas só com a permissão');
+  assert.equal((await call('POST', '/api/admin/items', token, { sector: 'cozinha', kind: 'estoque', name: 'Teste perm', days: [0], unit: 'unidade', cost: 1 })).status, 403, 'sem permissão de itens');
+  assert.equal((await call('GET', '/api/camara/alertas', token)).status, 403, 'sem permissão de câmara');
+  assert.equal((await call('GET', '/api/admin/presenca?date=' + new Date().toISOString().slice(0, 10), token)).status, 403, 'sem permissão de presença');
+
+  // Administrador libera "itens" e tira "relatórios"
+  const id = (await call('GET', '/api/admin/users', caldinAdmin)).data.users.find((u) => u.username === 'sup.parcial').id;
+  const edita = await call('PUT', `/api/admin/users/${id}`, caldinAdmin, {
+    name: 'Supervisor Parcial', role: 'supervisor', sectors: ['cozinha'], perms: ['itens'], active: true,
+  });
+  assert.equal(edita.status, 200);
+  assert.equal((await call('POST', '/api/admin/items', token, { sector: 'cozinha', kind: 'estoque', name: 'Teste perm', days: [0], unit: 'unidade', cost: 1 })).status, 201, 'agora pode cadastrar item');
+  assert.equal((await call('GET', '/api/reports', token)).status, 403, 'relatórios foram retirados');
+  const me = (await call('GET', '/api/me', token)).data.user;
+  assert.deepEqual(me.perms, ['itens']);
+
+  // Administrador tem tudo, sem lista de permissões; funcionário não tem nenhuma
+  assert.equal((await call('GET', '/api/reports', caldinAdmin)).status, 200);
+  assert.equal((await call('GET', '/api/reports', joao)).status, 403, 'funcionário não vê relatórios');
+});
+
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.10.0');
+  assert.equal(r.data.version, '2.11.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.10.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.11.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {

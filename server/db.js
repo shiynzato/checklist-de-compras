@@ -170,6 +170,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS phone TEXT NOT NULL DEFAULT '';
 -- Horário de trabalho de cada pessoa (ex.: manhã 07:00 às 15:00; tarde 16:00 às 23:00). Vazio = sem horário
 ALTER TABLE users ADD COLUMN IF NOT EXISTS shift_in TEXT NOT NULL DEFAULT '';
 ALTER TABLE users ADD COLUMN IF NOT EXISTS shift_out TEXT NOT NULL DEFAULT '';
+-- Permissões do supervisor (o administrador escolhe; o padrão é o mesmo de SUPERVISOR_DEFAULT_PERMS)
+ALTER TABLE users ADD COLUMN IF NOT EXISTS perms TEXT NOT NULL DEFAULT 'itens,precos,relatorios,tarefas,avisos,camara';
 
 -- Presença (uso interno do administrador): freelancers e registro de quem esteve na empresa em cada dia
 CREATE TABLE IF NOT EXISTS freelancers (

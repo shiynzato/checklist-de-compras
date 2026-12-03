@@ -18,8 +18,8 @@ function visibleTo(user, n) {
   return !n.sector || user.sectors.includes(n.sector);
 }
 
-function registerNoticeRoutes(app, { pool, auth, requireRole, requireCompany, audit }) {
-  const manager = requireRole('admin', 'supervisor');
+function registerNoticeRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit }) {
+  const manager = requirePerm('avisos');
 
   // Avisos que a pessoa ainda não leu (aparecem ao entrar no sistema)
   app.get('/api/notices/pending', auth, async (req, res) => {

@@ -21,6 +21,7 @@ const { registerNoticeRoutes } = require('./avisos');
 const { registerPresencaRoutes, readPhoto, cleanTime } = require('./presenca');
 const { registerCamaraRoutes } = require('./camara');
 const { UNITS } = require('./custos');
+const { parsePerms, cleanPerms, hasPerm } = require('./permissions');
 const { version: APP_VERSION } = require('../package.json');
 
 // Admin e supervisor veem tudo da empresa; supervisor não gerencia usuários nem registros
@@ -83,6 +84,7 @@ function publicUser(u) {
     companyName: u.company_name ?? u.companyName ?? null,
     sectors: Array.isArray(u.sectors) ? u.sectors : parseSectors(u.sectors),
     canBuy: !!(u.can_buy ?? u.canBuy),
+    perms: Array.isArray(u.perms) ? u.perms : parsePerms(u.perms),
   };
 }
 
@@ -122,7 +124,7 @@ function createApp({ pool }) {
     const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     if (!token) throw httpError(401, 'Não autenticado');
     const { rows } = await pool.query(
-      `SELECT u.id, u.company_id, u.username, u.name, u.role, u.sectors, u.can_buy, u.active,
+      `SELECT u.id, u.company_id, u.username, u.name, u.role, u.sectors, u.can_buy, u.active, u.perms,
               c.name AS company_name, c.active AS company_active
          FROM sessions s
          JOIN users u ON u.id = s.user_id
@@ -142,6 +144,7 @@ function createApp({ pool }) {
       role: r.role,
       sectors: parseSectors(r.sectors),
       canBuy: SEES_ALL.includes(r.role) || r.can_buy,
+      perms: parsePerms(r.perms),
       companyName: r.company_name,
       token,
     };
@@ -150,6 +153,10 @@ function createApp({ pool }) {
 
   const requireRole = (...roles) => (req, res, next) =>
     roles.includes(req.user.role) ? next() : next(httpError(403, 'Sem permissão para esta ação'));
+
+  // Permissão específica (admin tem todas; supervisor só as que o administrador liberou)
+  const requirePerm = (key) => (req, res, next) =>
+    hasPerm(req.user, key) ? next() : next(httpError(403, 'Sem permissão para esta ação'));
 
   const requireCompany = (req) => {
     if (!req.user.companyId) throw httpError(403, 'Esta área é só para empresas');
@@ -527,7 +534,7 @@ function createApp({ pool }) {
     return { sector, kind, name, group, minimum, days: days.length ? daysToMask(days) : ALL_DAYS, assignedUserId, unit, cost: Math.round(cost * 10000) / 10000 };
   }
 
-  app.get('/api/admin/items', auth, requireRole(...SEES_ALL), async (req, res) => {
+  app.get('/api/admin/items', auth, requirePerm('itens'), async (req, res) => {
     const { rows } = await pool.query(
       `SELECT i.*, u.name AS assigned_user_name
          FROM items i LEFT JOIN users u ON u.id = i.assigned_user_id
@@ -535,30 +542,41 @@ function createApp({ pool }) {
         ORDER BY i.sector, i.sort_order, i.name`,
       [req.user.companyId]
     );
-    res.json({ items: rows.map(itemRow), sectors: SECTORS });
+    // Custo dos itens só para quem tem a permissão de preços
+    const precos = hasPerm(req.user, 'precos');
+    res.json({
+      items: rows.map((r) => {
+        const o = itemRow(r);
+        if (!precos) delete o.cost;
+        return o;
+      }),
+      sectors: SECTORS,
+    });
   });
 
-  app.post('/api/admin/items', auth, requireRole(...SEES_ALL), async (req, res) => {
+  app.post('/api/admin/items', auth, requirePerm('itens'), async (req, res) => {
     const v = await validateItem(req.user.companyId, req.body);
     const { rows } = await pool.query(
       `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order, unit, cost)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
-         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0), $10, $11)
+         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0), $10, COALESCE($11::numeric, 0))
        RETURNING id`,
-      [newId(), req.user.companyId, v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, v.unit, v.cost]
+      // Sem a permissão de preços, o custo não é gravado (fica 0 em item novo)
+      [newId(), req.user.companyId, v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null]
     );
     await audit(req.user, 'item_criado', v.name);
     res.status(201).json({ id: rows[0].id });
   });
 
-  app.put('/api/admin/items/:id', auth, requireRole(...SEES_ALL), async (req, res) => {
+  app.put('/api/admin/items/:id', auth, requirePerm('itens'), async (req, res) => {
     const v = await validateItem(req.user.companyId, req.body);
     const active = req.body.active !== false;
     const { rowCount } = await pool.query(
       `UPDATE items SET sector=$1, group_name=$2, kind=$3, name=$4, minimum=$5, days=$6,
-                        assigned_user_id=$7, active=$8, unit=$11, cost=$12
+                        assigned_user_id=$7, active=$8, unit=$11, cost=COALESCE($12::numeric, cost)
         WHERE id=$9 AND company_id=$10`,
-      [v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, active, req.params.id, req.user.companyId, v.unit, v.cost]
+      // Sem a permissão de preços, o custo atual é mantido
+      [v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, active, req.params.id, req.user.companyId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null]
     );
     if (!rowCount) throw httpError(404, 'Item não encontrado');
     await audit(req.user, active ? 'item_editado' : 'item_desativado', v.name);
@@ -566,7 +584,7 @@ function createApp({ pool }) {
   });
 
   // Exclui o item. Se ele faz parte de alguma ficha técnica, não apaga (primeiro tire da ficha).
-  app.delete('/api/admin/items/:id', auth, requireRole(...SEES_ALL), async (req, res) => {
+  app.delete('/api/admin/items/:id', auth, requirePerm('itens'), async (req, res) => {
     requireCompany(req);
     const { rows } = await pool.query('SELECT name FROM items WHERE id = $1 AND company_id = $2', [
       req.params.id,
@@ -593,6 +611,7 @@ function createApp({ pool }) {
     role: r.role,
     sectors: parseSectors(r.sectors),
     canBuy: r.can_buy,
+    perms: parsePerms(r.perms),
     active: r.active,
     address: r.address || '',
     phone: r.phone || '',
@@ -604,7 +623,7 @@ function createApp({ pool }) {
   // Supervisor pode ver a lista (para atribuir tarefas), mas só o administrador cria ou edita usuários
   app.get('/api/admin/users', auth, requireRole(...SEES_ALL), async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT id, username, name, role, sectors, can_buy, active, address, phone, shift_in, shift_out, (photo <> '') AS has_photo
+      `SELECT id, username, name, role, sectors, can_buy, perms, active, address, phone, shift_in, shift_out, (photo <> '') AS has_photo
          FROM users WHERE company_id = $1 AND role IN ('admin','supervisor','user') ORDER BY name`,
       [req.user.companyId]
     );
@@ -626,7 +645,9 @@ function createApp({ pool }) {
     const photo = readPhoto(body);
     const shiftIn = cleanTime(body.shiftIn);
     const shiftOut = cleanTime(body.shiftOut);
-    const out = { name, role, sectors: sectors.join(','), canBuy, address, phone, shiftIn, shiftOut, photo };
+    // Só supervisor tem permissões escolhidas; administrador tem tudo e funcionário nenhuma
+    const perms = role === 'supervisor' ? cleanPerms(body.perms).join(',') : '';
+    const out = { name, role, sectors: sectors.join(','), canBuy, address, phone, shiftIn, shiftOut, photo, perms };
     if (creating) {
       out.username = String(body.username || '').trim().toLowerCase();
       if (!USERNAME_RE.test(out.username)) {
@@ -646,9 +667,9 @@ function createApp({ pool }) {
     const v = validateUser(req.body, { creating: true });
     try {
       const { rows } = await pool.query(
-        `INSERT INTO users (id, company_id, username, name, password_hash, role, sectors, can_buy, address, phone, shift_in, shift_out, photo, photo_consent_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, CASE WHEN $13 = '' THEN NULL ELSE now() END) RETURNING id`,
-        [newId(), req.user.companyId, v.username, v.name, v.passwordHash, v.role, v.sectors, v.canBuy, v.address, v.phone, v.shiftIn, v.shiftOut, v.photo.photo]
+        `INSERT INTO users (id, company_id, username, name, password_hash, role, sectors, can_buy, address, phone, shift_in, shift_out, photo, photo_consent_at, perms)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, CASE WHEN $13 = '' THEN NULL ELSE now() END, $14) RETURNING id`,
+        [newId(), req.user.companyId, v.username, v.name, v.passwordHash, v.role, v.sectors, v.canBuy, v.address, v.phone, v.shiftIn, v.shiftOut, v.photo.photo, v.perms]
       );
       await audit(req.user, 'usuario_criado', v.username);
       res.status(201).json({ id: rows[0].id });
@@ -671,9 +692,10 @@ function createApp({ pool }) {
                         address = $9, phone = $10,
                         shift_in = $13, shift_out = $14,
                         photo = CASE WHEN $11 THEN $12 ELSE photo END,
-                        photo_consent_at = CASE WHEN $11 THEN (CASE WHEN $12 = '' THEN NULL ELSE now() END) ELSE photo_consent_at END
+                        photo_consent_at = CASE WHEN $11 THEN (CASE WHEN $12 = '' THEN NULL ELSE now() END) ELSE photo_consent_at END,
+                        perms = $15
         WHERE id=$7 AND company_id=$8 AND role IN ('admin','supervisor','user')`,
-      [v.name, v.role, v.sectors, v.canBuy, active, v.passwordHash || null, req.params.id, req.user.companyId, v.address, v.phone, v.photo.set, v.photo.photo, v.shiftIn, v.shiftOut]
+      [v.name, v.role, v.sectors, v.canBuy, active, v.passwordHash || null, req.params.id, req.user.companyId, v.address, v.phone, v.photo.set, v.photo.photo, v.shiftIn, v.shiftOut, v.perms]
     );
     if (!rowCount) throw httpError(404, 'Usuário não encontrado');
     if (v.passwordHash) {
@@ -770,16 +792,16 @@ function createApp({ pool }) {
   });
 
   // ---------- câmara fria: temperatura, lotes, contagem, manutenção e alertas ----------
-  registerCamaraRoutes(app, { pool, auth, requireRole, requireCompany, audit });
+  registerCamaraRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit });
 
   // ---------- presença (somente administrador) ----------
-  registerPresencaRoutes(app, { pool, auth, requireRole, requireCompany, audit });
+  registerPresencaRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit });
 
   // ---------- avisos com confirmação de leitura ----------
-  registerNoticeRoutes(app, { pool, auth, requireRole, requireCompany, audit });
+  registerNoticeRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit });
 
   // ---------- fichas técnicas ----------
-  registerFichaRoutes(app, { pool, auth, requireRole, requireCompany, audit });
+  registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit });
 
   // ---------- aba Sobre (administrador): versão e histórico de alterações ----------
   app.get('/api/about', auth, requireRole('admin'), (req, res) => {
@@ -787,7 +809,7 @@ function createApp({ pool }) {
   });
 
   // ---------- tarefas, alertas e relatórios ----------
-  registerTaskRoutes(app, { pool, auth, requireRole, requireCompany, audit });
+  registerTaskRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit });
 
   // ---------- erros ----------
   app.use((req, res) => res.status(404).json({ error: 'Não encontrado' }));
