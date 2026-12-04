@@ -193,6 +193,12 @@ input, select, textarea, button { font-family: var(--font); }
 .item.compact .btns .btn { flex: 0 0 auto; min-height: 36px; padding: 6px 12px; font-size: .85rem; }
 .item.compact .btns .btn.icon-btn { min-width: 44px; padding: 6px 10px; }
 .item.compact .extra, .item.compact .who { flex: 0 0 100%; margin-top: 0; }
+.item.compact.clickable { cursor: pointer; }
+.purchase-detail {
+  flex: 0 0 100%; display: grid; gap: 3px; font-size: .8rem; color: var(--muted);
+  border-top: 1px dashed var(--line); padding-top: 6px;
+}
+.purchase-detail b { color: var(--text); }
 
 .tag {
   display: inline-block; font-size: .72rem; font-weight: 600; letter-spacing: .01em; padding: 3px 9px; border-radius: 999px;

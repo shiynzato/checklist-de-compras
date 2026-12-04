@@ -426,6 +426,27 @@ function sectorLabel(key) {
   return SECTOR_NAMES[key] || key;
 }
 
+// Uma linha por pedido. Quem pediu e quando só aparecem ao tocar no item.
+function purchaseRow(p) {
+  const open = S.purchaseOpen === p.checkId;
+  const detail = open
+    ? `<div class="purchase-detail">
+         ${p.qty ? `<div>Quantidade: <b>${esc(p.qty)}</b></div>` : ''}
+         ${p.note ? `<div>Observação: ${esc(p.note)}</div>` : ''}
+         ${p.minimum ? `<div>Mínimo: ${esc(p.minimum)}</div>` : ''}
+         <div>Grupo: ${esc(p.group || '—')}</div>
+         <div>Pedido por <b>${esc(p.requestedBy || '—')}</b> em ${fmtDate(p.date)}</div>
+         ${p.sentAt ? `<div>Enviado pelo WhatsApp em ${fmtDateTime(p.sentAt)}</div>` : ''}
+       </div>`
+    : '';
+  return `
+  <article class="item compact clickable st-comprar ${open ? 'open' : ''}" data-act="purchaseToggle" data-id="${p.checkId}">
+    <div class="name">${esc(p.name)}${p.qty ? ` <span class="min-chip">${esc(p.qty)}</span>` : ''}${p.sentAt ? ' <span class="tag orange">Enviado</span>' : ''}</div>
+    ${S.user.canBuy ? `<div class="btns"><button class="btn ok icon-btn" data-act="bought" data-id="${p.checkId}" aria-label="Comprado" title="Comprado">OK</button></div>` : ''}
+    ${detail}
+  </article>`;
+}
+
 function viewPurchases() {
   const d = S.purchases;
   if (!d) return '<p class="muted pad">Carregando pedidos…</p>';
@@ -440,14 +461,7 @@ function viewPurchases() {
   ${list.length ? groupBy(list, (p) => p.sector).map(([sector, rows]) => `
     <section class="group">
       <h3>${esc(sectorLabel(sector))} <span>${rows.length}</span></h3>
-      ${rows.map((p) => `
-        <article class="item st-comprar">
-          <div class="name">${esc(p.name)} ${p.sentAt ? `<span class="tag orange">Enviado ${fmtDateTime(p.sentAt)}</span>` : ''}</div>
-          ${p.minimum ? `<div class="min">Mínimo: ${esc(p.minimum)}</div>` : ''}
-          ${p.qty || p.note ? `<div class="extra-text">Qtd.: <b>${esc(p.qty || '—')}</b>${p.note ? ` · ${esc(p.note)}` : ''}</div>` : ''}
-          <div class="who">${esc(p.group)} · pedido por ${esc(p.requestedBy || '—')} em ${fmtDate(p.date)}</div>
-          ${S.user.canBuy ? `<div class="btns"><button class="btn ok" data-act="bought" data-id="${p.checkId}">✔ Comprado</button></div>` : ''}
-        </article>`).join('')}
+      ${rows.map((p) => purchaseRow(p)).join('')}
     </section>`).join('')
     : '<div class="card pad center">Nenhum pedido em aberto. 🎉</div>'}
   ${feedbackBlock()}
@@ -796,6 +810,12 @@ const ACT = {
       note: next === 'comprar' ? item.note : '',
     });
     await loadTab();
+    render();
+  },
+
+  // Toca no item: abre ou fecha os detalhes (quem pediu e quando)
+  purchaseToggle: (el) => {
+    S.purchaseOpen = S.purchaseOpen === el.dataset.id ? null : el.dataset.id;
     render();
   },
 

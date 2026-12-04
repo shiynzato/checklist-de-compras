@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.15.0',
+    date: '2026-12-03',
+    time: '20:00',
+    changes: [
+      'Compras: cada pedido em uma linha só, com fonte menor e botão OK pequeno à direita.',
+      'Quem pediu e quando só aparecem ao tocar no item.',
+    ],
+  },
+  {
     version: '2.14.0',
     date: '2026-12-03',
     time: '19:00',
