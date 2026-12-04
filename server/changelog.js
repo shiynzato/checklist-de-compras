@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.16.0',
+    date: '2026-12-04',
+    time: '09:00',
+    changes: [
+      'Cada tela tem "Como usar esta tela" no topo, com explicação curta e prática (fica recolhido até ser aberto).',
+      'Transição suave ao trocar de aba, toque mais firme nos botões e opção para reduzir movimento.',
+    ],
+  },
+  {
     version: '2.15.0',
     date: '2026-12-03',
     time: '20:00',

@@ -595,6 +595,36 @@ const VIEWS = {
 };
 
 // ---------- render ----------
+// Dicas de cada aba: explicam, em linguagem simples, para que serve a tela.
+// Ficam recolhidas no topo ("Como usar esta tela") para não atrapalhar o uso.
+const HOWTO = {
+  hoje: 'Esta é a sua tela inicial. Aqui aparece o que é seu para hoje, com as tarefas do dia primeiro. Toque no círculo ao lado da tarefa quando ela estiver feita. Pendências de dias anteriores ficam no bloco “Atrasadas”. Os recados do dia aparecem destacados no topo.',
+  checklist: 'Escolha o setor no topo. Para cada item, toque em ✓ Tem se ele estiver no lugar, ou em 🛒 Comprar se precisa repor (escreva a quantidade). Para achar um produto rápido, use a busca. Quando terminar, toque em “Revisar e confirmar solicitação” para enviar o pedido de compras.',
+  purchases: 'Lista do que precisa ser comprado. Toque no item para ver quem pediu e quando. Quem compra toca em OK depois de comprar. O botão “Enviar WhatsApp” manda a lista para quem vai às compras.',
+  painel: 'Acompanhe as tarefas da equipe e os alertas. “Nova tarefa” cria uma tarefa para uma pessoa ou um setor. “Recados do dia” são avisos que aparecem para a equipe nos dias que você escolher.',
+  items: 'Cadastre os produtos que aparecem no checklist, separados por setor. “Novo item” inclui um produto. Para tirar um item da lista sem apagar o histórico, desmarque “ativo”.',
+  reports: 'Escolha o período (de / até) e toque em “Gerar relatório”. Em Tarefas, use o filtro Feitas ou Pendentes. Dá para compartilhar ou imprimir o relatório.',
+  camara: 'Registre a temperatura da câmara fria duas vezes ao dia (almoço e noite). Se estiver fora da faixa, aparece em vermelho. Lotes, contagem e manutenção também ficam aqui.',
+  presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
+  users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas.',
+  logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
+  account: 'Aqui você troca a sua senha. Se tiver dúvida sobre o sistema, procure o administrador.',
+};
+
+function howTo(tab) {
+  const text = HOWTO[tab];
+  if (!text) return '';
+  const open = S.howOpen && S.howOpen[tab] ? 'open' : '';
+  return `<details class="howto" ${open}><summary>ℹ️ Como usar esta tela</summary><p>${esc(text)}</p></details>`;
+}
+
+// Guarda se a dica ficou aberta, para ela não fechar sozinha a cada toque
+document.addEventListener('toggle', (e) => {
+  if (!e.target.matches || !e.target.matches('details.howto')) return;
+  S.howOpen = S.howOpen || {};
+  S.howOpen[S.tab] = e.target.open;
+}, true);
+
 function render() {
   const app = $('#app');
   if (!S.user) {
@@ -603,6 +633,9 @@ function render() {
   }
   const tabs = tabsFor(S.user);
   const view = VIEWS[S.tab] || viewChecklist;
+  // Transição suave só ao trocar de aba (não a cada toque que redesenha a tela)
+  const enter = S.lastTab !== S.tab;
+  S.lastTab = S.tab;
   app.innerHTML = `
     <header class="top">
       <div class="brand">
@@ -610,7 +643,7 @@ function render() {
         <span>${esc(S.user.name)}</span>
       </div>
     </header>
-    <main class="content">${view()}</main>
+    <main class="content ${enter ? 'page-enter' : ''}">${howTo(S.tab)}${view()}</main>
     <nav class="bottom" aria-label="Menu">
       ${tabs.map(([key, label, icon]) => `
         <button class="${S.tab === key ? 'on' : ''}" data-act="tab" data-tab="${key}">
