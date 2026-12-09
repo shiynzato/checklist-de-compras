@@ -183,9 +183,14 @@ async function loadTab(tab = S.tab) {
       if (S.user.role === 'admin') S.about = await api('GET', '/api/about');
       break;
     case 'hoje': {
-      const [mine, msgs] = await Promise.all([api('GET', '/api/tasks/mine'), api('GET', '/api/messages/today')]);
+      const [mine, msgs, bomDia] = await Promise.all([
+        api('GET', '/api/tasks/mine'),
+        api('GET', '/api/messages/today'),
+        api('GET', '/api/bom-dia'),
+      ]);
       S.mine = mine;
       S.msgs = msgs.messages;
+      S.bomDia = bomDia;
       break;
     }
     case 'sobre':
@@ -1225,6 +1230,19 @@ function lateCard(g) {
   </div>`;
 }
 
+// Mensagem de bom dia do dia: incentivo e a passagem bíblica de apoio (livro, capítulo e versículo)
+function bomDiaCard() {
+  const b = S.bomDia;
+  if (!b || !b.ref) return '';
+  return `
+  <section class="bom-dia">
+    <div class="bom-dia-title">☀️ Bom dia</div>
+    <p class="bom-dia-msg">${esc(b.mensagem)}</p>
+    <blockquote class="bom-dia-verse">“${esc(b.texto)}”</blockquote>
+    <div class="bom-dia-ref">📖 ${esc(b.ref)}</div>
+  </section>`;
+}
+
 function viewHoje() {
   const d = S.mine;
   if (!d) return '<p class="muted pad">Carregando seu dia…</p>';
@@ -1250,6 +1268,7 @@ function viewHoje() {
     </div>
   </section>
 
+  ${bomDiaCard()}
   ${msgs.map((m) => `
     <section class="notice-day">
       <div class="notice-day-title">📢 Recado do dia</div>

@@ -383,6 +383,20 @@ input, select, textarea, button { font-family: var(--font); }
 .hello-bar > div { height: 100%; background: #fff; border-radius: 999px; transition: width .4s ease; }
 .hello-count { margin-top: 6px; font-size: .9rem; font-weight: 600; }
 
+/* ----- Bom dia: mensagem e versículo do dia ----- */
+.bom-dia {
+  margin: 12px 0; padding: 16px 18px; border-radius: var(--radius); background: var(--card);
+  border: 1px solid var(--line); box-shadow: var(--shadow);
+  background-image: linear-gradient(135deg, var(--primary-soft), transparent 70%);
+}
+.bom-dia-title { font-size: .8rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: var(--primary); }
+.bom-dia-msg { margin: 6px 0 8px; font-size: 1.02rem; font-weight: 600; line-height: 1.45; }
+.bom-dia-verse {
+  margin: 0; padding: 8px 12px; border-left: 3px solid var(--primary); font-style: italic;
+  font-size: .92rem; color: var(--muted); line-height: 1.5;
+}
+.bom-dia-ref { margin-top: 8px; font-size: .82rem; font-weight: 700; color: var(--text); }
+
 .notice-day {
   margin: 12px 0; padding: 14px 16px; border-radius: var(--radius); background: var(--card);
   border: 1px solid var(--line); border-left: 6px solid #f59e0b; box-shadow: var(--shadow);

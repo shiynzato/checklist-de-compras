@@ -15,6 +15,7 @@ const {
 } = require('./constants');
 const { TEMPLATE } = require('./template');
 const { registerTaskRoutes, todayISO: todayBrasilia } = require('./tasks');
+const { dayNumber } = require('./versiculos');
 const { CHANGELOG } = require('./changelog');
 const { registerFichaRoutes } = require('./fichas');
 const { registerNoticeRoutes } = require('./avisos');
@@ -810,6 +811,26 @@ function createApp({ pool }) {
 
   // ---------- tarefas, alertas e relatórios ----------
   registerTaskRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit });
+
+  // Mensagem de bom dia: versículo e incentivo do dia, lidos do banco (um diferente por dia)
+  app.get('/api/bom-dia', auth, async (req, res) => {
+    const date = isValidDate(req.query.date) ? req.query.date : todayISO();
+    const { rows } = await pool.query(
+      'SELECT livro, capitulo, versiculos, texto, mensagem FROM versiculos_do_dia ORDER BY posicao'
+    );
+    if (!rows.length) return res.json({ date, ref: null });
+    const n = rows.length;
+    const v = rows[((dayNumber(date) % n) + n) % n];
+    res.json({
+      date,
+      ref: `${v.livro} ${v.capitulo}:${v.versiculos}`,
+      livro: v.livro,
+      capitulo: v.capitulo,
+      versiculos: v.versiculos,
+      texto: v.texto,
+      mensagem: v.mensagem,
+    });
+  });
 
   // ---------- erros ----------
   app.use((req, res) => res.status(404).json({ error: 'Não encontrado' }));

@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.17.0',
+    date: '2026-12-09',
+    time: '10:00',
+    changes: [
+      'Bom dia: todos os dias a tela inicial mostra uma mensagem de incentivo com passagem bíblica (livro, capítulo e versículo).',
+      'Banco de versículos gravado no sistema; cada dia traz um versículo diferente do anterior.',
+    ],
+  },
+  {
     version: '2.16.0',
     date: '2026-12-04',
     time: '09:00',

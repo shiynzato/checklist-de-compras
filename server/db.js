@@ -5,7 +5,20 @@ const { Pool, types } = require('pg');
 // Datas (tipo DATE) voltam como texto 'YYYY-MM-DD' em vez de Date com fuso.
 types.setTypeParser(1082, (v) => v);
 
+const { seedVersiculos } = require('./versiculos');
+
 const SCHEMA = `
+-- Banco da mensagem de bom dia: um versículo e uma mensagem de incentivo por dia (gravado ao iniciar)
+CREATE TABLE IF NOT EXISTS versiculos_do_dia (
+  ref        TEXT PRIMARY KEY,
+  posicao    INT NOT NULL,
+  livro      TEXT NOT NULL,
+  capitulo   INT NOT NULL,
+  versiculos TEXT NOT NULL,
+  texto      TEXT NOT NULL,
+  mensagem   TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS companies (
   id          TEXT PRIMARY KEY,
   name        TEXT NOT NULL,
@@ -341,6 +354,7 @@ function createPool(connectionString, { max = 10 } = {}) {
 
 async function migrate(pool) {
   await pool.query(SCHEMA);
+  await seedVersiculos(pool);
 }
 
 module.exports = { createPool, migrate };
