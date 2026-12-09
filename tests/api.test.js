@@ -664,6 +664,18 @@ test('relatório de tarefas: período próprio e filtro feitas / pendentes', asy
   assert.equal((await call('GET', url('todas'), joao)).status, 403, 'funcionário não vê relatórios');
 });
 
+test('Meu dia: administrador vê só o que é dele; tarefa de outro funcionário fica na Gestão', async () => {
+  const hoje = todayISO();
+  const criada = await call('POST', '/api/admin/tasks', caldinAdmin, { title: 'Só do João (teste meu dia)', startDate: hoje, recurrence: 'none', assignedUserId: joaoUserId });
+  assert.equal(criada.status, 201);
+  const meuDiaAdmin = (await call('GET', `/api/tasks/mine?date=${hoje}`, caldinAdmin)).data.tasks;
+  assert.ok(!meuDiaAdmin.some((t) => t.title === 'Só do João (teste meu dia)'), 'admin não vê no Meu dia a tarefa de outra pessoa');
+  const meuDiaJoao = (await call('GET', `/api/tasks/mine?date=${hoje}`, joao)).data.tasks;
+  assert.ok(meuDiaJoao.some((t) => t.title === 'Só do João (teste meu dia)'), 'o funcionário vê a própria tarefa');
+  const gestao = (await call('GET', `/api/tasks/board?date=${hoje}`, caldinAdmin)).data.tasks;
+  assert.ok(gestao.some((t) => t.title === 'Só do João (teste meu dia)' && t.assignedName), 'a Gestão mostra para quem foi');
+});
+
 test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem referências repetidas', async () => {
   const { VERSICULOS } = require('../server/versiculos');
   const refs = VERSICULOS.map((v) => `${v[0]} ${v[1]}:${v[2]}`);
@@ -681,11 +693,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.17.0');
+  assert.equal(r.data.version, '2.18.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.17.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.18.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {

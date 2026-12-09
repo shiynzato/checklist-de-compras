@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.18.0',
+    date: '2026-12-09',
+    time: '11:00',
+    changes: [
+      'Meu dia: "Para fazer hoje" mostra só o que foi designado para a própria pessoa (ou ao seu setor, quando a tarefa não tem pessoa), inclusive para administrador e supervisor.',
+      'Tarefas de outros funcionários ficam na Gestão, com o nome de quem recebeu.',
+    ],
+  },
+  {
     version: '2.17.0',
     date: '2026-12-09',
     time: '10:00',

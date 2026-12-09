@@ -55,6 +55,13 @@ function taskOccursOn(task, date) {
 }
 
 // Quem pode ver/atualizar a tarefa: a pessoa atribuída, ou quem é do setor (se não tiver pessoa)
+// "Meu dia": só o que foi designado para a própria pessoa (ou, sem pessoa definida, ao seu setor).
+// Vale para todos, inclusive administrador e supervisor, que veem o resto na Gestão.
+function isMine(user, task) {
+  if (task.assignedUserId) return task.assignedUserId === user.id;
+  return !task.personal && !!task.sector && user.sectors.includes(task.sector);
+}
+
 function canSeeTask(user, task) {
   // Lembrete pessoal: só a própria pessoa vê (nem o administrador)
   if (task.personal) return task.assignedUserId === user.id;
@@ -171,13 +178,13 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requirePerm, require
     requireCompany(req);
     const date = isValidDate(req.query.date) ? req.query.date : todayISO();
     const today = todayISO();
-    const occ = (await loadOccurrences(pool, req.user.companyId, date, date)).filter((o) => canSeeTask(req.user, o));
-    // Pendências de dias anteriores: da equipe, nos últimos 7 dias; lembretes pessoais, até serem feitos
+    const occ = (await loadOccurrences(pool, req.user.companyId, date, date)).filter((o) => isMine(req.user, o));
+    // Pendências de dias anteriores: da pessoa, nos últimos 7 dias; lembretes pessoais, até serem feitos
     const late = (o) => o.status !== 'feito' && o.status !== 'nao_realizado' && (!o.endDate || o.dueDate === o.endDate);
     const recent = (await loadOccurrences(pool, req.user.companyId, addDays(today, -ALERT_WINDOW_DAYS), addDays(today, -1)))
-      .filter((o) => !o.personal && canSeeTask(req.user, o) && late(o));
+      .filter((o) => !o.personal && isMine(req.user, o) && late(o));
     const mineOld = (await loadOccurrences(pool, req.user.companyId, addDays(today, -365), addDays(today, -1)))
-      .filter((o) => o.personal && canSeeTask(req.user, o) && late(o));
+      .filter((o) => o.personal && isMine(req.user, o) && late(o));
     res.json({ date, tasks: occ, overdue: [...recent, ...mineOld] });
   });
 
