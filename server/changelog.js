@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.19.0',
+    date: '2026-12-10',
+    time: '09:00',
+    changes: [
+      'Compras: cada item tem uma categoria (embalagens, mercado, limpeza, bebidas, carnes e frios, hortifruti, outros). Itens antigos ficam em "mercado": revise em Itens.',
+      'Lista de compras separada em "Comprar no mercado" e "Pedir para entregar", por categoria.',
+      'WhatsApp: a lista sai organizada por categoria, com o que vai ao mercado primeiro e o que é para entregar depois.',
+      'Já comprado: os itens comprados saem da lista e ficam por 7 dias em "Já comprado", com opção de desfazer.',
+    ],
+  },
+  {
     version: '2.18.0',
     date: '2026-12-09',
     time: '11:00',

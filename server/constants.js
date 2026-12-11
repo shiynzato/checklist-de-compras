@@ -28,7 +28,22 @@ function maskToDays(mask) {
 
 const KINDS = ['estoque', 'tarefa']; // estoque = tem/comprar; tarefa = feito
 
+// Categorias da lista de compras (ordem do WhatsApp).
+// via 'mercado' = quem compra vai ao mercado; 'entrega' = pedir para o fornecedor entregar.
+const PURCHASE_CATEGORIES = [
+  { key: 'embalagens', label: 'Embalagens', via: 'mercado' },
+  { key: 'mercado', label: 'Mercado', via: 'mercado' },
+  { key: 'limpeza', label: 'Limpeza', via: 'mercado' },
+  { key: 'bebidas', label: 'Bebidas', via: 'entrega' },
+  { key: 'carnes', label: 'Carnes e frios', via: 'entrega' },
+  { key: 'hortifruti', label: 'Hortifruti', via: 'entrega' },
+  { key: 'outros', label: 'Outros', via: 'mercado' },
+];
+const PURCHASE_CAT_KEYS = PURCHASE_CATEGORIES.map((c) => c.key);
+
 module.exports = {
+  PURCHASE_CATEGORIES,
+  PURCHASE_CAT_KEYS,
   SECTORS,
   SECTOR_KEYS,
   WEEKDAYS,

@@ -8,6 +8,8 @@ const {
   SECTORS,
   SECTOR_KEYS,
   KINDS,
+  PURCHASE_CATEGORIES,
+  PURCHASE_CAT_KEYS,
   ALL_DAYS,
   dayBit,
   daysToMask,
@@ -349,7 +351,7 @@ function createApp({ pool }) {
       `SELECT x.* FROM (
          SELECT DISTINCT ON (c.item_id)
                 c.id AS check_id, c.item_id, c.check_date, c.status, c.qty, c.note,
-                c.checked_at, c.bought, c.sent_at, c.confirmed_at, i.name, i.group_name, i.sector, i.minimum, i.active,
+                c.checked_at, c.bought, c.sent_at, c.confirmed_at, i.name, i.group_name, i.sector, i.category, i.minimum, i.active,
                 u.name AS requested_by
            FROM checks c
            JOIN items i ON i.id = c.item_id
@@ -361,13 +363,43 @@ function createApp({ pool }) {
         ORDER BY x.sector, x.group_name, x.name`,
       [req.user.companyId]
     );
-    res.json({ purchases: rows.map(purchaseRow) });
+    res.json({ purchases: rows.map(purchaseRow), categories: PURCHASE_CATEGORIES });
+  });
+
+  // Comprados recentes (últimos 7 dias): ficam aqui até a pessoa desfazer, para não confundir o próximo pedido
+  app.get('/api/purchases/bought', auth, async (req, res) => {
+    requireCompany(req);
+    const { rows } = await pool.query(
+      `SELECT x.* FROM (
+         SELECT DISTINCT ON (c.item_id)
+                c.id AS check_id, c.item_id, c.check_date, c.status, c.qty, c.note, c.bought, c.bought_at,
+                c.checked_at, i.name, i.group_name, i.sector, i.category, i.active,
+                u.name AS requested_by, bu.name AS bought_by_name
+           FROM checks c
+           JOIN items i ON i.id = c.item_id
+           LEFT JOIN users u ON u.id = c.checked_by
+           LEFT JOIN users bu ON bu.id = c.bought_by
+          WHERE c.company_id = $1
+          ORDER BY c.item_id, c.check_date DESC, c.checked_at DESC
+       ) x
+        WHERE x.status = 'comprar' AND x.bought AND x.bought_at >= now() - interval '7 days'
+        ORDER BY x.bought_at DESC`,
+      [req.user.companyId]
+    );
+    res.json({
+      bought: rows.map((r) => ({
+        ...purchaseRow(r),
+        boughtAt: r.bought_at,
+        boughtBy: r.bought_by_name || null,
+      })),
+    });
   });
 
   const purchaseRow = (r) => ({
     checkId: r.check_id,
     itemId: r.item_id,
     sector: r.sector,
+    category: r.category || 'mercado',
     group: r.group_name,
     name: r.name,
     minimum: r.minimum,
@@ -506,6 +538,7 @@ function createApp({ pool }) {
     active: r.active,
     unit: r.unit || 'unidade',
     cost: Number(r.cost || 0),
+    category: r.category || 'mercado',
   });
 
   async function validateItem(companyId, body) {
@@ -519,6 +552,8 @@ function createApp({ pool }) {
     if (!SECTOR_KEYS.includes(sector)) throw httpError(400, 'Setor inválido');
     if (!KINDS.includes(kind)) throw httpError(400, 'Tipo inválido');
     if (!name) throw httpError(400, 'Informe o nome do item');
+    const category = String(body.category || 'mercado');
+    if (!PURCHASE_CAT_KEYS.includes(category)) throw httpError(400, 'Categoria inválida');
     if (assignedUserId) {
       const { rows } = await pool.query(
         'SELECT 1 FROM users WHERE id = $1 AND company_id = $2 AND role IN (\'admin\',\'supervisor\',\'user\')',
@@ -532,7 +567,7 @@ function createApp({ pool }) {
     if (!UNITS.includes(unit)) throw httpError(400, 'Unidade de medida inválida');
     if (!(cost >= 0) || cost > 999999) throw httpError(400, 'Custo inválido');
     // Sem dias da semana escolhidos, o item aparece todos os dias
-    return { sector, kind, name, group, minimum, days: days.length ? daysToMask(days) : ALL_DAYS, assignedUserId, unit, cost: Math.round(cost * 10000) / 10000 };
+    return { sector, kind, name, group, minimum, days: days.length ? daysToMask(days) : ALL_DAYS, assignedUserId, unit, category, cost: Math.round(cost * 10000) / 10000 };
   }
 
   app.get('/api/admin/items', auth, requirePerm('itens'), async (req, res) => {
@@ -552,18 +587,19 @@ function createApp({ pool }) {
         return o;
       }),
       sectors: SECTORS,
+      categories: PURCHASE_CATEGORIES,
     });
   });
 
   app.post('/api/admin/items', auth, requirePerm('itens'), async (req, res) => {
     const v = await validateItem(req.user.companyId, req.body);
     const { rows } = await pool.query(
-      `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order, unit, cost)
+      `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order, unit, cost, category)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
-         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0), $10, COALESCE($11::numeric, 0))
+         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0), $10, COALESCE($11::numeric, 0), $12)
        RETURNING id`,
       // Sem a permissão de preços, o custo não é gravado (fica 0 em item novo)
-      [newId(), req.user.companyId, v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null]
+      [newId(), req.user.companyId, v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null, v.category]
     );
     await audit(req.user, 'item_criado', v.name);
     res.status(201).json({ id: rows[0].id });
@@ -574,10 +610,10 @@ function createApp({ pool }) {
     const active = req.body.active !== false;
     const { rowCount } = await pool.query(
       `UPDATE items SET sector=$1, group_name=$2, kind=$3, name=$4, minimum=$5, days=$6,
-                        assigned_user_id=$7, active=$8, unit=$11, cost=COALESCE($12::numeric, cost)
+                        assigned_user_id=$7, active=$8, unit=$11, cost=COALESCE($12::numeric, cost), category=$13
         WHERE id=$9 AND company_id=$10`,
       // Sem a permissão de preços, o custo atual é mantido
-      [v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, active, req.params.id, req.user.companyId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null]
+      [v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, active, req.params.id, req.user.companyId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null, v.category]
     );
     if (!rowCount) throw httpError(404, 'Item não encontrado');
     await audit(req.user, active ? 'item_editado' : 'item_desativado', v.name);

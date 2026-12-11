@@ -664,6 +664,44 @@ test('relatório de tarefas: período próprio e filtro feitas / pendentes', asy
   assert.equal((await call('GET', url('todas'), joao)).status, 403, 'funcionário não vê relatórios');
 });
 
+test('compras: categoria do item, lista com categoria, "já comprado" e desfazer', async () => {
+  const hoje = todayISO();
+  const novo = await call('POST', '/api/admin/items', caldinAdmin, {
+    sector: 'cozinha', kind: 'estoque', name: 'Refrigerante teste (categoria)', group: '', minimum: '', days: [], assignedUserId: joaoUserId, category: 'bebidas',
+  });
+  assert.equal(novo.status, 201, JSON.stringify(novo.data));
+  const invalida = await call('POST', '/api/admin/items', caldinAdmin, {
+    sector: 'cozinha', kind: 'estoque', name: 'x', category: 'inexistente',
+  });
+  assert.equal(invalida.status, 400);
+
+  const admin = (await call('GET', '/api/admin/items', caldinAdmin)).data;
+  assert.ok(admin.categories.some((c) => c.key === 'bebidas' && c.via === 'entrega'));
+  const itemId = admin.items.find((i) => i.name === 'Refrigerante teste (categoria)').id;
+
+  assert.equal((await call('PUT', '/api/checks', joao, { itemId, date: hoje, status: 'comprar', qty: '2 caixas' })).status, 200);
+  assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 200);
+
+  const lista = (await call('GET', '/api/purchases', caldinAdmin)).data;
+  const pedido = lista.purchases.find((p) => p.itemId === itemId);
+  assert.ok(pedido, 'pedido aparece na lista de compras');
+  assert.equal(pedido.category, 'bebidas');
+  assert.ok(lista.categories.length >= 5, 'lista traz as categorias para montar o WhatsApp');
+
+  const baixa = await call('POST', `/api/purchases/${pedido.checkId}`, joao, { bought: true });
+  assert.equal(baixa.status, 200);
+  assert.ok(!(await call('GET', '/api/purchases', caldinAdmin)).data.purchases.some((p) => p.itemId === itemId), 'some da lista ao comprar');
+
+  const comprados = (await call('GET', '/api/purchases/bought', caldinAdmin)).data.bought;
+  const feito = comprados.find((p) => p.itemId === itemId);
+  assert.ok(feito, 'aparece em Já comprado');
+  assert.equal(feito.boughtBy, 'João Cozinha');
+
+  assert.equal((await call('POST', `/api/purchases/${pedido.checkId}`, joao, { bought: false })).status, 200);
+  assert.ok((await call('GET', '/api/purchases', caldinAdmin)).data.purchases.some((p) => p.itemId === itemId), 'desfazer devolve à lista');
+  assert.ok(!(await call('GET', '/api/purchases/bought', caldinAdmin)).data.bought.some((p) => p.itemId === itemId));
+});
+
 test('Meu dia: administrador vê só o que é dele; tarefa de outro funcionário fica na Gestão', async () => {
   const hoje = todayISO();
   const criada = await call('POST', '/api/admin/tasks', caldinAdmin, { title: 'Só do João (teste meu dia)', startDate: hoje, recurrence: 'none', assignedUserId: joaoUserId });
@@ -693,11 +731,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.18.0');
+  assert.equal(r.data.version, '2.19.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.18.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.19.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {

@@ -163,10 +163,16 @@ async function loadTab(tab = S.tab) {
       if (S.sub.checklist === 'fichas') return loadTab('fichas');
       S.data = await api('GET', `/api/checklist?date=${S.date}`);
       break;
-    case 'purchases':
-      S.purchases = await api('GET', '/api/purchases');
+    case 'purchases': {
+      const [pedidos, comprados] = await Promise.all([
+        api('GET', '/api/purchases'),
+        api('GET', '/api/purchases/bought'),
+      ]);
+      S.purchases = pedidos;
+      S.boughtRecent = comprados.bought;
       S.feedback = await api('GET', '/api/requests/feedback?days=7');
       break;
+    }
     case 'items':
       if (S.sub.items === 'fichas') return loadTab('fichas');
       S.items = await api('GET', '/api/admin/items');
@@ -411,17 +417,31 @@ function itemCard(i) {
   </article>`;
 }
 
+// Categorias na ordem do WhatsApp: primeiro o que vai ao mercado, depois o que pedir para entregar
+function purchaseCategories() {
+  return S.purchases?.categories || [];
+}
+
 function purchaseText() {
   const list = S.purchases?.purchases || [];
-  const lines = [`Pedido de compras - ${fmtDate(todayISO())}`, ''];
-  for (const [sector, rows] of groupBy(list, (p) => p.sector)) {
-    lines.push(`*${sectorLabel(sector)}*`);
-    for (const p of rows) {
-      const extra = [p.qty, p.note].filter(Boolean).join(' - ');
-      lines.push(`- ${p.name}${extra ? ` (${extra})` : ''}`);
+  const cats = purchaseCategories();
+  const lines = [`*Pedido de compras - ${fmtDate(todayISO())}*`, ''];
+  const block = (via, title) => {
+    const groupsOfVia = cats.filter((c) => c.via === via);
+    const rowsOf = groupsOfVia.map((c) => [c, list.filter((p) => p.category === c.key)]).filter(([, r]) => r.length);
+    if (!rowsOf.length) return;
+    lines.push(`*${title}*`);
+    for (const [c, rows] of rowsOf) {
+      lines.push(`_${c.label}_`);
+      for (const p of rows) {
+        const extra = [p.qty, p.note].filter(Boolean).join(' - ');
+        lines.push(`- ${p.name}${extra ? ` (${extra})` : ''}`);
+      }
     }
     lines.push('');
-  }
+  };
+  block('mercado', '🛒 COMPRAR NO MERCADO');
+  block('entrega', '🚚 PEDIR PARA ENTREGAR');
   return lines.join('\n').trim();
 }
 
@@ -439,7 +459,7 @@ function purchaseRow(p) {
          ${p.qty ? `<div>Quantidade: <b>${esc(p.qty)}</b></div>` : ''}
          ${p.note ? `<div>Observação: ${esc(p.note)}</div>` : ''}
          ${p.minimum ? `<div>Mínimo: ${esc(p.minimum)}</div>` : ''}
-         <div>Grupo: ${esc(p.group || '—')}</div>
+         <div>Setor: ${esc(sectorLabel(p.sector))}${p.group ? ` · Grupo: ${esc(p.group)}` : ''}
          <div>Pedido por <b>${esc(p.requestedBy || '—')}</b> em ${fmtDate(p.date)}</div>
          ${p.sentAt ? `<div>Enviado pelo WhatsApp em ${fmtDateTime(p.sentAt)}</div>` : ''}
        </div>`
@@ -462,15 +482,45 @@ function viewPurchases() {
     ${list.length ? '<button class="btn small" data-act="copyList">Copiar lista</button>' : ''}
     ${list.length && S.user.canBuy ? '<button class="btn primary small" data-act="sendOrder">📤 Enviar WhatsApp</button>' : ''}
   </div>
-  <p class="muted">Itens marcados como “Comprar” no checklist e ainda não comprados.</p>
-  ${list.length ? groupBy(list, (p) => p.sector).map(([sector, rows]) => `
-    <section class="group">
-      <h3>${esc(sectorLabel(sector))} <span>${rows.length}</span></h3>
-      ${rows.map((p) => purchaseRow(p)).join('')}
-    </section>`).join('')
+  <p class="muted">Itens marcados como “Comprar” no checklist e ainda não comprados. Depois de comprar, toque em OK para tirar da lista.</p>
+  ${list.length
+    ? purchaseSection('mercado', 'Comprar no mercado') + purchaseSection('entrega', 'Pedir para entregar')
     : '<div class="card pad center">Nenhum pedido em aberto. 🎉</div>'}
+  ${boughtBlock()}
   ${feedbackBlock()}
   `;
+}
+
+// Uma seção por tipo de compra (mercado ou entrega), com uma caixa por categoria
+function purchaseSection(via, title) {
+  const list = S.purchases?.purchases || [];
+  const groups = purchaseCategories()
+    .filter((c) => c.via === via)
+    .map((c) => [c, list.filter((p) => p.category === c.key)])
+    .filter(([, rows]) => rows.length);
+  if (!groups.length) return '';
+  return `<h2 class="pad-top">${title}</h2>` + groups.map(([c, rows]) => `
+    <section class="group">
+      <h3>${esc(c.label)} <span>${rows.length}</span></h3>
+      ${rows.map((p) => purchaseRow(p)).join('')}
+    </section>`).join('');
+}
+
+// Já comprado (últimos 7 dias): sai da lista de pedidos. "Desfazer" devolve se foi engano.
+function boughtBlock() {
+  const rows = S.boughtRecent || [];
+  if (!rows.length) return '';
+  return `
+  <section class="group bought-group">
+    <h3>Já comprado <span>${rows.length}</span></h3>
+    <p class="muted">Estes itens já saíram da lista. Se foi engano, toque em “Desfazer”.</p>
+    ${rows.map((x) => `
+      <article class="item compact">
+        <div class="name">${esc(x.name)}${x.qty ? ` <span class="min-chip">${esc(x.qty)}</span>` : ''} <span class="tag green">comprado</span></div>
+        <div class="when">${fmtDateTime(x.boughtAt)}${x.boughtBy ? ` por ${esc(x.boughtBy)}` : ''}</div>
+        ${S.user.canBuy ? `<div class="btns"><button class="btn small" data-act="undoBought" data-id="${x.checkId}">Desfazer</button></div>` : ''}
+      </article>`).join('')}
+  </section>`;
 }
 
 function viewItems() {
@@ -605,7 +655,7 @@ const VIEWS = {
 const HOWTO = {
   hoje: 'Esta é a sua tela inicial. Aqui aparece o que é seu para hoje, com as tarefas do dia primeiro. Toque no círculo ao lado da tarefa quando ela estiver feita. Pendências de dias anteriores ficam no bloco “Atrasadas”. Os recados do dia aparecem destacados no topo.',
   checklist: 'Escolha o setor no topo. Para cada item, toque em ✓ Tem se ele estiver no lugar, ou em 🛒 Comprar se precisa repor (escreva a quantidade). Para achar um produto rápido, use a busca. Quando terminar, toque em “Revisar e confirmar solicitação” para enviar o pedido de compras.',
-  purchases: 'Lista do que precisa ser comprado. Toque no item para ver quem pediu e quando. Quem compra toca em OK depois de comprar. O botão “Enviar WhatsApp” manda a lista para quem vai às compras.',
+  purchases: 'Lista do que precisa ser comprado, separada em “Comprar no mercado” e “Pedir para entregar”. Toque no item para ver quem pediu e quando. Quem compra toca em OK depois de comprar: o item sai da lista e aparece em “Já comprado”, onde dá para desfazer. O botão “Enviar WhatsApp” manda a lista já organizada por categoria.',
   painel: 'Acompanhe as tarefas da equipe e os alertas. “Nova tarefa” cria uma tarefa para uma pessoa ou um setor. “Recados do dia” são avisos que aparecem para a equipe nos dias que você escolher.',
   items: 'Cadastre os produtos que aparecem no checklist, separados por setor. “Novo item” inclui um produto. Para tirar um item da lista sem apagar o histórico, desmarque “ativo”.',
   reports: 'Escolha o período (de / até) e toque em “Gerar relatório”. Em Tarefas, use o filtro Feitas ou Pendentes. Dá para compartilhar ou imprimir o relatório.',
@@ -706,6 +756,7 @@ function itemForm(item) {
     kind: 'estoque',
     name: '',
     group: '',
+    category: 'mercado',
     minimum: '',
     days: [0, 1, 2, 3, 4, 5, 6],
     assignedUserId: '',
@@ -729,6 +780,9 @@ function itemForm(item) {
     <label>Grupo / seção
       <input name="group" list="groupList" maxlength="100" value="${esc(v.group)}">
       <datalist id="groupList">${groups.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
+    </label>
+    <label>Categoria na lista de compras
+      <select name="category">${(S.items.categories || []).map((c) => `<option value="${esc(c.key)}" ${(v.category || 'mercado') === c.key ? 'selected' : ''}>${esc(c.via === 'entrega' ? `${c.label} (pedir para entregar)` : `${c.label} (mercado)`)}</option>`).join('')}</select>
     </label>
     <label>Quantidade mínima desejada
       <input name="minimum" maxlength="100" value="${esc(v.minimum)}" placeholder="ex.: 2 pacotes, 10 unidades">
@@ -864,6 +918,14 @@ const ACT = {
     render();
   },
 
+  undoBought: async (el) => {
+    if (!confirm('Desfazer a compra? O item volta para a lista de pedidos.')) return;
+    await api('POST', `/api/purchases/${el.dataset.id}`, { bought: false });
+    toast('Compra desfeita');
+    await loadTab();
+    render();
+  },
+
   copyList: async () => {
     const text = purchaseText();
     try {
@@ -986,6 +1048,7 @@ function itemBody(fd) {
     group: fd.get('group'),
     minimum: fd.get('minimum'),
     unit: fd.get('unit') || 'unidade',
+    category: fd.get('category') || 'mercado',
     cost: fd.get('cost') || 0,
     assignedUserId: fd.get('assignedUserId') || null,
   };
