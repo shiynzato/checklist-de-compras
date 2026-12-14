@@ -194,6 +194,14 @@ input, select, textarea, button { font-family: var(--font); }
 .item.compact .btns .btn.icon-btn { min-width: 44px; padding: 6px 10px; }
 .item.compact .extra, .item.compact .who { flex: 0 0 100%; margin-top: 0; }
 .item.compact.clickable { cursor: pointer; }
+/* Checklist em lista: uma linha por item, com os botões pequenos à direita */
+.item.compact.list-row { border-radius: 0; box-shadow: none; border: 0; border-bottom: 1px solid var(--line); margin-bottom: 0; background: transparent; padding: 9px 4px; }
+.item.compact.list-row:hover { box-shadow: none; }
+.item.compact.list-row .btns .btn { min-height: 34px; padding: 4px 10px; }
+.weekdays { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 4px 0 10px; }
+.weekdays .chk { display: flex; align-items: center; gap: 4px; }
+.bought-group summary { cursor: pointer; list-style: none; }
+.bought-group summary h3 { display: inline-block; margin: 0; }
 .purchase-detail {
   flex: 0 0 100%; display: grid; gap: 3px; font-size: .8rem; color: var(--muted);
   border-top: 1px dashed var(--line); padding-top: 6px;

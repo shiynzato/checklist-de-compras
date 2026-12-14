@@ -337,6 +337,9 @@ ALTER TABLE items ADD COLUMN IF NOT EXISTS unit TEXT NOT NULL DEFAULT 'unidade';
 ALTER TABLE items ADD COLUMN IF NOT EXISTS cost NUMERIC(12,4) NOT NULL DEFAULT 0;
 -- Categoria na lista de compras (embalagens, mercado, bebidas...). Itens antigos ficam em "mercado".
 ALTER TABLE items ADD COLUMN IF NOT EXISTS category TEXT NOT NULL DEFAULT 'mercado';
+-- Frequência de conferência: diaria (todo dia), semanal (dias da semana em "days"), mensal (dia do mês em month_day)
+ALTER TABLE items ADD COLUMN IF NOT EXISTS frequency TEXT NOT NULL DEFAULT 'diaria';
+ALTER TABLE items ADD COLUMN IF NOT EXISTS month_day INTEGER;
 ALTER TABLE product_ingredients ADD COLUMN IF NOT EXISTS qty_num NUMERIC(12,4) NOT NULL DEFAULT 0;
 ALTER TABLE product_ingredients ADD COLUMN IF NOT EXISTS qty_unit TEXT NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS yield_qty NUMERIC(12,4) NOT NULL DEFAULT 0;

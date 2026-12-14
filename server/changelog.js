@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.20.0',
+    date: '2026-12-13',
+    time: '09:00',
+    changes: [
+      'Frequência de conferência por item: todo dia, semanal (dias da semana escolhidos) ou mensal (dia do mês). Itens só aparecem no checklist nos dias certos.',
+      'Itens antigos continuam aparecendo todo dia: revise a frequência em Itens.',
+      'Checklist em lista: uma linha por item, com botões pequenos.',
+      'Compras: "Já comprado" fica recolhido, para não atrapalhar a lista de pedidos.',
+    ],
+  },
+  {
     version: '2.19.0',
     date: '2026-12-10',
     time: '09:00',

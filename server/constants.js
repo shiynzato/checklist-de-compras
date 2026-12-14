@@ -41,7 +41,11 @@ const PURCHASE_CATEGORIES = [
 ];
 const PURCHASE_CAT_KEYS = PURCHASE_CATEGORIES.map((c) => c.key);
 
+// Frequência de conferência do item
+const FREQUENCIES = ['diaria', 'semanal', 'mensal'];
+
 module.exports = {
+  FREQUENCIES,
   PURCHASE_CATEGORIES,
   PURCHASE_CAT_KEYS,
   SECTORS,

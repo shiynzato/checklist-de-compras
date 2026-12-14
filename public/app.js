@@ -409,7 +409,7 @@ function itemCard(i) {
   ].join('');
   const who = i.status && i.checkedBy ? `<div class="who">${esc(i.checkedBy)} · ${fmtDateTime(i.checkedAt)}</div>` : '';
   return `
-  <article class="item compact ${i.status ? `st-${i.status}` : ''}">
+  <article class="item compact list-row ${i.status ? `st-${i.status}` : ''}">
     <div class="name">${esc(i.name)} ${badges}${i.minimum ? ` <span class="min-chip">Mín.: ${esc(i.minimum)}</span>` : ''}</div>
     <div class="btns">${buttons}</div>
     ${extra}
@@ -511,8 +511,8 @@ function boughtBlock() {
   const rows = S.boughtRecent || [];
   if (!rows.length) return '';
   return `
-  <section class="group bought-group">
-    <h3>Já comprado <span>${rows.length}</span></h3>
+  <details class="group bought-group">
+    <summary><h3>Já comprado (últimos 7 dias) <span>${rows.length}</span></h3></summary>
     <p class="muted">Estes itens já saíram da lista. Se foi engano, toque em “Desfazer”.</p>
     ${rows.map((x) => `
       <article class="item compact">
@@ -520,7 +520,7 @@ function boughtBlock() {
         <div class="when">${fmtDateTime(x.boughtAt)}${x.boughtBy ? ` por ${esc(x.boughtBy)}` : ''}</div>
         ${S.user.canBuy ? `<div class="btns"><button class="btn small" data-act="undoBought" data-id="${x.checkId}">Desfazer</button></div>` : ''}
       </article>`).join('')}
-  </section>`;
+  </details>`;
 }
 
 function viewItems() {
@@ -783,6 +783,19 @@ function itemForm(item) {
     </label>
     <label>Categoria na lista de compras
       <select name="category">${(S.items.categories || []).map((c) => `<option value="${esc(c.key)}" ${(v.category || 'mercado') === c.key ? 'selected' : ''}>${esc(c.via === 'entrega' ? `${c.label} (pedir para entregar)` : `${c.label} (mercado)`)}</option>`).join('')}</select>
+    </label>
+    <label>Quando conferir
+      <select name="frequency">
+        <option value="diaria" ${(v.frequency || 'diaria') === 'diaria' ? 'selected' : ''}>Todo dia</option>
+        <option value="semanal" ${v.frequency === 'semanal' ? 'selected' : ''}>Semanal: nos dias marcados abaixo</option>
+        <option value="mensal" ${v.frequency === 'mensal' ? 'selected' : ''}>Mensal: no dia do mês indicado abaixo</option>
+      </select>
+    </label>
+    <div class="weekdays" aria-label="Dias da semana (para frequência semanal)">
+      ${WD.map((w, i) => `<label class="chk"><input type="checkbox" name="days" value="${i}" ${(v.days || []).includes(i) ? 'checked' : ''}> ${w}</label>`).join('')}
+    </div>
+    <label>Dia do mês (para frequência mensal)
+      <input name="monthDay" type="number" min="1" max="31" inputmode="numeric" value="${v.monthDay || ''}" placeholder="ex.: 5">
     </label>
     <label>Quantidade mínima desejada
       <input name="minimum" maxlength="100" value="${esc(v.minimum)}" placeholder="ex.: 2 pacotes, 10 unidades">
@@ -1049,6 +1062,9 @@ function itemBody(fd) {
     minimum: fd.get('minimum'),
     unit: fd.get('unit') || 'unidade',
     category: fd.get('category') || 'mercado',
+    frequency: fd.get('frequency') || 'diaria',
+    monthDay: fd.get('monthDay') || null,
+    days: fd.getAll('days').map(Number),
     cost: fd.get('cost') || 0,
     assignedUserId: fd.get('assignedUserId') || null,
   };

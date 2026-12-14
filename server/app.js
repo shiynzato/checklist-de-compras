@@ -10,6 +10,7 @@ const {
   KINDS,
   PURCHASE_CATEGORIES,
   PURCHASE_CAT_KEYS,
+  FREQUENCIES,
   ALL_DAYS,
   dayBit,
   daysToMask,
@@ -250,6 +251,17 @@ function createApp({ pool }) {
     params.push(sector);
     const sectorSql = `($${params.length}::text IS NULL OR i.sector = $${params.length})`;
 
+    // Só aparece o que é devido nesta data: diário sempre; semanal nos dias escolhidos; mensal no dia do mês
+    const dom = Number(date.slice(8, 10));
+    const lastDom = new Date(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0).getDate();
+    params.push(dayBit(date), dom, lastDom);
+    const pDow = params.length - 2;
+    const pDom = params.length - 1;
+    const pLast = params.length;
+    const dueSql = `(i.frequency = 'diaria'
+      OR (i.frequency = 'semanal' AND (i.days & $${pDow}::int) <> 0)
+      OR (i.frequency = 'mensal' AND (i.month_day = $${pDom}::int OR (i.month_day > $${pLast}::int AND $${pDom}::int = $${pLast}::int))))`;
+
     const { rows } = await pool.query(
       `SELECT i.id, i.sector, i.group_name, i.kind, i.name, i.minimum,
               (i.assigned_user_id IS NOT NULL) AS personal,
@@ -259,7 +271,7 @@ function createApp({ pool }) {
                            AND (c.confirmed_at IS NULL OR c.bought) -- enviado e ainda não comprado = checklist limpo
          LEFT JOIN users u ON u.id = c.checked_by
         WHERE i.company_id = $1 AND i.active
-          AND ${vis} AND ${sectorSql}
+          AND ${vis} AND ${sectorSql} AND ${dueSql}
         ORDER BY i.sector, i.sort_order, i.name`,
       params
     );
@@ -539,6 +551,8 @@ function createApp({ pool }) {
     unit: r.unit || 'unidade',
     cost: Number(r.cost || 0),
     category: r.category || 'mercado',
+    frequency: r.frequency || 'diaria',
+    monthDay: r.month_day || null,
   });
 
   async function validateItem(companyId, body) {
@@ -554,6 +568,13 @@ function createApp({ pool }) {
     if (!name) throw httpError(400, 'Informe o nome do item');
     const category = String(body.category || 'mercado');
     if (!PURCHASE_CAT_KEYS.includes(category)) throw httpError(400, 'Categoria inválida');
+    const frequency = String(body.frequency || 'diaria');
+    if (!FREQUENCIES.includes(frequency)) throw httpError(400, 'Frequência inválida');
+    if (frequency === 'semanal' && !days.length) throw httpError(400, 'Escolha os dias da semana em que este item é conferido');
+    const monthDay = frequency === 'mensal' ? Number(body.monthDay) : null;
+    if (frequency === 'mensal' && !(Number.isInteger(monthDay) && monthDay >= 1 && monthDay <= 31)) {
+      throw httpError(400, 'Informe o dia do mês (de 1 a 31)');
+    }
     if (assignedUserId) {
       const { rows } = await pool.query(
         'SELECT 1 FROM users WHERE id = $1 AND company_id = $2 AND role IN (\'admin\',\'supervisor\',\'user\')',
@@ -567,7 +588,10 @@ function createApp({ pool }) {
     if (!UNITS.includes(unit)) throw httpError(400, 'Unidade de medida inválida');
     if (!(cost >= 0) || cost > 999999) throw httpError(400, 'Custo inválido');
     // Sem dias da semana escolhidos, o item aparece todos os dias
-    return { sector, kind, name, group, minimum, days: days.length ? daysToMask(days) : ALL_DAYS, assignedUserId, unit, category, cost: Math.round(cost * 10000) / 10000 };
+    return {
+      sector, kind, name, group, minimum, days: days.length ? daysToMask(days) : ALL_DAYS,
+      assignedUserId, unit, category, frequency, monthDay, cost: Math.round(cost * 10000) / 10000,
+    };
   }
 
   app.get('/api/admin/items', auth, requirePerm('itens'), async (req, res) => {
@@ -594,12 +618,12 @@ function createApp({ pool }) {
   app.post('/api/admin/items', auth, requirePerm('itens'), async (req, res) => {
     const v = await validateItem(req.user.companyId, req.body);
     const { rows } = await pool.query(
-      `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order, unit, cost, category)
+      `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order, unit, cost, category, frequency, month_day)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
-         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0), $10, COALESCE($11::numeric, 0), $12)
+         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0), $10, COALESCE($11::numeric, 0), $12, $13, $14)
        RETURNING id`,
       // Sem a permissão de preços, o custo não é gravado (fica 0 em item novo)
-      [newId(), req.user.companyId, v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null, v.category]
+      [newId(), req.user.companyId, v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null, v.category, v.frequency, v.monthDay]
     );
     await audit(req.user, 'item_criado', v.name);
     res.status(201).json({ id: rows[0].id });
@@ -610,10 +634,11 @@ function createApp({ pool }) {
     const active = req.body.active !== false;
     const { rowCount } = await pool.query(
       `UPDATE items SET sector=$1, group_name=$2, kind=$3, name=$4, minimum=$5, days=$6,
-                        assigned_user_id=$7, active=$8, unit=$11, cost=COALESCE($12::numeric, cost), category=$13
+                        assigned_user_id=$7, active=$8, unit=$11, cost=COALESCE($12::numeric, cost), category=$13,
+                        frequency=$14, month_day=$15
         WHERE id=$9 AND company_id=$10`,
       // Sem a permissão de preços, o custo atual é mantido
-      [v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, active, req.params.id, req.user.companyId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null, v.category]
+      [v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, active, req.params.id, req.user.companyId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null, v.category, v.frequency, v.monthDay]
     );
     if (!rowCount) throw httpError(404, 'Item não encontrado');
     await audit(req.user, active ? 'item_editado' : 'item_desativado', v.name);

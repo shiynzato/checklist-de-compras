@@ -702,6 +702,31 @@ test('compras: categoria do item, lista com categoria, "já comprado" e desfazer
   assert.ok(!(await call('GET', '/api/purchases/bought', caldinAdmin)).data.bought.some((p) => p.itemId === itemId));
 });
 
+test('frequência: diário sempre, semanal só nos dias marcados, mensal só no dia do mês', async () => {
+  const hoje = todayISO();
+  const dowIdx = (new Date(`${hoje}T12:00:00`).getDay() + 6) % 7; // 0 = Seg
+  const dom = Number(hoje.slice(8, 10));
+  const base = { sector: 'cozinha', kind: 'estoque', group: '', minimum: '', assignedUserId: null };
+  const diario = await call('POST', '/api/admin/items', caldinAdmin, { ...base, name: 'Freq diária teste', frequency: 'diaria' });
+  const semanaOutro = await call('POST', '/api/admin/items', caldinAdmin, { ...base, name: 'Freq semanal outro dia', frequency: 'semanal', days: [(dowIdx + 1) % 7] });
+  const semanaHoje = await call('POST', '/api/admin/items', caldinAdmin, { ...base, name: 'Freq semanal hoje', frequency: 'semanal', days: [dowIdx] });
+  const mensalOutro = await call('POST', '/api/admin/items', caldinAdmin, { ...base, name: 'Freq mensal outro dia', frequency: 'mensal', monthDay: dom === 1 ? 2 : 1 });
+  const mensalHoje = await call('POST', '/api/admin/items', caldinAdmin, { ...base, name: 'Freq mensal hoje', frequency: 'mensal', monthDay: dom });
+  for (const r of [diario, semanaOutro, semanaHoje, mensalOutro, mensalHoje]) assert.equal(r.status, 201, JSON.stringify(r.data));
+
+  const names = (await call('GET', `/api/checklist?date=${hoje}`, caldinAdmin)).data.items.map((i) => i.name);
+  assert.ok(names.includes('Freq diária teste'));
+  assert.ok(names.includes('Freq semanal hoje'));
+  assert.ok(names.includes('Freq mensal hoje'));
+  assert.ok(!names.includes('Freq semanal outro dia'));
+  assert.ok(!names.includes('Freq mensal outro dia'));
+
+  const semDias = await call('POST', '/api/admin/items', caldinAdmin, { ...base, name: 'x', frequency: 'semanal', days: [] });
+  assert.equal(semDias.status, 400);
+  const semDia = await call('POST', '/api/admin/items', caldinAdmin, { ...base, name: 'x', frequency: 'mensal' });
+  assert.equal(semDia.status, 400);
+});
+
 test('Meu dia: administrador vê só o que é dele; tarefa de outro funcionário fica na Gestão', async () => {
   const hoje = todayISO();
   const criada = await call('POST', '/api/admin/tasks', caldinAdmin, { title: 'Só do João (teste meu dia)', startDate: hoje, recurrence: 'none', assignedUserId: joaoUserId });
