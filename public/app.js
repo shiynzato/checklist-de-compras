@@ -467,7 +467,10 @@ function purchaseRow(p) {
   return `
   <article class="item compact clickable st-comprar ${open ? 'open' : ''}" data-act="purchaseToggle" data-id="${p.checkId}">
     <div class="name">${esc(p.name)}${p.qty ? ` <span class="min-chip">${esc(p.qty)}</span>` : ''}${p.sentAt ? ' <span class="tag orange">Enviado</span>' : ''}</div>
-    ${S.user.canBuy ? `<div class="btns"><button class="btn ok icon-btn" data-act="bought" data-id="${p.checkId}" aria-label="Comprado" title="Comprado">OK</button></div>` : ''}
+    ${S.user.canBuy ? `<div class="btns">
+      <button class="btn ok icon-btn" data-act="bought" data-id="${p.checkId}" aria-label="Comprei" title="Comprei">✓ Comprei</button>
+      <button class="btn small" data-act="discardPurchase" data-id="${p.checkId}" aria-label="Descartar pedido" title="Descartar pedido">Descartar</button>
+    </div>` : ''}
     ${detail}
   </article>`;
 }
@@ -927,6 +930,14 @@ const ACT = {
   bought: async (el) => {
     await api('POST', `/api/purchases/${el.dataset.id}`, { bought: true });
     toast('Compra registrada');
+    await loadTab();
+    render();
+  },
+
+  discardPurchase: async (el) => {
+    if (!confirm('Descartar este pedido? Ele sai da lista sem ser comprado.')) return;
+    await api('DELETE', `/api/purchases/${el.dataset.id}`);
+    toast('Pedido descartado');
     await loadTab();
     render();
   },

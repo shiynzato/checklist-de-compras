@@ -87,7 +87,7 @@ function publicUser(u) {
     companyId: u.company_id ?? u.companyId ?? null,
     companyName: u.company_name ?? u.companyName ?? null,
     sectors: Array.isArray(u.sectors) ? u.sectors : parseSectors(u.sectors),
-    canBuy: !!(u.can_buy ?? u.canBuy),
+    canBuy: u.role === 'admin' || !!(u.can_buy ?? u.canBuy),
     perms: Array.isArray(u.perms) ? u.perms : parsePerms(u.perms),
   };
 }
@@ -147,7 +147,7 @@ function createApp({ pool }) {
       name: r.name,
       role: r.role,
       sectors: parseSectors(r.sectors),
-      canBuy: SEES_ALL.includes(r.role) || r.can_buy,
+      canBuy: r.role === 'admin' || !!r.can_buy,
       perms: parsePerms(r.perms),
       companyName: r.company_name,
       token,
@@ -376,6 +376,21 @@ function createApp({ pool }) {
       [req.user.companyId]
     );
     res.json({ purchases: rows.map(purchaseRow), categories: PURCHASE_CATEGORIES });
+  });
+
+  // Descartar: o pedido é cancelado (não será comprado). Some da lista e o checklist volta limpo para o item.
+  app.delete('/api/purchases/:checkId', auth, async (req, res) => {
+    requireCompany(req);
+    if (!req.user.canBuy) throw httpError(403, 'Você não tem permissão para descartar pedidos');
+    const { rows } = await pool.query(
+      `DELETE FROM checks c USING items i
+        WHERE c.item_id = i.id AND c.id = $1 AND c.company_id = $2 AND c.status = 'comprar' AND NOT c.bought
+        RETURNING i.name`,
+      [req.params.checkId, req.user.companyId]
+    );
+    if (!rows[0]) throw httpError(404, 'Pedido não encontrado');
+    await audit(req.user, 'pedido_descartado', rows[0].name);
+    res.json({ ok: true });
   });
 
   // Comprados recentes (últimos 7 dias): ficam aqui até a pessoa desfazer, para não confundir o próximo pedido

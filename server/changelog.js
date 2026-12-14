@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.20.1',
+    date: '2026-12-13',
+    time: '10:00',
+    changes: [
+      'Compras: o botão "✓ Comprei" aparece para o administrador (antes ficava escondido).',
+      'Compras: novo botão "Descartar" tira um pedido da lista sem marcar como comprado.',
+      'Baixa de compras para supervisor depende de a permissão "Pode dar baixa" estar marcada.',
+    ],
+  },
+  {
     version: '2.20.0',
     date: '2026-12-13',
     time: '09:00',

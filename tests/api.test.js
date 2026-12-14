@@ -664,6 +664,23 @@ test('relatório de tarefas: período próprio e filtro feitas / pendentes', asy
   assert.equal((await call('GET', url('todas'), joao)).status, 403, 'funcionário não vê relatórios');
 });
 
+test('compras: descartar pedido tira da lista sem marcar como comprado', async () => {
+  const hoje = todayISO();
+  const novo = await call('POST', '/api/admin/items', caldinAdmin, {
+    sector: 'cozinha', kind: 'estoque', name: 'Item para descartar (teste)', group: '', minimum: '', days: [], assignedUserId: joaoUserId,
+  });
+  assert.equal(novo.status, 201);
+  const itemId = (await call('GET', '/api/admin/items', caldinAdmin)).data.items.find((i) => i.name === 'Item para descartar (teste)').id;
+  assert.equal((await call('PUT', '/api/checks', joao, { itemId, date: hoje, status: 'comprar' })).status, 200);
+  assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 200);
+  const pedido = (await call('GET', '/api/purchases', caldinAdmin)).data.purchases.find((p) => p.itemId === itemId);
+  assert.ok(pedido);
+
+  assert.equal((await call('DELETE', `/api/purchases/${pedido.checkId}`, caldinAdmin)).status, 200);
+  assert.ok(!(await call('GET', '/api/purchases', caldinAdmin)).data.purchases.some((p) => p.itemId === itemId));
+  assert.ok(!(await call('GET', '/api/purchases/bought', caldinAdmin)).data.bought.some((p) => p.itemId === itemId), 'descartado não vai para comprados');
+});
+
 test('compras: categoria do item, lista com categoria, "já comprado" e desfazer', async () => {
   const hoje = todayISO();
   const novo = await call('POST', '/api/admin/items', caldinAdmin, {
@@ -756,11 +773,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.19.0');
+  assert.equal(r.data.version, '2.20.1');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.19.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.20.1');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
