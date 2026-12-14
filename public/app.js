@@ -163,6 +163,9 @@ async function loadTab(tab = S.tab) {
       if (S.sub.checklist === 'fichas') return loadTab('fichas');
       S.data = await api('GET', `/api/checklist?date=${S.date}`);
       break;
+    case 'questionarios':
+      S.forms = await api('GET', '/api/forms');
+      break;
     case 'purchases': {
       const [pedidos, comprados] = await Promise.all([
         api('GET', '/api/purchases'),
@@ -292,7 +295,7 @@ function tabsFor(user) {
   if (hasPerm('itens', user)) tabs.push(['items', 'Itens', '🧩']);
   if (hasPerm('relatorios', user)) tabs.push(['reports', 'Relatórios', '📊']);
   if (user.role === 'admin') {
-    tabs.push(['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
+    tabs.push(['questionarios', 'Questionários', '📝'], ['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
   }
   tabs.push(['account', 'Conta', '👤']);
   return tabs;
@@ -642,7 +645,72 @@ function viewAccount() {
   </div>`;
 }
 
+// ---------- questionários (cadastro de funcionários e freelancers) ----------
+// Perguntas escritas uma por linha. Termine com * para obrigatória e use [tipo] para o tipo da resposta.
+const FORM_TYPE_HELP = 'Tipos: [texto] (padrão), [longo], [telefone], [numero], [data], [dias] (dias da semana), [sim_nao]';
+const FORM_PRESET = [
+  'Nome completo *',
+  'Telefone / WhatsApp [telefone] *',
+  'Endereço completo *',
+  'Onde trabalhou antes (empresa e função)',
+  'Pessoa de referência (nome e telefone) [texto]',
+  'Dias da semana em que tem disponibilidade [dias] *',
+  'Turno disponível (manhã, tarde ou noite)',
+  'Já trabalhou com cozinha ou alimentação? [sim_nao]',
+  'Observações [longo]',
+].join('\n');
+
+function formQuestionsText(questions) {
+  return (questions || []).map((q) => `${q.label}${q.required ? ' *' : ''}${q.type && q.type !== 'texto' ? ` [${q.type}]` : ''}`).join('\n');
+}
+
+function parseFormQuestions(text) {
+  return String(text || '').split('\n').map((line) => line.trim()).filter(Boolean).map((line) => {
+    let s = line;
+    let type = 'texto';
+    const tm = s.match(/\[(\w+)\]\s*$/);
+    if (tm) {
+      type = tm[1];
+      s = s.slice(0, tm.index).trim();
+    }
+    let required = false;
+    if (s.endsWith('*')) {
+      required = true;
+      s = s.slice(0, -1).trim();
+    }
+    return { label: s, type, required };
+  });
+}
+
+function formLink(token) {
+  return `${location.origin}/questionario.html?t=${token}`;
+}
+
+function viewForms() {
+  const d = S.forms;
+  if (!d) return '<p class="muted pad">Carregando questionários…</p>';
+  const list = d.forms || [];
+  return `
+  <div class="row-between pad-top">
+    <h2>Questionários <span class="count">${list.length}</span></h2>
+    <button class="btn primary small" data-act="formNew">+ Novo questionário</button>
+  </div>
+  <p class="muted">Crie um formulário, copie o link e envie para a pessoa. Ela responde pelo celular, sem precisar de login. As respostas ficam aqui, só para a administração.</p>
+  ${list.length ? list.map((f) => `
+    <article class="item">
+      <div class="name">${esc(f.title)} ${f.active ? '' : '<span class="tag red">desativado</span>'} <span class="tag">${f.responses} resposta(s)</span></div>
+      <div class="who">${esc(f.questions.length)} pergunta(s) · criado em ${fmtDate(String(f.createdAt).slice(0, 10))}</div>
+      <div class="btns">
+        <button class="btn small" data-act="formLink" data-token="${esc(f.token)}">Copiar link</button>
+        <a class="btn small" href="https://wa.me/?text=${encodeURIComponent(`${f.title}: ${formLink(f.token)}`)}" target="_blank" rel="noopener">WhatsApp</a>
+        <button class="btn small" data-act="formResponses" data-id="${f.id}">Ver respostas</button>
+        <button class="btn small" data-act="formEdit" data-id="${f.id}">Editar</button>
+      </div>
+    </article>`).join('') : '<div class="card pad center">Nenhum questionário ainda. Toque em “+ Novo questionário”.</div>'}`;
+}
+
 const VIEWS = {
+  questionarios: viewForms,
   checklist: viewChecklist,
   purchases: viewPurchases,
   items: viewItems,
@@ -658,6 +726,7 @@ const VIEWS = {
 const HOWTO = {
   hoje: 'Esta é a sua tela inicial. Aqui aparece o que é seu para hoje, com as tarefas do dia primeiro. Toque no círculo ao lado da tarefa quando ela estiver feita. Pendências de dias anteriores ficam no bloco “Atrasadas”. Os recados do dia aparecem destacados no topo.',
   checklist: 'Escolha o setor no topo. Para cada item, toque em ✓ Tem se ele estiver no lugar, ou em 🛒 Comprar se precisa repor (escreva a quantidade). Para achar um produto rápido, use a busca. Quando terminar, toque em “Revisar e confirmar solicitação” para enviar o pedido de compras.',
+  questionarios: 'Crie um questionário (ex.: cadastro de funcionário ou freelancer), copie o link e envie. A pessoa responde pelo celular, sem login. As respostas aparecem em “Ver respostas”, só para a administração.',
   purchases: 'Lista do que precisa ser comprado, separada em “Comprar no mercado” e “Pedir para entregar”. Toque no item para ver quem pediu e quando. Quem compra toca em OK depois de comprar: o item sai da lista e aparece em “Já comprado”, onde dá para desfazer. O botão “Enviar WhatsApp” manda a lista já organizada por categoria.',
   painel: 'Acompanhe as tarefas da equipe e os alertas. “Nova tarefa” cria uma tarefa para uma pessoa ou um setor. “Recados do dia” são avisos que aparecem para a equipe nos dias que você escolher.',
   items: 'Cadastre os produtos que aparecem no checklist, separados por setor. “Novo item” inclui um produto. Para tirar um item da lista sem apagar o histórico, desmarque “ativo”.',
@@ -823,6 +892,31 @@ function itemForm(item) {
   `;
 }
 
+function formFormHtml(f, editing = false) {
+  const text = f.questions && f.questions.length ? formQuestionsText(f.questions) : FORM_PRESET;
+  return `
+    <label>Título (aparece para a pessoa)
+      <input name="title" required maxlength="120" value="${esc(f.title || 'Cadastro de funcionário / freelancer')}">
+    </label>
+    <label>Texto de apresentação (opcional)
+      <textarea name="intro" maxlength="1000" rows="2">${esc(f.intro || '')}</textarea>
+    </label>
+    <label>Perguntas (uma por linha)
+      <textarea name="questions" required rows="10" maxlength="6000">${esc(text)}</textarea>
+    </label>
+    <p class="muted">${esc(FORM_TYPE_HELP)}. Use * no fim para obrigatória. Dica: o modelo abaixo já vem com perguntas de cadastro.</p>
+    ${editing ? '' : '<button type="button" class="btn small" data-act="formPreset">Usar modelo de cadastro</button>'}
+    ${editing ? `<label class="chk"><input type="checkbox" name="active" ${f.active ? 'checked' : ''}> Aceitando respostas (desmarque para fechar o link)</label>` : ''}`;
+}
+
+function formBody(fd) {
+  return {
+    title: fd.get('title'),
+    intro: fd.get('intro') || '',
+    questions: parseFormQuestions(fd.get('questions')),
+  };
+}
+
 function userForm(u) {
   const v = u || { username: '', name: '', role: 'user', sectors: [], canBuy: false, active: true, perms: SUPERVISOR_DEFAULT_PERMS };
   const permsAtivas = v.perms || [];
@@ -879,6 +973,58 @@ function companyForm() {
 // ---------- ações (data-act) ----------
 const ACT = {
   tab: (el) => goTo(el.dataset.tab),
+
+  formNew: () => {
+    openModal('Novo questionário', formFormHtml({ title: '', intro: '', questions: [] }), async (fd) => {
+      await api('POST', '/api/forms', formBody(fd));
+      S.forms = await api('GET', '/api/forms');
+    }, 'Criar questionário');
+  },
+
+  formEdit: (el) => {
+    const f = (S.forms?.forms || []).find((x) => x.id === el.dataset.id);
+    if (!f) return;
+    openModal('Editar questionário', formFormHtml(f, true), async (fd) => {
+      await api('PUT', `/api/forms/${f.id}`, { ...formBody(fd), active: fd.has('active') });
+      S.forms = await api('GET', '/api/forms');
+    });
+  },
+
+  formPreset: (el) => {
+    el.closest('form').querySelector('[name="questions"]').value = FORM_PRESET;
+  },
+
+  formLink: async (el) => {
+    const link = formLink(el.dataset.token);
+    try {
+      await navigator.clipboard.writeText(link);
+      toast('Link copiado. Pode colar no WhatsApp.');
+    } catch {
+      window.prompt('Copie o link:', link);
+    }
+  },
+
+  formResponses: async (el) => {
+    const d = await api('GET', `/api/forms/${el.dataset.id}/responses`);
+    const f = (S.forms?.forms || []).find((x) => x.id === el.dataset.id);
+    const body = d.responses.length
+      ? d.responses.map((r) => `
+          <article class="item">
+            <div class="who">Respondido em ${fmtDateTime(r.createdAt)}</div>
+            ${r.answers.map((a) => `<div><b>${esc(a.label)}:</b> ${esc(a.value || '—')}</div>`).join('')}
+            <div class="btns"><button type="button" class="btn small" data-act="formDeleteResponse" data-id="${el.dataset.id}" data-rid="${r.id}">Excluir resposta</button></div>
+          </article>`).join('')
+      : '<p class="muted">Nenhuma resposta ainda.</p>';
+    openModal(`Respostas: ${f ? f.title : ''}`, body, async () => {}, 'Fechar');
+  },
+
+  formDeleteResponse: async (el) => {
+    if (!confirm('Excluir esta resposta? Não dá para desfazer.')) return;
+    await api('DELETE', `/api/forms/${el.dataset.id}/responses/${el.dataset.rid}`);
+    S.forms = await api('GET', '/api/forms');
+    toast('Resposta excluída');
+    el.closest('.item')?.remove();
+  },
 
   day: async (el) => {
     S.date = shiftDate(S.date, Number(el.dataset.delta));

@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.21.0',
+    date: '2026-12-13',
+    time: '11:00',
+    changes: [
+      'Novo: Questionários (aba para administradores). Crie um formulário de cadastro (nome, endereço, trabalho anterior, referência, dias disponíveis), copie o link e envie.',
+      'A pessoa responde pelo celular, sem login. A página mostra quem pede as informações e para quê.',
+      'As respostas ficam em "Ver respostas", só para a administração. Dá para excluir uma resposta.',
+    ],
+  },
+  {
     version: '2.20.1',
     date: '2026-12-13',
     time: '10:00',

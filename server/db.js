@@ -113,6 +113,26 @@ ALTER TABLE tasks ADD COLUMN IF NOT EXISTS end_date DATE;
 ALTER TABLE tasks ADD COLUMN IF NOT EXISTS personal BOOLEAN NOT NULL DEFAULT FALSE;
 
 -- Recados do dia: o administrador escreve e escolhe por quantos dias aparece (ex.: uma semana, só hoje)
+-- Questionários (ex.: cadastro de funcionários e freelancers). O link é público; as respostas só o administrador vê.
+CREATE TABLE IF NOT EXISTS forms (
+  id          TEXT PRIMARY KEY,
+  company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  token       TEXT NOT NULL UNIQUE,
+  title       TEXT NOT NULL,
+  intro       TEXT NOT NULL DEFAULT '',
+  questions   JSONB NOT NULL DEFAULT '[]',
+  active      BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS form_responses (
+  id              TEXT PRIMARY KEY,
+  form_id         TEXT NOT NULL REFERENCES forms(id) ON DELETE CASCADE,
+  company_id      TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  answers         JSONB NOT NULL,
+  respondent_name TEXT NOT NULL DEFAULT '',
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS day_messages (
   id          TEXT PRIMARY KEY,
   company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,

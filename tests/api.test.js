@@ -744,6 +744,45 @@ test('frequência: diário sempre, semanal só nos dias marcados, mensal só no 
   assert.equal(semDia.status, 400);
 });
 
+test('questionário: link público responde, só o administrador vê as respostas', async () => {
+  const criado = await call('POST', '/api/forms', caldinAdmin, {
+    title: 'Cadastro teste', intro: '',
+    questions: [
+      { label: 'Nome completo', type: 'texto', required: true },
+      { label: 'Dias disponíveis', type: 'dias', required: true },
+      { label: 'Observações', type: 'longo', required: false },
+    ],
+  });
+  assert.equal(criado.status, 201, JSON.stringify(criado.data));
+  const token = criado.data.token;
+
+  const publico = await call('GET', `/api/public/forms/${token}`, null);
+  assert.equal(publico.status, 200);
+  assert.equal(publico.data.questions.length, 3);
+  assert.ok(!JSON.stringify(publico.data).includes('"token"'), 'a página pública não expõe dados internos');
+
+  assert.equal((await call('GET', '/api/public/forms/naoexiste', null)).status, 404);
+  assert.equal((await call('POST', `/api/public/forms/${token}/responses`, null, { answers: { 0: '', 1: [] } })).status, 400, 'obrigatórias precisam de resposta');
+  assert.equal((await call('POST', `/api/public/forms/${token}/responses`, null, { answers: { 0: 'Maria', 1: ['Seg', 'Sex'], 2: 'Gosta de cozinhar' } })).status, 201);
+
+  const lista = (await call('GET', '/api/forms', caldinAdmin)).data.forms;
+  const meu = lista.find((f) => f.token === token);
+  assert.equal(meu.responses, 1);
+  const respostas = (await call('GET', `/api/forms/${meu.id}/responses`, caldinAdmin)).data.responses;
+  assert.equal(respostas[0].answers[0].label, 'Nome completo');
+  assert.equal(respostas[0].answers[0].value, 'Maria');
+  assert.equal(respostas[0].answers[1].value, 'Seg, Sex');
+
+  assert.equal((await call('GET', '/api/forms', joao)).status, 403, 'funcionário não vê os questionários');
+  assert.equal((await call('GET', `/api/forms/${meu.id}/responses`, joao)).status, 403);
+
+  assert.equal((await call('PUT', `/api/forms/${meu.id}`, caldinAdmin, { title: 'Cadastro teste', questions: [{ label: 'Nome', type: 'texto', required: true }], active: false })).status, 200);
+  assert.equal((await call('GET', `/api/public/forms/${token}`, null)).status, 404, 'desativado não aceita mais respostas');
+
+  const apagar = await call('DELETE', `/api/forms/${meu.id}/responses/${respostas[0].id}`, caldinAdmin);
+  assert.equal(apagar.status, 200);
+});
+
 test('Meu dia: administrador vê só o que é dele; tarefa de outro funcionário fica na Gestão', async () => {
   const hoje = todayISO();
   const criada = await call('POST', '/api/admin/tasks', caldinAdmin, { title: 'Só do João (teste meu dia)', startDate: hoje, recurrence: 'none', assignedUserId: joaoUserId });
@@ -773,11 +812,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.20.1');
+  assert.equal(r.data.version, '2.21.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.20.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.21.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
