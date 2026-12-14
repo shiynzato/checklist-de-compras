@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.21.1',
+    date: '2026-12-13',
+    time: '12:00',
+    changes: [
+      'Questionários: modelos prontos (cadastro de funcionário, cadastro de freelancer e em branco).',
+      'Página de resposta no formato de formulário: cada pergunta em uma linha, com espaço para escrever logo abaixo.',
+    ],
+  },
+  {
     version: '2.21.0',
     date: '2026-12-13',
     time: '11:00',

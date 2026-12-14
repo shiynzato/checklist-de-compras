@@ -648,17 +648,39 @@ function viewAccount() {
 // ---------- questionários (cadastro de funcionários e freelancers) ----------
 // Perguntas escritas uma por linha. Termine com * para obrigatória e use [tipo] para o tipo da resposta.
 const FORM_TYPE_HELP = 'Tipos: [texto] (padrão), [longo], [telefone], [numero], [data], [dias] (dias da semana), [sim_nao]';
-const FORM_PRESET = [
-  'Nome completo *',
-  'Telefone / WhatsApp [telefone] *',
-  'Endereço completo *',
-  'Onde trabalhou antes (empresa e função)',
-  'Pessoa de referência (nome e telefone) [texto]',
-  'Dias da semana em que tem disponibilidade [dias] *',
-  'Turno disponível (manhã, tarde ou noite)',
-  'Já trabalhou com cozinha ou alimentação? [sim_nao]',
-  'Observações [longo]',
-].join('\n');
+// Modelos prontos. O administrador escolhe um, ajusta se quiser e salva.
+const FORM_MODELS = {
+  funcionario: {
+    title: 'Cadastro de funcionário',
+    questions: [
+      'Nome completo *',
+      'Data de nascimento [data] *',
+      'Endereço completo *',
+      'Telefone de contato [telefone] *',
+      'Foi indicado por alguém? (se sim, quem?) [texto]',
+      'Já trabalhou em cozinha? [sim_nao]',
+      'Onde trabalhou antes (empresa e função) [texto]',
+      'Está registrado em outra empresa atualmente? [sim_nao]',
+      'Dias da semana em que tem disponibilidade [dias] *',
+      'Turno disponível (manhã, tarde ou noite) [texto]',
+    ],
+  },
+  freelancer: {
+    title: 'Cadastro de freelancer',
+    questions: [
+      'Nome completo *',
+      'Endereço completo *',
+      'Telefone de contato [telefone] *',
+      'Tipo de serviço (cozinha, limpeza, entrega...) [texto] *',
+      'Já trabalhou em cozinha? [sim_nao]',
+      'Referência de trabalho anterior (nome e telefone) [texto]',
+      'Dias da semana em que tem disponibilidade [dias] *',
+      'Valor cobrado por diária ou hora [texto]',
+    ],
+  },
+  branco: { title: '', questions: [] },
+};
+const FORM_PRESET = FORM_MODELS.funcionario.questions.join('\n');
 
 function formQuestionsText(questions) {
   return (questions || []).map((q) => `${q.label}${q.required ? ' *' : ''}${q.type && q.type !== 'texto' ? ` [${q.type}]` : ''}`).join('\n');
@@ -896,16 +918,23 @@ function formFormHtml(f, editing = false) {
   const text = f.questions && f.questions.length ? formQuestionsText(f.questions) : FORM_PRESET;
   return `
     <label>Título (aparece para a pessoa)
-      <input name="title" required maxlength="120" value="${esc(f.title || 'Cadastro de funcionário / freelancer')}">
+      <input name="title" required maxlength="120" value="${esc(f.title || FORM_MODELS.funcionario.title)}">
     </label>
+    ${editing ? '' : `<label>Modelo pronto (preenche as perguntas)
+      <select id="formModel">
+        <option value="">Escolha um modelo…</option>
+        <option value="funcionario">Cadastro de funcionário</option>
+        <option value="freelancer">Cadastro de freelancer</option>
+        <option value="branco">Em branco (escrever do zero)</option>
+      </select>
+    </label>`}
     <label>Texto de apresentação (opcional)
       <textarea name="intro" maxlength="1000" rows="2">${esc(f.intro || '')}</textarea>
     </label>
-    <label>Perguntas (uma por linha)
-      <textarea name="questions" required rows="10" maxlength="6000">${esc(text)}</textarea>
+    <label>Perguntas (uma por linha, como no papel)
+      <textarea name="questions" required rows="12" maxlength="6000">${esc(text)}</textarea>
     </label>
-    <p class="muted">${esc(FORM_TYPE_HELP)}. Use * no fim para obrigatória. Dica: o modelo abaixo já vem com perguntas de cadastro.</p>
-    ${editing ? '' : '<button type="button" class="btn small" data-act="formPreset">Usar modelo de cadastro</button>'}
+    <p class="muted">${esc(FORM_TYPE_HELP)}. Use * no fim para obrigatória. Cada linha vira uma pergunta com espaço para a resposta.</p>
     ${editing ? `<label class="chk"><input type="checkbox" name="active" ${f.active ? 'checked' : ''}> Aceitando respostas (desmarque para fechar o link)</label>` : ''}`;
 }
 
@@ -988,10 +1017,6 @@ const ACT = {
       await api('PUT', `/api/forms/${f.id}`, { ...formBody(fd), active: fd.has('active') });
       S.forms = await api('GET', '/api/forms');
     });
-  },
-
-  formPreset: (el) => {
-    el.closest('form').querySelector('[name="questions"]').value = FORM_PRESET;
   },
 
   formLink: async (el) => {
@@ -3128,6 +3153,17 @@ Object.assign(ACT, {
     render();
     await generatePrint();
   },
+});
+
+// Escolher um modelo preenche as perguntas (e o título, se estiver vazio)
+document.addEventListener('change', (e) => {
+  if (e.target.id !== 'formModel') return;
+  const m = FORM_MODELS[e.target.value];
+  if (!m) return;
+  const form = e.target.form;
+  form.querySelector('[name="questions"]').value = m.questions.join('\n');
+  const title = form.querySelector('[name="title"]');
+  if (m.title && !title.value.trim()) title.value = m.title;
 });
 
 document.addEventListener('change', async (e) => {
