@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.22.1',
+    date: '2026-12-16',
+    time: '11:00',
+    changes: [
+      'Checklist: pedido já enviado para compra aparece no próprio checklist, com "✓ Comprei" e "Recusar" para quem pode dar baixa.',
+      'Compras: o botão "Descartar" passou a se chamar "Recusar".',
+    ],
+  },
+  {
     version: '2.22.0',
     date: '2026-12-16',
     time: '10:00',

@@ -395,6 +395,22 @@ document.addEventListener('input', (e) => {
 
 function itemCard(i) {
   const isTask = i.kind === 'tarefa';
+  // Pedido já enviado para compra e ainda não comprado: quem pode dar baixa marca Comprei ou Recusar aqui
+  const sent = !isTask && i.status === 'comprar' && i.confirmed && !i.bought;
+  if (sent) {
+    const acoes = S.user.canBuy
+      ? `<div class="btns">
+           <button class="btn ok icon-btn" data-act="bought" data-id="${i.checkId}" aria-label="Comprei" title="Comprei">✓ Comprei</button>
+           <button class="btn small danger" data-act="discardPurchase" data-id="${i.checkId}" aria-label="Recusar pedido" title="Recusar pedido">Recusar</button>
+         </div>`
+      : '<div class="btns"><span class="tag orange">aguardando compra</span></div>';
+    return `
+    <article class="item compact list-row st-comprar">
+      <div class="name">${esc(i.name)} <span class="tag orange">Pedido enviado</span>${i.qty ? ` <span class="min-chip">${esc(i.qty)}</span>` : ''}</div>
+      ${acoes}
+      ${i.checkedBy ? `<div class="who">pedido por ${esc(i.checkedBy)} · ${fmtDateTime(i.checkedAt)}</div>` : ''}
+    </article>`;
+  }
   const buttons = isTask
     ? `<button class="btn ok ${i.status === 'tem' ? 'on' : ''}" data-act="mark" data-id="${i.id}" data-status="tem">✓ Feito</button>`
     : `<button class="btn ok icon-btn ${i.status === 'tem' ? 'on' : ''}" data-act="mark" data-id="${i.id}" data-status="tem" title="Tem" aria-label="Tem">✓ Tem</button>
@@ -475,7 +491,7 @@ function purchaseRow(p) {
     <div class="name">${esc(p.name)}${p.qty ? ` <span class="min-chip">${esc(p.qty)}</span>` : ''}${p.sentAt ? ' <span class="tag orange">Enviado</span>' : ''}</div>
     ${S.user.canBuy ? `<div class="btns">
       <button class="btn ok icon-btn" data-act="bought" data-id="${p.checkId}" aria-label="Comprei" title="Comprei">✓ Comprei</button>
-      <button class="btn small" data-act="discardPurchase" data-id="${p.checkId}" aria-label="Descartar pedido" title="Descartar pedido">Descartar</button>
+      <button class="btn small danger" data-act="discardPurchase" data-id="${p.checkId}" aria-label="Recusar pedido" title="Recusar pedido">Recusar</button>
     </div>` : ''}
     ${detail}
   </article>`;
@@ -1159,7 +1175,7 @@ const ACT = {
   },
 
   discardPurchase: async (el) => {
-    if (!confirm('Descartar este pedido? Ele sai da lista sem ser comprado.')) return;
+    if (!confirm('Recusar este pedido? Ele sai da lista sem ser comprado.')) return;
     await api('DELETE', `/api/purchases/${el.dataset.id}`);
     toast('Pedido descartado');
     await loadTab();

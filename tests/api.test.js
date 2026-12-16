@@ -518,7 +518,10 @@ test('solicitação enviada: checklist limpo; nova marcação no mesmo dia só d
   assert.equal((await call('PUT', '/api/checks', joao, { itemId: alvo.id, date: today, status: 'comprar', qty: '5' })).status, 200);
   assert.equal((await itemOf()).status, 'comprar', 'marcado como rascunho');
   assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 200);
-  assert.equal((await itemOf()).status, null, 'depois de enviada, o checklist fica sem marcação');
+  const enviado = (await call('GET', `/api/checklist?date=${today}`, joao)).data.items.find((i) => i.id === alvo.id);
+  assert.equal(enviado.status, 'comprar', 'depois de enviada, o checklist mostra o pedido para a baixa');
+  assert.equal(enviado.confirmed, true);
+  assert.ok(enviado.checkId, 'traz o id do pedido para dar baixa ou recusar');
   assert.ok(await naLista(), 'o supervisor continua vendo o pedido');
   assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 400, 'nada novo para confirmar');
   assert.equal((await call('PUT', '/api/checks', joao, { itemId: alvo.id, date: today, status: 'comprar', qty: '6' })).status, 409, 'não sobrescreve o pedido enviado');
@@ -876,11 +879,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.22.0');
+  assert.equal(r.data.version, '2.22.1');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.22.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.22.1');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {

@@ -267,10 +267,9 @@ function createApp({ pool }) {
     const { rows } = await pool.query(
       `SELECT i.id, i.sector, i.group_name, i.kind, i.name, i.minimum,
               (i.assigned_user_id IS NOT NULL) AS personal,
-              c.status, c.qty, c.note, c.checked_at, c.bought, c.confirmed_at, u.name AS checked_by_name
+              c.id AS check_id, c.status, c.qty, c.note, c.checked_at, c.bought, c.confirmed_at, u.name AS checked_by_name
          FROM items i
          LEFT JOIN checks c ON c.item_id = i.id AND c.check_date = $2
-                           AND (c.confirmed_at IS NULL OR c.bought) -- enviado e ainda não comprado = checklist limpo
          LEFT JOIN users u ON u.id = c.checked_by
         WHERE i.company_id = $1 AND i.active
           AND ${vis} AND ${sectorSql} AND ${dueSql}
@@ -290,6 +289,7 @@ function createApp({ pool }) {
         minimum: r.minimum,
         personal: r.personal,
         status: r.status,
+        checkId: r.check_id,
         qty: r.qty,
         note: r.note,
         checkedBy: r.checked_by_name,
