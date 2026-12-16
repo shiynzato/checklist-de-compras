@@ -200,6 +200,7 @@ input, select, textarea, button { font-family: var(--font); }
 .item.compact.list-row .btns .btn { min-height: 34px; padding: 4px 10px; }
 .weekdays { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 4px 0 10px; }
 .weekdays .chk { display: flex; align-items: center; gap: 4px; }
+.keybox { display: block; word-break: break-all; padding: 10px; border-radius: 8px; background: var(--bg); border: 1px solid var(--line); font-size: .85rem; }
 .bought-group summary { cursor: pointer; list-style: none; }
 .bought-group summary h3 { display: inline-block; margin: 0; }
 .purchase-detail {

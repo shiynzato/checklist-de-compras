@@ -189,7 +189,10 @@ async function loadTab(tab = S.tab) {
       S.logs = (await api('GET', '/api/admin/logs?limit=300')).logs;
       break;
     case 'account':
-      if (S.user.role === 'admin') S.about = await api('GET', '/api/about');
+      if (S.user.role === 'admin') {
+        S.about = await api('GET', '/api/about');
+        S.integrations = await api('GET', '/api/integrations');
+      }
       break;
     case 'hoje': {
       const [mine, msgs, bomDia] = await Promise.all([
@@ -641,8 +644,29 @@ function viewAccount() {
       <label>Nova senha (mín. 6) <input name="new" type="password" autocomplete="new-password" minlength="6" required></label>
       <button class="btn primary" type="submit">Salvar nova senha</button>
     </form>
+    ${u.role === 'admin' ? viewIntegrations() : ''}
     <button class="btn danger block" data-act="logout">Sair</button>
   </div>`;
+}
+
+// Integrações (ex.: Muse): chave própria, com permissão só para as áreas escolhidas
+function viewIntegrations() {
+  const d = S.integrations;
+  if (!d) return '';
+  const lista = d.integrations || [];
+  const nomes = { compras: 'compras', checklist: 'checklist' };
+  return `
+  <section class="card pad">
+    <h3>Integrações (Muse)</h3>
+    <p class="muted">Cada integração tem uma chave própria. Ela só faz o que estiver liberado (compras, checklist) e aparece nos Registros como “muse:nome”. Para revogar, toque em “Revogar”.</p>
+    ${lista.length ? lista.map((i) => `
+      <div class="log">
+        <b>${esc(i.name)}</b> · ${i.scopes.map((s) => esc(nomes[s] || s)).join(', ')}
+        ${i.revokedAt ? '<span class="tag red">revogada</span>' : `<button class="btn small danger" data-act="revokeIntegration" data-id="${i.id}">Revogar</button>`}
+        <div class="when">${i.lastUsedAt ? `último uso ${fmtDateTime(i.lastUsedAt)}` : 'ainda não usada'}</div>
+      </div>`).join('') : '<p class="muted">Nenhuma integração criada.</p>'}
+    <button class="btn primary small" data-act="newIntegration">+ Nova integração</button>
+  </section>`;
 }
 
 // ---------- questionários (cadastro de funcionários e freelancers) ----------
@@ -1002,6 +1026,35 @@ function companyForm() {
 // ---------- ações (data-act) ----------
 const ACT = {
   tab: (el) => goTo(el.dataset.tab),
+
+  newIntegration: () => {
+    const body = `
+      <label>Nome (ex.: Muse)
+        <input name="name" required maxlength="60">
+      </label>
+      <fieldset class="chk-group">
+        <legend>Áreas liberadas</legend>
+        <label class="chk"><input type="checkbox" name="scopes" value="compras" checked> Compras (criar pedidos e dar baixa)</label>
+        <label class="chk"><input type="checkbox" name="scopes" value="checklist"> Checklist (marcar tem ou comprar)</label>
+      </fieldset>
+      <p class="muted">Não é possível liberar usuários, senhas, presença, relatórios ou questionários.</p>`;
+    openModal('Nova integração', body, async (fd) => {
+      const r = await api('POST', '/api/integrations', { name: fd.get('name'), scopes: fd.getAll('scopes') });
+      S.integrations = await api('GET', '/api/integrations');
+      // Mostra a chave uma única vez, depois que este modal fechar
+      setTimeout(() => openModal('Copie a chave agora', `
+        <p>Esta chave não aparece de novo. Guarde-a no lugar seguro da integração.</p>
+        <p><code class="keybox">${esc(r.token)}</code></p>`, async () => {}, 'Fechar'), 0);
+    }, 'Criar');
+  },
+
+  revokeIntegration: async (el) => {
+    if (!confirm('Revogar esta integração? Ela deixa de funcionar na hora.')) return;
+    await api('DELETE', `/api/integrations/${el.dataset.id}`);
+    S.integrations = await api('GET', '/api/integrations');
+    toast('Integração revogada');
+    render();
+  },
 
   formNew: () => {
     openModal('Novo questionário', formFormHtml({ title: '', intro: '', questions: [] }), async (fd) => {

@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.22.0',
+    date: '2026-12-16',
+    time: '10:00',
+    changes: [
+      'Integrações: o administrador cria uma chave para o Muse (em Conta), escolhendo as áreas: compras e/ou checklist.',
+      'Com a chave, dá para lançar pedidos de compra, dar baixa, e marcar tem ou comprar no checklist. Tudo fica nos Registros como “muse:nome”.',
+      'A chave aparece uma única vez; dá para revogar a qualquer momento.',
+    ],
+  },
+  {
     version: '2.21.1',
     date: '2026-12-13',
     time: '12:00',

@@ -133,6 +133,19 @@ CREATE TABLE IF NOT EXISTS form_responses (
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 
+-- Chaves de integração (ex.: Muse). Guarda só o hash do token; o token aparece uma única vez, ao criar.
+CREATE TABLE IF NOT EXISTS api_keys (
+  id           TEXT PRIMARY KEY,
+  company_id   TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  name         TEXT NOT NULL,
+  token_hash   TEXT NOT NULL UNIQUE,
+  scopes       TEXT[] NOT NULL DEFAULT '{}',
+  created_by   TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_used_at TIMESTAMPTZ,
+  revoked_at   TIMESTAMPTZ
+);
+
 CREATE TABLE IF NOT EXISTS day_messages (
   id          TEXT PRIMARY KEY,
   company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,

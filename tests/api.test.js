@@ -783,6 +783,70 @@ test('questionário: link público responde, só o administrador vê as resposta
   assert.equal(apagar.status, 200);
 });
 
+test('integração: chave com escopo lança pedido, dá baixa e é revogável', async () => {
+  const hoje = todayISO();
+  assert.equal((await call('POST', '/api/integrations', joao, { name: 'Teste', scopes: ['compras'] })).status, 403, 'funcionário não cria chave');
+  const criada = await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse teste', scopes: ['compras'] });
+  assert.equal(criada.status, 201);
+  const chave = criada.data.token;
+  assert.ok(chave.startsWith('ak_'));
+  const lista = (await call('GET', '/api/integrations', caldinAdmin)).data.integrations;
+  assert.ok(lista.some((i) => i.name === 'Muse teste' && i.scopes.join() === 'compras'), 'lista não mostra o token, só o nome e as áreas');
+  assert.ok(!JSON.stringify(lista).includes(chave));
+
+  const semChave = await fetch(`${base}/api/v1/compras`);
+  assert.equal(semChave.status, 401);
+  const comChaveErrada = await call('GET', '/api/v1/compras', null);
+  assert.equal(comChaveErrada.status, 401);
+
+  const compras = await call('GET', '/api/v1/compras', null);
+  assert.equal(compras.status, 401);
+  const comChave = await fetch(`${base}/api/v1/compras`, { headers: { 'X-Api-Key': chave } });
+  assert.equal(comChave.status, 200);
+  const semEscopo = await fetch(`${base}/api/v1/checklist`, { headers: { 'X-Api-Key': chave } });
+  assert.equal(semEscopo.status, 403, 'chave de compras não lê o checklist');
+
+  const item = await call('POST', '/api/admin/items', caldinAdmin, {
+    sector: 'cozinha', kind: 'estoque', name: 'Açúcar teste integração', group: '', minimum: '', days: [], assignedUserId: null, category: 'mercado',
+  });
+  assert.equal(item.status, 201);
+  const post = (body) => fetch(`${base}/api/v1/compras/pedidos`, {
+    method: 'POST', headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const lanca = await post({ item: 'açúcar TESTE integração', quantidade: '5 kg' });
+  assert.equal(lanca.status, 201, await lanca.text());
+  assert.equal((await post({ item: 'Açúcar teste integração' })).status, 409, 'não duplica pedido já enviado');
+  assert.equal((await post({ item: 'Item que não existe' })).status, 404);
+
+  const pedido = (await call('GET', '/api/purchases', caldinAdmin)).data.purchases.find((p) => p.name === 'Açúcar teste integração');
+  assert.ok(pedido, 'pedido lançado pelo Muse aparece para o administrador');
+  assert.equal(pedido.qty, '5 kg');
+
+  const baixa = await fetch(`${base}/api/v1/compras/${pedido.checkId}/comprado`, { method: 'POST', headers: { 'X-Api-Key': chave } });
+  assert.equal(baixa.status, 200);
+  assert.ok(!(await call('GET', '/api/purchases', caldinAdmin)).data.purchases.some((p) => p.name === 'Açúcar teste integração'));
+
+  const log = (await call('GET', '/api/admin/logs', caldinAdmin)).data;
+  const linhas = JSON.stringify(log);
+  assert.ok(linhas.includes('muse:Muse teste'), 'ações da integração ficam nos registros com o nome da chave');
+
+  const revoga = await call('DELETE', `/api/integrations/${lista.find((i) => i.name === 'Muse teste').id}`, caldinAdmin);
+  assert.equal(revoga.status, 200);
+  const depois = await fetch(`${base}/api/v1/compras`, { headers: { 'X-Api-Key': chave } });
+  assert.equal(depois.status, 401, 'chave revogada não entra mais');
+
+  // checklist: escopo próprio
+  const chk = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Checklist teste', scopes: ['checklist'] })).data.token;
+  const marca = await fetch(`${base}/api/v1/checklist`, {
+    method: 'PUT', headers: { 'X-Api-Key': chk, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ item: 'Açúcar teste integração', data: hoje, marcacao: 'tem' }),
+  });
+  assert.equal(marca.status, 200, await marca.text());
+  const ver = await fetch(`${base}/api/v1/checklist?data=${hoje}`, { headers: { 'X-Api-Key': chk } });
+  const itens = (await ver.json()).itens;
+  assert.equal(itens.find((i) => i.nome === 'Açúcar teste integração').marcacao, 'tem');
+});
+
 test('Meu dia: administrador vê só o que é dele; tarefa de outro funcionário fica na Gestão', async () => {
   const hoje = todayISO();
   const criada = await call('POST', '/api/admin/tasks', caldinAdmin, { title: 'Só do João (teste meu dia)', startDate: hoje, recurrence: 'none', assignedUserId: joaoUserId });
@@ -812,11 +876,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.21.1');
+  assert.equal(r.data.version, '2.22.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.21.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.22.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {

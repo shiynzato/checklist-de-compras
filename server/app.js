@@ -20,6 +20,7 @@ const { TEMPLATE } = require('./template');
 const { registerTaskRoutes, todayISO: todayBrasilia } = require('./tasks');
 const { dayNumber } = require('./versiculos');
 const { registerFormRoutes } = require('./questionarios');
+const { registerIntegrationRoutes } = require('./integracoes');
 const { CHANGELOG } = require('./changelog');
 const { registerFichaRoutes } = require('./fichas');
 const { registerNoticeRoutes } = require('./avisos');
@@ -889,6 +890,7 @@ function createApp({ pool }) {
   // ---------- tarefas, alertas e relatórios ----------
   registerTaskRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit });
   registerFormRoutes(app, { pool, auth, requireRole, requireCompany, audit });
+  registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
 
   // Mensagem de bom dia: versículo e incentivo do dia, lidos do banco (um diferente por dia)
   app.get('/api/bom-dia', auth, async (req, res) => {
