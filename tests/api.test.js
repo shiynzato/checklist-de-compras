@@ -850,6 +850,30 @@ test('integração: chave com escopo lança pedido, dá baixa e é revogável', 
   assert.equal(itens.find((i) => i.nome === 'Açúcar teste integração').marcacao, 'tem');
 });
 
+test('integração: presença só leitura e criação de tarefa, cada uma pela sua área', async () => {
+  const hoje = todayISO();
+  const criada = await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse presença', scopes: ['presenca', 'tarefas'] });
+  const chave = criada.data.token;
+  const req = (path, opts = {}) => fetch(`${base}${path}`, {
+    ...opts, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json', ...(opts.headers || {}) },
+  });
+  assert.equal((await req('/api/v1/presenca')).status, 200);
+  assert.equal((await req(`/api/v1/presenca?de=${hoje}&ate=${hoje}`)).status, 200);
+  assert.equal((await req(`/api/v1/presenca?de=${hoje}&ate=2020-01-01`)).status, 400, 'período invertido');
+  assert.equal((await req(`/api/v1/presenca?de=2020-01-01&ate=2020-03-01`)).status, 400, 'período longo demais');
+  assert.equal((await req('/api/v1/compras')).status, 403, 'sem escopo de compras');
+  assert.equal((await req('/api/v1/checklist')).status, 403, 'sem escopo de checklist');
+
+  const t = await req('/api/v1/tarefas', { method: 'POST', body: JSON.stringify({ titulo: 'Limpar câmara (Muse)', setor: 'cozinha', data: hoje }) });
+  assert.equal(t.status, 201, await t.text());
+  const lista = (await call('GET', '/api/admin/tasks', caldinAdmin)).data;
+  assert.ok(JSON.stringify(lista).includes('Limpar câmara (Muse)'), 'tarefa criada pela integração aparece na Gestão');
+  const nomeErrado = await req('/api/v1/tarefas', { method: 'POST', body: JSON.stringify({ titulo: 'X', responsavel: 'Ninguém Aqui', data: hoje }) });
+  assert.equal(nomeErrado.status, 404);
+  const semTitulo = await req('/api/v1/tarefas', { method: 'POST', body: JSON.stringify({ setor: 'cozinha', data: hoje }) });
+  assert.equal(semTitulo.status, 400);
+});
+
 test('Meu dia: administrador vê só o que é dele; tarefa de outro funcionário fica na Gestão', async () => {
   const hoje = todayISO();
   const criada = await call('POST', '/api/admin/tasks', caldinAdmin, { title: 'Só do João (teste meu dia)', startDate: hoje, recurrence: 'none', assignedUserId: joaoUserId });
@@ -879,11 +903,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.22.1');
+  assert.equal(r.data.version, '2.23.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.22.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.23.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {

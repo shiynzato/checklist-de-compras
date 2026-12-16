@@ -5,7 +5,10 @@
 const crypto = require('crypto');
 const { dayBit } = require('./constants');
 
-const SCOPES = ['compras', 'checklist'];
+const { validateTask, assertAssignee, upsertTaskType } = require('./tasks');
+
+// compras e checklist: lançar e dar baixa. presenca: só leitura. tarefas: criar tarefa.
+const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function httpErr(status, msg) {
@@ -202,6 +205,69 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
         quantidade: r.qty || '', observacao: r.note || '', comprado: !!r.bought,
       })),
     });
+  });
+
+  // ----- presença (somente leitura): quem está e quem faltou, em um dia ou em um período -----
+  app.get('/api/v1/presenca', apiKeyAuth, needScope('presenca'), async (req, res) => {
+    const companyId = req.integration.actor.companyId;
+    const hoje = todayISO();
+    const de = DATE_RE.test(req.query.de || '') ? req.query.de : hoje;
+    const ate = DATE_RE.test(req.query.ate || '') ? req.query.ate : de;
+    if (ate < de) throw httpErr(400, 'A data final deve ser igual ou depois da inicial');
+    const dias = (new Date(ate) - new Date(de)) / 86400000 + 1;
+    if (dias > 31) throw httpErr(400, 'Período máximo: 31 dias');
+    const { rows } = await pool.query(
+      `SELECT a.check_date, a.person_type, a.status, a.note,
+              COALESCE(u.name, f.name) AS nome, COALESCE(u.role, 'freelancer') AS cargo
+         FROM attendance a
+         LEFT JOIN users u ON a.person_type = 'funcionario' AND u.id = a.person_id
+         LEFT JOIN freelancers f ON a.person_type = 'freelancer' AND f.id = a.person_id
+        WHERE a.company_id = $1 AND a.check_date BETWEEN $2 AND $3
+        ORDER BY a.check_date, nome`,
+      [companyId, de, ate]
+    );
+    const dia = (d) => (d instanceof Date ? d.toISOString().slice(0, 10) : String(d).slice(0, 10));
+    res.json({
+      de, ate,
+      registros: rows.map((r) => ({
+        data: dia(r.check_date), nome: r.nome, tipo: r.person_type, cargo: r.cargo,
+        situacao: r.status, observacao: r.note || '',
+      })),
+    });
+  });
+
+  // ----- tarefas: criar uma tarefa (responsável pelo nome, ou setor) -----
+  app.post('/api/v1/tarefas', apiKeyAuth, needScope('tarefas'), async (req, res) => {
+    const actor = req.integration.actor;
+    let assignedUserId = null;
+    if (req.body.responsavel) {
+      const nome = String(req.body.responsavel).trim();
+      const { rows } = await pool.query(
+        `SELECT id, name FROM users WHERE company_id = $1 AND active AND role IN ('admin','supervisor','user') AND lower(name) = lower($2)`,
+        [actor.companyId, nome]
+      );
+      if (!rows[0]) throw httpErr(404, `Funcionário não encontrado: ${nome}`);
+      assignedUserId = rows[0].id;
+    }
+    const v = validateTask({
+      title: req.body.titulo,
+      details: req.body.detalhes,
+      sector: req.body.setor,
+      assignedUserId,
+      startDate: req.body.data || todayISO(),
+      recurrence: req.body.repeticao || 'none',
+      urgent: req.body.urgente,
+      endDate: req.body.dataFim,
+    });
+    await assertAssignee(pool, actor.companyId, v.assignedUserId);
+    await upsertTaskType(pool, actor.companyId, v.title, v.details);
+    const { rows } = await pool.query(
+      `INSERT INTO tasks (id, company_id, title, details, sector, assigned_user_id, start_date, recurrence, urgent, end_date)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id`,
+      [crypto.randomUUID(), actor.companyId, v.title, v.details, v.sector, v.assignedUserId, v.startDate, v.recurrence, v.urgent, v.endDate]
+    );
+    await audit(actor, 'tarefa_integracao', v.title);
+    res.status(201).json({ ok: true, id: rows[0].id, titulo: v.title });
   });
 
   // Marca "tem" ou "comprar" (ou limpa com marcacao = null)

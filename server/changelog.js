@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.23.0',
+    date: '2026-12-16',
+    time: '12:00',
+    changes: [
+      'Integrações: nova área "Presença" (só consulta) para ver quem está na empresa e quem faltou, em um dia ou em até 31 dias.',
+      'Integrações: nova área "Tarefas" para criar tarefa, com responsável pelo nome ou por setor.',
+    ],
+  },
+  {
     version: '2.22.1',
     date: '2026-12-16',
     time: '11:00',

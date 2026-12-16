@@ -542,4 +542,4 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requirePerm, require
   });
 }
 
-module.exports = { registerTaskRoutes, taskOccursOn, isValidDate, todayISO, STATUSES };
+module.exports = { registerTaskRoutes, taskOccursOn, isValidDate, todayISO, STATUSES, validateTask, assertAssignee, upsertTaskType };

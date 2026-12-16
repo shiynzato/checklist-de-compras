@@ -670,7 +670,7 @@ function viewIntegrations() {
   const d = S.integrations;
   if (!d) return '';
   const lista = d.integrations || [];
-  const nomes = { compras: 'compras', checklist: 'checklist' };
+  const nomes = { compras: 'compras', checklist: 'checklist', presenca: 'presença (só leitura)', tarefas: 'tarefas' };
   return `
   <section class="card pad">
     <h3>Integrações (Muse)</h3>
@@ -1052,8 +1052,10 @@ const ACT = {
         <legend>Áreas liberadas</legend>
         <label class="chk"><input type="checkbox" name="scopes" value="compras" checked> Compras (criar pedidos e dar baixa)</label>
         <label class="chk"><input type="checkbox" name="scopes" value="checklist"> Checklist (marcar tem ou comprar)</label>
+        <label class="chk"><input type="checkbox" name="scopes" value="presenca"> Presença (só consultar quem está e quem faltou)</label>
+        <label class="chk"><input type="checkbox" name="scopes" value="tarefas"> Tarefas (criar nova tarefa)</label>
       </fieldset>
-      <p class="muted">Não é possível liberar usuários, senhas, presença, relatórios ou questionários.</p>`;
+      <p class="muted">Não é possível liberar usuários, senhas, relatórios ou questionários.</p>`;
     openModal('Nova integração', body, async (fd) => {
       const r = await api('POST', '/api/integrations', { name: fd.get('name'), scopes: fd.getAll('scopes') });
       S.integrations = await api('GET', '/api/integrations');
