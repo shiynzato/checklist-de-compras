@@ -2169,6 +2169,12 @@ function feedbackText(f) {
 function feedbackBlock() {
   const f = S.feedback;
   if (!f || (!f.bought.length && !f.pending.length)) return '';
+  // Pendentes: quem pode dar baixa marca "Comprei" ou "Recusar" (o pedido sai da lista)
+  const acoes = (x) => (S.user.canBuy && x.checkId && !x.boughtAt ? `
+        <div class="btns">
+          <button class="btn ok icon-btn" data-act="bought" data-id="${x.checkId}" title="Comprei">✓ Comprei</button>
+          <button class="btn small danger" data-act="discardPurchase" data-id="${x.checkId}" title="Recusar pedido">Recusar</button>
+        </div>` : '');
   const row = (x, tag) => `
     <div class="row">
       <div>
@@ -2177,6 +2183,7 @@ function feedbackBlock() {
         <div class="when">${x.boughtAt
           ? `comprado em ${fmtDateTime(x.boughtAt)} por ${esc(x.boughtBy || '—')}`
           : `pedido em ${fmtDate(x.date)} · ainda não comprado`}</div>
+        ${tag.label === 'pendente' ? acoes(x) : ''}
       </div>
     </div>`;
   return `

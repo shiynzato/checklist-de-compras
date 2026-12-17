@@ -824,6 +824,8 @@ test('integração: chave com escopo lança pedido, dá baixa e é revogável', 
   const pedido = (await call('GET', '/api/purchases', caldinAdmin)).data.purchases.find((p) => p.name === 'Açúcar teste integração');
   assert.ok(pedido, 'pedido lançado pelo Muse aparece para o administrador');
   assert.equal(pedido.qty, '5 kg');
+  const fb = (await call('GET', '/api/requests/feedback?days=7', caldinAdmin)).data;
+  assert.ok(fb.pending.some((p) => p.name === 'Açúcar teste integração' && p.checkId === pedido.checkId), 'pendentes trazem o id para dar baixa ou recusar');
 
   const baixa = await fetch(`${base}/api/v1/compras/${pedido.checkId}/comprado`, { method: 'POST', headers: { 'X-Api-Key': chave } });
   assert.equal(baixa.status, 200);
@@ -903,11 +905,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.23.0');
+  assert.equal(r.data.version, '2.23.1');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.23.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.23.1');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {

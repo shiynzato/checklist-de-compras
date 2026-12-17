@@ -487,7 +487,7 @@ function createApp({ pool }) {
       sectorSql = `i.sector = ANY($${params.length}::text[])`;
     }
     const { rows } = await pool.query(
-      `SELECT c.check_date, c.qty, c.note, c.confirmed_at, c.bought, c.bought_at, i.name, i.sector, bu.name AS bought_by
+      `SELECT c.id AS check_id, c.check_date, c.qty, c.note, c.confirmed_at, c.bought, c.bought_at, i.name, i.sector, bu.name AS bought_by
          FROM checks c
          JOIN items i ON i.id = c.item_id
          LEFT JOIN users bu ON bu.id = c.bought_by
@@ -497,6 +497,7 @@ function createApp({ pool }) {
       params
     );
     const map = (r) => ({
+      checkId: r.check_id,
       name: r.name,
       sector: r.sector,
       qty: r.qty,
