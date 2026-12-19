@@ -137,6 +137,56 @@ async function getEntry(db, companyId, id) {
   return rows[0];
 }
 
+const temCampo = (body, chaves) => chaves.some((k) => Object.prototype.hasOwnProperty.call(body || {}, k));
+
+// Edição de conta já lançada (tela do admin e integração): só muda o campo que vier
+// no corpo — descrição, contraparte/fornecedor, valor, vencimento (null limpa a data),
+// titularidade, tipo e observações. A baixa (pago_em, valor pago, forma) NUNCA é tocada
+// aqui: baixar e desfazer baixa são fluxos próprios, então editar não apaga o histórico.
+async function updateEntry(db, { companyId, id, body }) {
+  const antes = await getEntry(db, companyId, id);
+  const b = body || {};
+  const merged = {
+    tipo: temCampo(b, ['tipo', 'kind']) ? (b.tipo ?? b.kind) : antes.kind,
+    descricao: temCampo(b, ['descricao', 'description', 'titulo'])
+      ? (b.descricao ?? b.description ?? b.titulo) : antes.description,
+    contraparte: temCampo(b, ['contraparte', 'fornecedor', 'cliente', 'counterpart', 'supplier'])
+      ? (b.contraparte ?? b.fornecedor ?? b.cliente ?? b.counterpart ?? b.supplier) : (antes.counterpart || ''),
+    valor: temCampo(b, ['valor', 'amount']) ? (b.valor ?? b.amount) : Number(antes.amount),
+    vencimento: temCampo(b, ['vencimento', 'dueDate', 'due_date'])
+      ? (b.vencimento ?? b.dueDate ?? b.due_date) : antes.due_date,
+    observacoes: temCampo(b, ['observacoes', 'notes', 'observacao'])
+      ? (b.observacoes ?? b.notes ?? b.observacao) : (antes.notes || ''),
+    titularidade: temCampo(b, ['titularidade', 'owner', 'titular'])
+      ? (b.titularidade ?? b.owner ?? b.titular) : (antes.owner || 'pj'),
+  };
+  const v = validateEntry(merged);
+  const { rows } = await db.query(
+    `UPDATE financial_entries
+        SET kind=$3, description=$4, counterpart=$5, amount=$6, due_date=$7,
+            notes=$8, owner=$9, updated_at=now()
+      WHERE id=$1 AND company_id=$2 RETURNING *`,
+    [id, companyId, v.kind, v.description, v.counterpart, v.amount, v.dueDate, v.notes, v.owner]
+  );
+  return { antes, entry: rows[0] };
+}
+
+// Texto curto das mudanças para os Registros: "Comercial Jaidi -> Comercial Daiji"
+function editAuditText(antes, depois) {
+  const mudancas = [];
+  const campo = (rotuloCampo, a, d) => { if (String(a ?? '') !== String(d ?? '')) mudancas.push(`${rotuloCampo}: ${a || '—'} -> ${d || '—'}`); };
+  campo('fornecedor/cliente', antes.counterpart, depois.counterpart);
+  campo('descrição', antes.description, depois.description);
+  if (Number(antes.amount) !== Number(depois.amount)) {
+    mudancas.push(`valor: R$ ${Number(antes.amount).toFixed(2)} -> R$ ${Number(depois.amount).toFixed(2)}`);
+  }
+  campo('vencimento', antes.due_date, depois.due_date);
+  campo('titularidade', OWNER_LABEL[antes.owner] || antes.owner, OWNER_LABEL[depois.owner] || depois.owner);
+  campo('tipo', antes.kind, depois.kind);
+  const base = `${depois.counterpart || depois.description} R$ ${Number(depois.amount).toFixed(2)}`;
+  return mudancas.length ? `${base} (${mudancas.join('; ')})` : `${base} (sem mudança)`;
+}
+
 // Acha a conta pendente pelo id ou pela descrição/fornecedor (para o Muse dar baixa
 // quando Elvis disser "paguei a SPAL"): exige uma única pendente que combine.
 async function findPendingEntry(db, companyId, ref, valor) {
@@ -274,20 +324,14 @@ function registerFinanceiroRoutes(app, { pool, auth, requireRole, requireCompany
     res.status(jaExistia ? 200 : 201).json({ ok: true, jaExistia, conta: entryJson(entry, todayISO()) });
   });
 
+  // Editar conta lançada (✎ na tela): parcial, sem tocar na baixa já dada
   app.put('/api/admin/financeiro/:id', ...adminOnly, async (req, res) => {
     requireCompany(req);
-    await getEntry(pool, req.user.companyId, req.params.id);
-    const v = validateEntry(req.body);
-    const { rows } = await pool.query(
-      `UPDATE financial_entries
-          SET kind=$3, description=$4, counterpart=$5, amount=$6, due_date=$7,
-              paid_at=$8, paid_amount=$9, payment_method=$10, notes=$11, owner=$12, updated_at=now()
-        WHERE id=$1 AND company_id=$2 RETURNING *`,
-      [req.params.id, req.user.companyId, v.kind, v.description, v.counterpart, v.amount,
-       v.dueDate, v.paidAt, v.paidAmount, v.paymentMethod, v.notes, v.owner]
-    );
-    await audit(req.user, 'conta_editada', rotulo(rows[0]));
-    res.json({ ok: true, conta: entryJson(rows[0], todayISO()) });
+    const { antes, entry } = await updateEntry(pool, {
+      companyId: req.user.companyId, id: req.params.id, body: req.body || {},
+    });
+    await audit(req.user, 'conta_editada', editAuditText(antes, entry));
+    res.json({ ok: true, conta: entryJson(entry, todayISO()) });
   });
 
   app.post('/api/admin/financeiro/:id/baixa', ...adminOnly, async (req, res) => {
@@ -317,6 +361,6 @@ function registerFinanceiroRoutes(app, { pool, auth, requireRole, requireCompany
 }
 
 module.exports = {
-  registerFinanceiroRoutes, createEntry, listEntries, settleEntry, unsettleEntry,
+  registerFinanceiroRoutes, createEntry, updateEntry, editAuditText, listEntries, settleEntry, unsettleEntry,
   findPendingEntry, entryJson, validateEntry, parseMoney, parseOwner, OWNERS, OWNER_LABEL,
 };
