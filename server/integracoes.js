@@ -6,9 +6,9 @@ const crypto = require('crypto');
 const { dayBit } = require('./constants');
 
 const { validateTask, assertAssignee, upsertTaskType } = require('./tasks');
-const { ensureItem, registerPurchase, adjustStock, listStock, priceHistory } = require('./estoque');
+const { ensureItem, registerPurchase, adjustStock, listStock, priceHistory, normalizeName, findByAlias, saveAlias, listAliases, setMarketPrice } = require('./estoque');
 const { tempStatus, recordTemp, isValidDate } = require('./camara');
-const { loadFichas, createFicha } = require('./fichas');
+const { loadFichas, createFicha, updateFicha, mergeFichaIngredients, setIfoodDiscount } = require('./fichas');
 const { loadProduction, upsertProduction, generateActions } = require('./producao');
 const { addDays } = require('./tasks');
 
@@ -114,6 +114,8 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
       [companyId, text]
     );
     if (rows.length === 1) return rows[0];
+    const viaApelido = await findByAlias(pool, companyId, text);
+    if (viaApelido) return viaApelido;
     if (rows.length > 1) throw httpErr(400, `Mais de um item com esse nome: ${rows.map((r) => r.name).join(' | ')}`);
     const { rows: parecidos } = await pool.query(
       `SELECT name FROM items WHERE company_id = $1 AND active AND name ILIKE $2 ORDER BY name LIMIT 5`,
@@ -212,6 +214,31 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     });
   });
 
+  // Apelidos: nome na nota do fornecedor -> item do catálogo (ingrediente da ficha)
+  app.get('/api/v1/itens/apelidos', apiKeyAuth, needScope('compras'), async (req, res) => {
+    res.json({ apelidos: await listAliases(pool, req.integration.actor.companyId) });
+  });
+
+  app.post('/api/v1/itens/apelidos', apiKeyAuth, needScope('compras'), async (req, res) => {
+    const actor = req.integration.actor;
+    const apelido = String(req.body.apelido || req.body.itemNota || req.body.nomeNaNota || '').trim();
+    if (!apelido) throw httpErr(400, 'Informe o apelido (nome como vem na nota)');
+    const item = await findItem(actor.companyId, req.body.item || req.body.itemCatalogo || req.body.catalogo);
+    if (normalizeName(apelido) === normalizeName(item.name)) throw httpErr(400, 'Apelido igual ao nome do item; não precisa mapear');
+    await saveAlias(pool, actor.companyId, apelido, item.id);
+    await audit(actor, 'item_apelido', `${apelido} → ${item.name}`);
+    res.status(201).json({ ok: true, apelido, item: item.name });
+  });
+
+  // Preço médio de mercado (estimativa) para ingrediente sem compra: fonte e data obrigatórias.
+  // A compra real substitui e limpa a estimativa automaticamente.
+  app.post('/api/v1/itens/preco-mercado', apiKeyAuth, needScope('compras'), async (req, res) => {
+    const actor = req.integration.actor;
+    const r = await setMarketPrice(pool, { companyId: actor.companyId, body: req.body });
+    await audit(actor, 'preco_mercado', `${r.nome}: R$ ${r.precoMercado}/${r.unidade} (estimativa · ${r.fonte} · ${r.data})`);
+    res.status(201).json({ ok: true, ...r });
+  });
+
   // Consulta o estoque de todos os itens (com custo, último preço e alerta de mínimo)
   app.get('/api/v1/estoque', apiKeyAuth, needScope('compras'), async (req, res) => {
     const itens = await listStock(pool, req.integration.actor.companyId);
@@ -295,52 +322,140 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
   // ----- fichas técnicas e produção planejada (escopo checklist) -----
   // Consultar fichas com custo/CMV/margem; criar ficha ditando os ingredientes pelo nome;
   // consultar/montar a produção de uma data e gerar tarefas/compras das faltas.
+  const fichaJson = (p) => ({
+    id: p.id, nome: p.name, completa: p.completa, faltas: p.faltas, temEstimativa: p.temEstimativa, ingredientesEstimados: p.ingredientesEstimados,
+    rendimento: p.yieldText, rendimentoQtd: p.yieldQty, rendimentoUnidade: p.yieldUnit,
+    porcaoQtd: p.portionQty, porcaoUnidade: p.portionUnit,
+    precoVenda: p.salePrice, precoWhatsApp: p.salePrice, precoIfood: p.salePriceIfood, cmvAlvo: p.cmvTarget,
+    canais: p.canais,
+    custoTotal: p.economics.total, custoPorPorcao: p.economics.costPerPortion,
+    precoSugerido: p.economics.suggestedPrice, cmvAtual: p.economics.cmvNow,
+    margemPorPorcao: p.economics.marginNow, situacaoCmv: p.economics.status,
+    ingredientes: p.ingredients.map((i) => ({
+      item: i.name, quantidade: i.qtyNum, unidade: i.qtyUnit, custo: i.cost, situacaoHoje: i.status,
+      custoUnitarioItem: i.itemCost, unidadeItem: i.itemUnit,
+      custoReal: i.custoReal, custoMercado: i.custoMercado, custoEstimado: i.custoEstimado, custoTipo: i.custoTipo,
+      mercadoFonte: i.mercadoFonte, mercadoAtualizadoEm: i.mercadoAtualizadoEm,
+      semQuantidade: i.semQuantidade, semCusto: i.semCusto, unidadeIncompativel: i.unidadeIncompativel,
+      custoAtualizadoEm: i.custoAtualizadoEm, custoOrigem: i.custoOrigem, ultimaCompra: i.ultimaCompra,
+    })),
+  });
+
+  // Margem de todas as fichas + o que falta abastecer em cada uma
   app.get('/api/v1/fichas', apiKeyAuth, needScope('checklist'), async (req, res) => {
     const data = await loadFichas(pool, req.integration.actor.companyId);
+    res.json({ resumo: data.resumo, painelCmv: data.painelCmv, fichas: data.products.map(fichaJson) });
+  });
+
+  // Painel de CMV por canal: WhatsApp x iFood, com o desconto (hipótese até confirmar)
+  app.get('/api/v1/fichas/painel-cmv', apiKeyAuth, needScope('checklist'), async (req, res) => {
+    const data = await loadFichas(pool, req.integration.actor.companyId);
     res.json({
-      fichas: data.products.map((p) => ({
-        id: p.id, nome: p.name, rendimento: p.yieldText,
-        rendimentoQtd: p.yieldQty, rendimentoUnidade: p.yieldUnit,
-        porcaoQtd: p.portionQty, porcaoUnidade: p.portionUnit,
-        precoVenda: p.salePrice, cmvAlvo: p.cmvTarget,
-        custoTotal: p.economics.total, custoPorPorcao: p.economics.costPerPortion,
-        precoSugerido: p.economics.suggestedPrice, cmvAtual: p.economics.cmvNow,
-        margemPorPorcao: p.economics.marginNow, situacaoCmv: p.economics.status,
-        ingredientes: p.ingredients.map((i) => ({
-          item: i.name, quantidade: i.qtyNum, unidade: i.qtyUnit, custo: i.cost, situacaoHoje: i.status,
-        })),
+      descontoIfoodPct: data.painelCmv.ifoodDescontoPct,
+      descontoIfoodConfirmado: data.painelCmv.ifoodDescontoConfirmado,
+      aviso: data.painelCmv.ifoodDescontoConfirmado ? null
+        : 'Desconto do iFood ainda é HIPÓTESE (não confirmado por Elvis); CMV/margem do canal iFood são estimativa.',
+      resumo: data.resumo,
+      pratos: data.products.map((p) => ({
+        id: p.id, nome: p.name, completa: p.completa, faltas: p.faltas, temEstimativa: p.temEstimativa, ingredientesEstimados: p.ingredientesEstimados, cmvAlvo: p.cmvTarget,
+        custoPorPorcao: p.economics.costPerPortion,
+        whatsapp: p.canais.whatsapp, ifood: p.canais.ifood,
       })),
     });
   });
 
-  app.post('/api/v1/fichas', apiKeyAuth, needScope('checklist'), async (req, res) => {
+  // Atualizar o desconto total do iFood ditando por aqui (confirmado=true só com o valor real)
+  app.put('/api/v1/fichas/config', apiKeyAuth, needScope('checklist'), async (req, res) => {
     const actor = req.integration.actor;
-    const ings = Array.isArray(req.body.ingredientes || req.body.ingredients)
-      ? (req.body.ingredientes || req.body.ingredients) : [];
-    const ingredients = [];
+    const r = await setIfoodDiscount(pool, actor.companyId,
+      req.body.descontoIfoodPct ?? req.body.ifoodDescontoPct ?? req.body.pct,
+      req.body.confirmado ?? req.body.descontoIfoodConfirmado);
+    await audit(actor, 'cmv_config', `desconto iFood ${r.ifoodDescontoPct}%${r.ifoodDescontoConfirmado ? ' (confirmado)' : ' (hipótese)'} (via integração)`);
+    res.json({ ok: true, descontoIfoodPct: r.ifoodDescontoPct, descontoIfoodConfirmado: r.ifoodDescontoConfirmado });
+  });
+
+  // Ingredientes ditados pelo nome (aceita apelido da nota) -> formato interno
+  async function ingredientesDitados(companyId, body) {
+    const ings = Array.isArray(body.ingredientes || body.ingredients) ? (body.ingredientes || body.ingredients) : [];
+    const out = [];
     for (const x of ings) {
-      const item = x.itemId ? { id: x.itemId } : await findItem(actor.companyId, x.item || x.nome || x.name);
-      ingredients.push({
+      const item = x.itemId ? { id: x.itemId } : await findItem(companyId, x.item || x.nome || x.name);
+      out.push({
         itemId: item.id,
         qtyNum: Number(x.quantidade ?? x.qtyNum ?? x.qty) || 0,
         qtyUnit: String(x.unidade || x.qtyUnit || x.unit || ''),
         quantity: String(x.quantidadeTexto || x.quantity || ''),
       });
     }
-    const { id, name } = await createFicha(pool, actor.companyId, {
+    return out;
+  }
+  const fichaBody = async (companyId, body) => ({
+    name: body.nome || body.name,
+    yieldText: body.rendimentoTexto || body.yieldText || '',
+    notes: body.observacoes || body.notes || '',
+    yieldQty: body.rendimentoQtd ?? body.yieldQty,
+    yieldUnit: body.rendimentoUnidade || body.yieldUnit,
+    portionQty: body.porcaoQtd ?? body.portionQty,
+    portionUnit: body.porcaoUnidade || body.portionUnit,
+    cmvTarget: body.cmvAlvo ?? body.cmvTarget,
+    salePrice: body.precoWhatsApp ?? body.precoVenda ?? body.salePrice,
+    salePriceIfood: body.precoIfood ?? body.precoVendaIfood ?? body.salePriceIfood,
+    ingredients: await ingredientesDitados(companyId, body),
+  });
+
+  // Criar ficha; com "atualizarSeExistir": true, ficha de mesmo nome é atualizada (não duplica)
+  app.post('/api/v1/fichas', apiKeyAuth, needScope('checklist'), async (req, res) => {
+    const actor = req.integration.actor;
+    const body = await fichaBody(actor.companyId, req.body);
+    if (req.body.atualizarSeExistir) {
+      const { rows } = await pool.query(
+        'SELECT id FROM products WHERE company_id = $1 AND active AND lower(name) = lower($2) LIMIT 1',
+        [actor.companyId, body.name || '']
+      );
+      if (rows[0]) {
+        const { id, name } = await updateFicha(pool, actor.companyId, rows[0].id, body);
+        await audit(actor, 'ficha_editada', `${name} (via integração)`);
+        return res.json({ ok: true, id, nome: name, atualizada: true });
+      }
+    }
+    const { id, name } = await createFicha(pool, actor.companyId, body);
+    await audit(actor, 'ficha_criada', `${name} (via integração)`);
+    res.status(201).json({ ok: true, id, nome: name, atualizada: false });
+  });
+
+  // Atualizar a ficha inteira ditando ingredientes e quantidades
+  app.put('/api/v1/fichas/:id', apiKeyAuth, needScope('checklist'), async (req, res) => {
+    const actor = req.integration.actor;
+    const { id, name } = await updateFicha(pool, actor.companyId, req.params.id, await fichaBody(actor.companyId, req.body));
+    await audit(actor, 'ficha_editada', `${name} (via integração)`);
+    res.json({ ok: true, id, nome: name, atualizada: true });
+  });
+
+  // Abastecer aos poucos: mescla ingredientes ditados sem apagar os demais;
+  // rendimento/porção/preço só mudam se forem informados. "remover": ["item"] tira ingrediente.
+  app.put('/api/v1/fichas/:id/ingredientes', apiKeyAuth, needScope('checklist'), async (req, res) => {
+    const actor = req.integration.actor;
+    const removeItemIds = [];
+    for (const nome of req.body.remover || req.body.remove || []) {
+      removeItemIds.push((await findItem(actor.companyId, nome)).id);
+    }
+    const { id, name } = await mergeFichaIngredients(pool, actor.companyId, req.params.id, {
       name: req.body.nome || req.body.name,
-      yieldText: req.body.rendimentoTexto || req.body.yieldText || '',
-      notes: req.body.observacoes || req.body.notes || '',
+      yieldText: req.body.rendimentoTexto || req.body.yieldText,
+      notes: req.body.observacoes || req.body.notes,
       yieldQty: req.body.rendimentoQtd ?? req.body.yieldQty,
       yieldUnit: req.body.rendimentoUnidade || req.body.yieldUnit,
       portionQty: req.body.porcaoQtd ?? req.body.portionQty,
       portionUnit: req.body.porcaoUnidade || req.body.portionUnit,
       cmvTarget: req.body.cmvAlvo ?? req.body.cmvTarget,
-      salePrice: req.body.precoVenda ?? req.body.salePrice,
-      ingredients,
+      salePrice: req.body.precoWhatsApp ?? req.body.precoVenda ?? req.body.salePrice,
+      salePriceIfood: req.body.precoIfood ?? req.body.precoVendaIfood ?? req.body.salePriceIfood,
+      ingredients: await ingredientesDitados(actor.companyId, req.body),
+      removeItemIds,
     });
-    await audit(actor, 'ficha_criada', `${name} (via integração)`);
-    res.status(201).json({ ok: true, id, nome: name });
+    await audit(actor, 'ficha_editada', `${name}: ingredientes abastecidos (via integração)`);
+    const data = await loadFichas(pool, actor.companyId);
+    res.json({ ok: true, id, nome: name, ficha: fichaJson(data.products.find((x) => x.id === id)) });
   });
 
   const producaoJson = (data) => ({
