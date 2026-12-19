@@ -22,3 +22,25 @@ services:
         sync: false
       - key: SUPERADMIN_PASSWORD
         sync: false
+      # Envio de e-mail da recuperação de senha ("Esqueci minha senha").
+      # Preencha UMA das opções no painel do Render (Environment):
+      #   Resend: RESEND_API_KEY + EMAIL_FROM (remetente verificado no Resend)
+      #   SMTP (ex.: Gmail com senha de app): SMTP_HOST, SMTP_PORT (587),
+      #     SMTP_USER, SMTP_PASS e, se quiser, EMAIL_FROM
+      # Sem nenhuma, a tela avisa que a recuperação ainda não está ativada.
+      - key: RESEND_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      # Endereço público do app para o link do e-mail (opcional;
+      # padrão: https://checklist-compras.onrender.com)
+      - key: APP_URL
+        sync: false
