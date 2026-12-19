@@ -16,6 +16,7 @@ let pgServer;
 let pool;
 let server;
 let base;
+const sentEmails = [];
 
 async function call(method, url, token, body) {
   const headers = {};
@@ -49,7 +50,11 @@ before(async () => {
   assert.equal(await bootstrapSuperadmin(pool, { SUPERADMIN_USER: 'dono', SUPERADMIN_PASSWORD: 'superdono1' }), true);
   assert.equal(await bootstrapSuperadmin(pool, { SUPERADMIN_USER: 'outro', SUPERADMIN_PASSWORD: 'superdono1' }), false);
 
-  const app = createApp({ pool });
+  // Envio de e-mail de mentira: guarda o que seria enviado (recuperação de senha)
+  const app = createApp({
+    pool,
+    mailer: { configured: true, kind: 'teste', send: async (msg) => { sentEmails.push(msg); } },
+  });
   server = http.createServer(app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
   base = `http://127.0.0.1:${server.address().port}`;
@@ -1994,4 +1999,97 @@ test('financeiro: compra registrada como a pagar vira conta a pagar sem duplicar
   assert.equal(r2.data.contaAPagar.jaExistia, true);
   const lista2 = (await call('GET', '/api/admin/financeiro?situacao=todos&busca=' + encodeURIComponent('Fornecedor Prazo Teste'), caldinAdmin)).data;
   assert.equal(lista2.contas.length, 1, 'sem duplicar conta');
+});
+
+test('recuperação de senha: e-mail cadastrado, link de uso único e sessões encerradas', async () => {
+  const admin = (await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'nova-maria1' })).data.token;
+  assert.ok(admin, 'admin entra para preparar o teste');
+
+  // Usuário novo já com e-mail de recuperação (campo do cadastro)
+  const created = await call('POST', '/api/admin/users', admin, {
+    username: 'recupera', name: 'Recupera Teste', password: 'senha123', role: 'user',
+    sectors: ['cozinha'], email: 'Recupera@Exemplo.com',
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+
+  // E-mail repetido na mesma empresa é recusado
+  const dupEmail = await call('POST', '/api/admin/users', admin, {
+    username: 'outro1', name: 'Outro', password: 'senha123', role: 'user', sectors: [],
+    email: 'recupera@exemplo.com',
+  });
+  assert.equal(dupEmail.status, 409, JSON.stringify(dupEmail.data));
+
+  // E-mail inválido é recusado
+  const badEmail = await call('POST', '/api/admin/users', admin, {
+    username: 'outro2', name: 'Outro', password: 'senha123', role: 'user', sectors: [], email: 'nao-e-email',
+  });
+  assert.equal(badEmail.status, 400);
+
+  const companies = await call('GET', '/api/companies', null);
+  assert.equal(companies.data.passwordRecovery, true, 'tela sabe que o envio está configurado');
+
+  // Conta que não existe: mesma resposta genérica e nenhum e-mail
+  const beforeCount = sentEmails.length;
+  const ghost = await call('POST', '/api/forgot-password', null, { company: 'caldin', identifier: 'ninguem' });
+  assert.equal(ghost.status, 200);
+  assert.match(ghost.data.message, /Se houver uma conta/);
+  assert.equal(sentEmails.length, beforeCount, 'não envia para conta inexistente');
+
+  // Pedido pelo usuário: envia para o e-mail cadastrado (normalizado)
+  const asked = await call('POST', '/api/forgot-password', null, { company: 'caldin', identifier: 'recupera' });
+  assert.equal(asked.status, 200);
+  assert.equal(asked.data.message, ghost.data.message, 'resposta idêntica, não revela cadastro');
+  assert.equal(sentEmails.length, beforeCount + 1);
+  const mail = sentEmails[sentEmails.length - 1];
+  assert.equal(mail.to, 'recupera@exemplo.com');
+  const token = decodeURIComponent(mail.text.match(/redefinir=([^\s]+)/)[1]);
+  assert.ok(token.length >= 30, 'token longo no link');
+
+  // Sessão aberta antes da redefinição
+  const session = (await call('POST', '/api/login', null, { company: 'caldin', username: 'recupera', password: 'senha123' })).data.token;
+  assert.equal((await call('GET', '/api/me', session)).status, 200);
+
+  // Senha curta é recusada sem gastar o token
+  const short = await call('POST', '/api/reset-password', null, { token, new: '123' });
+  assert.equal(short.status, 400);
+
+  // Redefine de verdade
+  const reset = await call('POST', '/api/reset-password', null, { token, new: 'novasenha9' });
+  assert.equal(reset.status, 200, JSON.stringify(reset.data));
+
+  // Token não pode ser reutilizado
+  const reuse = await call('POST', '/api/reset-password', null, { token, new: 'outrasenha9' });
+  assert.equal(reuse.status, 400);
+
+  // Sessão antiga caiu; senha antiga não entra; a nova entra
+  assert.equal((await call('GET', '/api/me', session)).status, 401);
+  assert.equal((await call('POST', '/api/login', null, { company: 'caldin', username: 'recupera', password: 'senha123' })).status, 401);
+  const relogin = await call('POST', '/api/login', null, { company: 'caldin', username: 'recupera', password: 'novasenha9' });
+  assert.equal(relogin.status, 200);
+  assert.equal(relogin.data.user.email, 'recupera@exemplo.com');
+});
+
+test('recuperação de senha: pedido pelo e-mail, token vencido e troca do próprio e-mail', async () => {
+  // Pedido informando o e-mail (sem empresa) também envia
+  const beforeCount = sentEmails.length;
+  const asked = await call('POST', '/api/forgot-password', null, { company: '', identifier: 'recupera@exemplo.com' });
+  assert.equal(asked.status, 200);
+  assert.equal(sentEmails.length, beforeCount + 1);
+  const token = decodeURIComponent(sentEmails[sentEmails.length - 1].text.match(/redefinir=([^\s]+)/)[1]);
+
+  // Token vencido não redefine
+  await pool.query("UPDATE password_resets SET expires_at = now() - interval '1 minute' WHERE used_at IS NULL");
+  const expired = await call('POST', '/api/reset-password', null, { token, new: 'novasenha8' });
+  assert.equal(expired.status, 400);
+  assert.match(expired.data.error, /venceu/);
+
+  // Trocar o próprio e-mail exige a senha atual
+  const me = (await call('POST', '/api/login', null, { company: 'caldin', username: 'recupera', password: 'novasenha9' })).data.token;
+  const wrongPass = await call('POST', '/api/me/email', me, { email: 'novo@exemplo.com', current: 'errada' });
+  assert.equal(wrongPass.status, 400);
+  const changed = await call('POST', '/api/me/email', me, { email: 'Novo@Exemplo.com', current: 'novasenha9' });
+  assert.equal(changed.status, 200, JSON.stringify(changed.data));
+  assert.equal(changed.data.email, 'novo@exemplo.com');
+  const meAfter = await call('GET', '/api/me', me);
+  assert.equal(meAfter.data.user.email, 'novo@exemplo.com');
 });
