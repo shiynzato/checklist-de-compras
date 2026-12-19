@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { dayBit } = require('./constants');
 
 const { validateTask, assertAssignee, upsertTaskType } = require('./tasks');
-const { ensureItem, registerPurchase, adjustStock, listStock, priceHistory, normalizeName, findByAlias, saveAlias, listAliases, setMarketPrice } = require('./estoque');
+const { ensureItem, registerPurchase, adjustStock, listStock, priceHistory, normalizeName, findByAlias, saveAlias, listAliases, setMarketPrice, updateItemUnit, setHistoricalCost } = require('./estoque');
 const { tempStatus, recordTemp, isValidDate } = require('./camara');
 const { loadFichas, createFicha, updateFicha, mergeFichaIngredients, setIfoodDiscount } = require('./fichas');
 const { loadProduction, upsertProduction, generateActions } = require('./producao');
@@ -236,6 +236,24 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     const actor = req.integration.actor;
     const r = await setMarketPrice(pool, { companyId: actor.companyId, body: req.body });
     await audit(actor, 'preco_mercado', `${r.nome}: R$ ${r.precoMercado}/${r.unidade} (estimativa · ${r.fonte} · ${r.data})`);
+    res.status(201).json({ ok: true, ...r });
+  });
+
+  // Corrige a unidade de medida do item (ex.: "unidade" -> kg) sem apagar dados;
+  // com estoque/custo, só converte dentro da mesma família.
+  app.post('/api/v1/itens/unidade', apiKeyAuth, needScope('compras'), async (req, res) => {
+    const actor = req.integration.actor;
+    const r = await updateItemUnit(pool, { companyId: actor.companyId, body: req.body });
+    if (r.alterado) await audit(actor, 'item_unidade_corrigida', `${r.nome}: ${r.unidadeAnterior} → ${r.unidade}`);
+    res.json({ ok: true, ...r });
+  });
+
+  // Custo real de nota antiga (preço que Elvis pagou, com data/fornecedor da nota):
+  // vira custo do item e entra no histórico, SEM entrada de estoque nem baixa de pedido.
+  app.post('/api/v1/itens/custo-real', apiKeyAuth, needScope('compras'), async (req, res) => {
+    const actor = req.integration.actor;
+    const r = await setHistoricalCost(pool, { companyId: actor.companyId, body: req.body });
+    await audit(actor, 'custo_real_nota_antiga', `${r.nome}: R$ ${r.custo}/${r.unidade} · ${r.fornecedor} · nota de ${r.data} (sem entrada de estoque)`);
     res.status(201).json({ ok: true, ...r });
   });
 
