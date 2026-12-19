@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { dayBit } = require('./constants');
 
 const { validateTask, assertAssignee, upsertTaskType } = require('./tasks');
+const { ensureItem, registerPurchase, adjustStock, listStock, priceHistory } = require('./estoque');
 
 // compras e checklist: lançar e dar baixa. presenca: só leitura. tarefas: criar tarefa.
 const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas'];
@@ -144,7 +145,9 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
   // Lança um pedido de compra já confirmado (quem lança é a integração)
   app.post('/api/v1/compras/pedidos', apiKeyAuth, needScope('compras'), async (req, res) => {
     const actor = req.integration.actor;
-    const item = await findItem(actor.companyId, req.body.item);
+    const { item } = req.body.criarSeNaoExistir
+      ? await ensureItem(pool, actor.companyId, req.body)
+      : { item: await findItem(actor.companyId, req.body.item) };
     if (item.kind === 'tarefa') throw httpErr(400, 'Tarefa não gera compra');
     const date = DATE_RE.test(req.body.data || '') ? req.body.data : todayISO();
     const qty = String(req.body.quantidade || '').slice(0, 80);
@@ -180,6 +183,48 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     if (!rows[0]) throw httpErr(404, 'Pedido não encontrado');
     await audit(actor, 'comprou', rows[0].name);
     res.json({ ok: true, item: rows[0].name });
+  });
+
+
+  // ----- compra registrada, item novo, estoque e histórico de preços -----
+  // Registra a compra: cria o item se for novo, soma ao estoque, atualiza o custo,
+  // guarda o preço no histórico e dá baixa no pedido pendente quando houver.
+  app.post('/api/v1/compras/registro', apiKeyAuth, needScope('compras'), async (req, res) => {
+    const actor = req.integration.actor;
+    const r = await registerPurchase(pool, { companyId: actor.companyId, actorId: actor.id, body: req.body, today: todayISO() });
+    await audit(actor, 'compra_registrada', `${r.nome}: ${r.quantidadeComprada} ${r.unidade}${r.precoTotal != null ? ` por R$ ${r.precoTotal.toFixed(2)}` : ''}${r.fornecedor ? ` · ${r.fornecedor}` : ''}`);
+    res.status(201).json({ ok: true, ...r });
+  });
+
+  // Cadastra item novo no catálogo (ou devolve o existente), para virar lembrete de recompra
+  app.post('/api/v1/itens', apiKeyAuth, needScope('compras'), async (req, res) => {
+    const actor = req.integration.actor;
+    const { item, created } = await ensureItem(pool, actor.companyId, req.body);
+    if (created) await audit(actor, 'item_criado_integracao', item.name);
+    res.status(created ? 201 : 200).json({
+      ok: true, criadoAgora: created, nome: item.name, setor: item.sector,
+      categoria: item.category, unidade: item.unit,
+      estoque: Number(item.stock_qty || 0), estoqueMinimo: Number(item.stock_min || 0),
+    });
+  });
+
+  // Consulta o estoque de todos os itens (com custo, último preço e alerta de mínimo)
+  app.get('/api/v1/estoque', apiKeyAuth, needScope('compras'), async (req, res) => {
+    const itens = await listStock(pool, req.integration.actor.companyId);
+    res.json({ itens, abaixoDoMinimo: itens.filter((i) => i.abaixoDoMinimo).map((i) => i.nome) });
+  });
+
+  // Entrada, saída/consumo ou ajuste de estoque
+  app.post('/api/v1/estoque/ajuste', apiKeyAuth, needScope('compras'), async (req, res) => {
+    const actor = req.integration.actor;
+    const r = await adjustStock(pool, { companyId: actor.companyId, actorId: actor.id, body: req.body });
+    await audit(actor, 'estoque_ajuste', `${r.nome}: ${r.variacao >= 0 ? '+' : ''}${r.variacao} → ${r.estoque} ${r.unidade}`);
+    res.json({ ok: true, ...r });
+  });
+
+  // Histórico de preços pagos de um item
+  app.get('/api/v1/precos', apiKeyAuth, needScope('compras'), async (req, res) => {
+    res.json(await priceHistory(pool, req.integration.actor.companyId, req.query.item, Number(req.query.limite) || 20));
   });
 
   // ----- checklist -----
