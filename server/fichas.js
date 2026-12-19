@@ -4,7 +4,7 @@
 // (com unidade), o custo calculado, o preço sugerido e o CMV.
 const crypto = require('crypto');
 const { todayISO } = require('./tasks');
-const { UNITS, convert, ingredientCost, productEconomics, family } = require('./custos');
+const { UNITS, convert, ingredientCost, productEconomics, channelEconomics, family } = require('./custos');
 
 const newId = () => crypto.randomUUID();
 const { hasPerm } = require('./permissions');
@@ -28,6 +28,11 @@ const money = (v) => (v == null ? null : Math.round(Number(v) * 100) / 100);
 
 async function loadFichas(pool, companyId) {
   const today = todayISO();
+  const { rows: comp } = await pool.query(
+    'SELECT ifood_discount_pct, ifood_discount_confirmed FROM companies WHERE id = $1', [companyId]
+  );
+  const ifoodDescontoPct = comp[0] ? Number(comp[0].ifood_discount_pct ?? 23) : 23;
+  const ifoodDescontoConfirmado = !!(comp[0] && comp[0].ifood_discount_confirmed);
   const { rows: products } = await pool.query(
     'SELECT * FROM products WHERE company_id = $1 AND active ORDER BY name',
     [companyId]
@@ -35,27 +40,36 @@ async function loadFichas(pool, companyId) {
   const { rows: ings } = await pool.query(
     `SELECT pi.product_id, pi.item_id, pi.quantity, pi.qty_num, pi.qty_unit,
             i.name, i.sector, i.minimum, i.unit AS item_unit, i.cost AS item_cost,
-            c.status, c.bought, c.confirmed_at
+            i.cost_updated_at, i.cost_source, i.market_cost, i.market_cost_source, i.market_cost_updated_at,
+            c.status, c.bought, c.confirmed_at,
+            lp.bought_on AS last_bought_on, lp.supplier AS last_supplier,
+            lp.unit_price AS last_unit_price, lp.quantity AS last_qty, lp.unit AS last_unit
        FROM product_ingredients pi
        JOIN products p ON p.id = pi.product_id
        JOIN items i ON i.id = pi.item_id
        LEFT JOIN checks c ON c.item_id = i.id AND c.check_date = $2
+       LEFT JOIN LATERAL (
+         SELECT bought_on, supplier, unit_price, quantity, unit FROM price_history
+          WHERE item_id = i.id ORDER BY bought_on DESC, created_at DESC LIMIT 1
+       ) lp ON TRUE
       WHERE p.company_id = $1
       ORDER BY pi.sort_order, i.name`,
     [companyId, today]
   );
   const { rows: items } = await pool.query(
-    'SELECT id, name, sector, minimum, unit, cost FROM items WHERE company_id = $1 AND active ORDER BY sector, name',
+    'SELECT id, name, sector, minimum, unit, cost, market_cost FROM items WHERE company_id = $1 AND active ORDER BY sector, name',
     [companyId]
   );
 
-  return {
-    today,
-    products: products.map((p) => {
+  const montados = products.map((p) => {
       const mine = ings.filter((r) => r.product_id === p.id);
       const ingredients = mine.map((r) => {
         const qtyNum = Number(r.qty_num || 0);
-        const cost = qtyNum > 0 ? ingredientCost(qtyNum, r.qty_unit, r.item_cost, r.item_unit) : null;
+        // Custo efetivo: compra real manda; sem compra, preço médio de mercado (estimativa marcada)
+        const custoReal = Number(r.item_cost || 0);
+        const custoMercado = Number(r.market_cost || 0);
+        const itemCost = custoReal > 0 ? custoReal : custoMercado;
+        const cost = qtyNum > 0 ? ingredientCost(qtyNum, r.qty_unit, itemCost, r.item_unit) : null;
         return {
           itemId: r.item_id,
           name: r.name,
@@ -65,9 +79,28 @@ async function loadFichas(pool, companyId) {
           qtyNum,
           qtyUnit: r.qty_unit,
           itemUnit: r.item_unit,
-          itemCost: Number(r.item_cost || 0),
+          itemCost,
           cost: money(cost),
           status: ingredientStatus(r),
+          // Abastecimento pela compra: o que falta e de onde veio o custo atual
+          semQuantidade: !(qtyNum > 0),
+          semCusto: !(itemCost > 0),
+          custoReal, custoMercado,
+          custoEstimado: !(custoReal > 0) && custoMercado > 0,
+          custoTipo: custoReal > 0 ? (String(r.cost_source || '').startsWith('compra') ? 'compra' : 'manual')
+            : custoMercado > 0 ? 'mercado' : 'sem_custo',
+          mercadoFonte: r.market_cost_source || '',
+          mercadoAtualizadoEm: r.market_cost_updated_at || null,
+          unidadeIncompativel: qtyNum > 0 && cost == null,
+          custoAtualizadoEm: r.cost_updated_at || null,
+          custoOrigem: r.cost_source || '',
+          ultimaCompra: r.last_bought_on ? {
+            data: r.last_bought_on instanceof Date ? r.last_bought_on.toISOString().slice(0, 10) : String(r.last_bought_on).slice(0, 10),
+            fornecedor: r.last_supplier || '',
+            precoUnitario: Number(r.last_unit_price || 0),
+            quantidade: Number(r.last_qty || 0),
+            unidade: r.last_unit || r.item_unit,
+          } : null,
         };
       });
       const econ = productEconomics(
@@ -81,9 +114,24 @@ async function loadFichas(pool, companyId) {
         },
         ingredients.map((x) => x.cost)
       );
+      // O que falta abastecer nesta ficha (sem inventar dado: só sinaliza)
+      const faltas = [];
+      for (const x of ingredients) {
+        if (x.semQuantidade) faltas.push(`ingrediente sem quantidade: ${x.name}`);
+        if (x.semCusto) faltas.push(`ingrediente sem custo (sem compra nem preço de mercado): ${x.name}`);
+        if (x.unidadeIncompativel) faltas.push(`unidade incompatível: ${x.name} (${x.qtyUnit} x ${x.itemUnit})`);
+      }
+      if (!(Number(p.yield_qty) > 0)) faltas.push('sem rendimento da receita');
+      if (!(Number(p.portion_qty) > 0)) faltas.push('sem porção (pote)');
+      if (!(Number(p.sale_price) > 0)) faltas.push('sem preço de venda WhatsApp');
+      if (!(Number(p.sale_price_ifood) > 0)) faltas.push('sem preço de venda iFood');
       return {
         id: p.id,
         name: p.name,
+        completa: faltas.length === 0,
+        faltas,
+        temEstimativa: ingredients.some((x) => x.custoEstimado),
+        ingredientesEstimados: ingredients.filter((x) => x.custoEstimado).map((x) => x.name),
         yieldText: p.yield_text,
         notes: p.notes,
         yieldQty: Number(p.yield_qty || 0),
@@ -91,20 +139,43 @@ async function loadFichas(pool, companyId) {
         portionQty: Number(p.portion_qty || 0),
         portionUnit: p.portion_unit,
         cmvTarget: Number(p.cmv_target || 30),
-        salePrice: Number(p.sale_price || 0),
+        salePrice: Number(p.sale_price || 0), // preço WhatsApp (venda direta)
+        salePriceIfood: Number(p.sale_price_ifood || 0),
         economics: econ,
+        // Painel de CMV por canal: ficha incompleta (sem custo/porção) não ganha margem inventada
+        canais: {
+          whatsapp: channelEconomics({
+            costPerPortion: faltas.length ? null : econ.costPerPortion,
+            price: Number(p.sale_price || 0), discountPct: 0, cmvTarget: Number(p.cmv_target || 30),
+          }),
+          ifood: {
+            ...channelEconomics({
+              costPerPortion: faltas.length ? null : econ.costPerPortion,
+              price: Number(p.sale_price_ifood || 0), discountPct: ifoodDescontoPct, cmvTarget: Number(p.cmv_target || 30),
+            }),
+            descontoConfirmado: ifoodDescontoConfirmado,
+          },
+        },
         ingredients,
       };
-    }),
-    items: items.map((i) => ({
-      id: i.id,
-      name: i.name,
-      sector: i.sector,
-      minimum: i.minimum,
-      unit: i.unit,
-      cost: Number(i.cost || 0),
-    })),
+  });
+  const itens = items.map((i) => ({
+    id: i.id, name: i.name, sector: i.sector, minimum: i.minimum, unit: i.unit, cost: Number(i.cost || 0) > 0 ? Number(i.cost) : Number(i.market_cost || 0), custoEstimado: !(Number(i.cost) > 0) && Number(i.market_cost) > 0,
+  }));
+  return {
+    today,
+    products: montados,
+    items: itens,
     units: UNITS,
+    painelCmv: { ifoodDescontoPct, ifoodDescontoConfirmado },
+    resumo: {
+      fichas: montados.length,
+      fichasCompletas: montados.filter((x) => x.completa).length,
+      fichasIncompletas: montados.filter((x) => !x.completa).length,
+      itensComCusto: itens.filter((x) => x.cost > 0).length,
+      itensComCustoEstimado: itens.filter((x) => x.custoEstimado).length,
+      itensTotal: itens.length,
+    },
   };
 }
 
@@ -164,6 +235,7 @@ async function validateFicha(pool, companyId, body) {
   const cmvTarget = cleanNumber(body.cmvTarget == null || body.cmvTarget === '' ? 30 : body.cmvTarget, 100);
   if (cmvTarget == null || cmvTarget <= 0) throw httpError(400, 'CMV alvo inválido (use um número entre 1 e 100)');
   const salePrice = cleanNumber(body.salePrice ?? 0) ?? 0;
+  const salePriceIfood = cleanNumber(body.salePriceIfood ?? 0) ?? 0;
   return {
     name,
     yieldText,
@@ -175,6 +247,7 @@ async function validateFicha(pool, companyId, body) {
     portionUnit,
     cmvTarget,
     salePrice,
+    salePriceIfood,
   };
 }
 
@@ -198,9 +271,9 @@ async function createFicha(pool, companyId, body) {
   try {
     await client.query('BEGIN');
     await client.query(
-      `INSERT INTO products (id, company_id, name, yield_text, notes, yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-      [id, companyId, v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice]
+      `INSERT INTO products (id, company_id, name, yield_text, notes, yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price, sale_price_ifood)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [id, companyId, v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, v.salePriceIfood]
     );
     await saveIngredients(client, id, v.ingredients);
     await client.query('COMMIT');
@@ -211,6 +284,71 @@ async function createFicha(pool, companyId, body) {
     client.release();
   }
   return { id, name: v.name };
+}
+
+// Atualiza a ficha inteira (tela e integração)
+async function updateFicha(pool, companyId, id, body) {
+  const v = await validateFicha(pool, companyId, body);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rowCount } = await client.query(
+      `UPDATE products SET name = $1, yield_text = $2, notes = $3, yield_qty = $4, yield_unit = $5,
+              portion_qty = $6, portion_unit = $7, cmv_target = $8, sale_price = $9, sale_price_ifood = $12
+        WHERE id = $10 AND company_id = $11`,
+      [v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, id, companyId, v.salePriceIfood]
+    );
+    if (!rowCount) throw httpError(404, 'Ficha não encontrada');
+    await client.query('DELETE FROM product_ingredients WHERE product_id = $1', [id]);
+    await saveIngredients(client, id, v.ingredients);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  return { id, name: v.name };
+}
+
+// Abastecer ditando: mescla ingredientes novos/alterados na ficha, sem apagar os demais.
+// Campos não informados (rendimento, porção, preço...) mantêm o valor atual.
+async function mergeFichaIngredients(pool, companyId, id, body) {
+  const { rows } = await pool.query('SELECT * FROM products WHERE id = $1 AND company_id = $2 AND active', [id, companyId]);
+  if (!rows[0]) throw httpError(404, 'Ficha não encontrada');
+  const atual = rows[0];
+  const { rows: ings } = await pool.query(
+    'SELECT item_id, quantity, qty_num, qty_unit FROM product_ingredients WHERE product_id = $1 ORDER BY sort_order', [id]
+  );
+  const byItem = new Map(ings.map((r) => [r.item_id, {
+    itemId: r.item_id, qtyNum: Number(r.qty_num || 0), qtyUnit: r.qty_unit, quantity: r.quantity,
+  }]));
+  for (const x of cleanIngredients(body.ingredients)) byItem.set(x.itemId, x);
+  for (const itemId of body.removeItemIds || []) byItem.delete(String(itemId));
+  return updateFicha(pool, companyId, id, {
+    name: body.name ?? atual.name,
+    yieldText: body.yieldText ?? atual.yield_text,
+    notes: body.notes ?? atual.notes,
+    yieldQty: body.yieldQty ?? Number(atual.yield_qty || 0),
+    yieldUnit: body.yieldUnit ?? atual.yield_unit,
+    portionQty: body.portionQty ?? Number(atual.portion_qty || 0),
+    portionUnit: body.portionUnit ?? atual.portion_unit,
+    cmvTarget: body.cmvTarget ?? Number(atual.cmv_target || 30),
+    salePrice: body.salePrice ?? Number(atual.sale_price || 0),
+    salePriceIfood: body.salePriceIfood ?? Number(atual.sale_price_ifood || 0),
+    ingredients: [...byItem.values()],
+  });
+}
+
+// Desconto total do iFood (%) da empresa; confirmado=false significa hipótese
+async function setIfoodDiscount(pool, companyId, pct, confirmed) {
+  const n = Number(pct);
+  if (!Number.isFinite(n) || n < 0 || n > 90) throw httpError(400, 'Desconto do iFood inválido (0 a 90%)');
+  await pool.query(
+    'UPDATE companies SET ifood_discount_pct = $2, ifood_discount_confirmed = $3 WHERE id = $1',
+    [companyId, Math.round(n * 100) / 100, !!confirmed]
+  );
+  return { ifoodDescontoPct: Math.round(n * 100) / 100, ifoodDescontoConfirmado: !!confirmed };
 }
 
 function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit }) {
@@ -227,12 +365,23 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
     res.json({
       today: data.today,
       units: data.units,
-      products: data.products.map(({ economics, salePrice, cmvTarget, ingredients, ...p }) => ({
+      products: data.products.map(({ economics, salePrice, salePriceIfood, canais, cmvTarget, ingredients, faltas, completa, ...p }) => ({
         ...p,
-        ingredients: ingredients.map(({ itemCost, cost, ...x }) => x),
+        faltas: (faltas || []).filter((f) => !f.includes('sem custo') && !f.includes('preço de venda')),
+        ingredients: ingredients.map(({ itemCost, cost, semCusto, custoReal, custoMercado, custoEstimado, custoTipo, mercadoFonte, mercadoAtualizadoEm, custoAtualizadoEm, custoOrigem, ultimaCompra, ...x }) => x),
       })),
       items: data.items.map(({ cost, ...i }) => i),
     });
+  });
+
+  // Painel de CMV: desconto total do iFood (hipótese até confirmar)
+  app.put('/api/admin/fichas/config', auth, manager, async (req, res) => {
+    requireCompany(req);
+    const r = await setIfoodDiscount(pool, req.user.companyId,
+      req.body.ifoodDescontoPct ?? req.body.descontoIfoodPct ?? req.body.pct,
+      req.body.confirmado ?? req.body.ifoodDescontoConfirmado);
+    await audit(req.user, 'cmv_config', `desconto iFood ${r.ifoodDescontoPct}%${r.ifoodDescontoConfirmado ? ' (confirmado)' : ' (hipótese)'}`);
+    res.json({ ok: true, ...r });
   });
 
   app.post('/api/admin/fichas', auth, manager, async (req, res) => {
@@ -244,27 +393,8 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
 
   app.put('/api/admin/fichas/:id', auth, manager, async (req, res) => {
     requireCompany(req);
-    const v = await validateFicha(pool, req.user.companyId, req.body);
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      const { rowCount } = await client.query(
-        `UPDATE products SET name = $1, yield_text = $2, notes = $3, yield_qty = $4, yield_unit = $5,
-                portion_qty = $6, portion_unit = $7, cmv_target = $8, sale_price = $9
-          WHERE id = $10 AND company_id = $11`,
-        [v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, req.params.id, req.user.companyId]
-      );
-      if (!rowCount) throw httpError(404, 'Ficha não encontrada');
-      await client.query('DELETE FROM product_ingredients WHERE product_id = $1', [req.params.id]);
-      await saveIngredients(client, req.params.id, v.ingredients);
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw err;
-    } finally {
-      client.release();
-    }
-    await audit(req.user, 'ficha_editada', v.name);
+    const { name } = await updateFicha(pool, req.user.companyId, req.params.id, req.body);
+    await audit(req.user, 'ficha_editada', name);
     res.json({ ok: true });
   });
 
@@ -311,4 +441,4 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
   });
 }
 
-module.exports = { registerFichaRoutes, loadFichas, createFicha, validateFicha };
+module.exports = { registerFichaRoutes, loadFichas, createFicha, updateFicha, mergeFichaIngredients, validateFicha, setIfoodDiscount };
