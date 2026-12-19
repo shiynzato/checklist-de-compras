@@ -400,8 +400,8 @@ function itemCard(i) {
   if (sent) {
     const acoes = S.user.canBuy
       ? `<div class="btns">
-           <button class="btn ok icon-btn" data-act="bought" data-id="${i.checkId}" aria-label="Comprei" title="Comprei">✓ Comprei</button>
-           <button class="btn small danger" data-act="discardPurchase" data-id="${i.checkId}" aria-label="Recusar pedido" title="Recusar pedido">Recusar</button>
+           <button class="btn ok icon-btn square-btn" data-act="bought" data-id="${i.checkId}" aria-label="Comprei" title="Comprei">✓</button>
+           <button class="btn danger icon-btn square-btn" data-act="discardPurchase" data-id="${i.checkId}" aria-label="Recusar pedido" title="Recusar pedido">✕</button>
          </div>`
       : '<div class="btns"><span class="tag orange">aguardando compra</span></div>';
     return `
@@ -487,11 +487,11 @@ function purchaseRow(p) {
        </div>`
     : '';
   return `
-  <article class="item compact clickable st-comprar ${open ? 'open' : ''}" data-act="purchaseToggle" data-id="${p.checkId}">
+  <article class="item compact list-row clickable st-comprar ${open ? 'open' : ''}" data-act="purchaseToggle" data-id="${p.checkId}">
     <div class="name">${esc(p.name)}${p.qty ? ` <span class="min-chip">${esc(p.qty)}</span>` : ''}${p.sentAt ? ' <span class="tag orange">Enviado</span>' : ''}</div>
     ${S.user.canBuy ? `<div class="btns">
-      <button class="btn ok icon-btn" data-act="bought" data-id="${p.checkId}" aria-label="Comprei" title="Comprei">✓ Comprei</button>
-      <button class="btn small danger" data-act="discardPurchase" data-id="${p.checkId}" aria-label="Recusar pedido" title="Recusar pedido">Recusar</button>
+      <button class="btn ok icon-btn square-btn" data-act="bought" data-id="${p.checkId}" aria-label="Comprei" title="Comprei">✓</button>
+      <button class="btn danger icon-btn square-btn" data-act="discardPurchase" data-id="${p.checkId}" aria-label="Recusar pedido" title="Recusar pedido">✕</button>
     </div>` : ''}
     ${detail}
   </article>`;
@@ -1863,7 +1863,7 @@ function viewReports() {
     rows.length ? `<div class="card list">${rows.map(fn).join('')}</div>` : `<div class="card pad muted">${empty}</div>`;
   return `${form}
   <section class="group"><h3>Mais pedidos <span>${r.topItems.length}</span></h3>
-    ${list(r.topItems, (t, i) => `<div class="log"><b>${i + 1}. ${esc(t.name)}</b> <span class="tag">${esc(sectorLabel(t.sector))}</span><div class="when">pedido ${t.times} vez(es) no período</div></div>`, 'Nenhum pedido no período.')}
+    ${list(r.topItems, (t, i) => `<div class="log rank-row"><span class="rank">${i + 1}.</span><span class="rank-main"><b>${esc(t.name)}</b><span class="when">${esc(sectorLabel(t.sector))}</span></span><span class="rank-times">${t.times}×</span></div>`, 'Nenhum pedido no período.')}
   </section>
   <section class="group"><h3>Produtos pedidos para comprar <span>${r.requested.length}</span></h3>
     ${list(r.requested, (x) => `<div class="log"><b>${esc(x.name)}</b>
@@ -2169,12 +2169,6 @@ function feedbackText(f) {
 function feedbackBlock() {
   const f = S.feedback;
   if (!f || (!f.bought.length && !f.pending.length)) return '';
-  // Pendentes: quem pode dar baixa marca "Comprei" ou "Recusar" (o pedido sai da lista)
-  const acoes = (x) => (S.user.canBuy && x.checkId && !x.boughtAt ? `
-        <div class="btns">
-          <button class="btn ok icon-btn" data-act="bought" data-id="${x.checkId}" title="Comprei">✓ Comprei</button>
-          <button class="btn small danger" data-act="discardPurchase" data-id="${x.checkId}" title="Recusar pedido">Recusar</button>
-        </div>` : '');
   const row = (x, tag) => `
     <div class="row">
       <div>
@@ -2183,7 +2177,6 @@ function feedbackBlock() {
         <div class="when">${x.boughtAt
           ? `comprado em ${fmtDateTime(x.boughtAt)} por ${esc(x.boughtBy || '—')}`
           : `pedido em ${fmtDate(x.date)} · ainda não comprado`}</div>
-        ${tag.label === 'pendente' ? acoes(x) : ''}
       </div>
     </div>`;
   return `
@@ -2245,20 +2238,64 @@ function viewFichas() {
 const unitOptions = (sel) =>
   (S.fichas.units || []).map((u) => `<option value="${esc(u)}" ${u === sel ? 'selected' : ''}>${esc(u)}</option>`).join('');
 
+function ingLabel(i) {
+  return `${i.name}${hasPerm('precos') ? ` (R$ ${Number(i.cost || 0).toFixed(2).replace('.', ',')}/${i.unit || 'un'})` : ` (${i.unit || 'un'})`}`;
+}
+
+function ingOptions(filter) {
+  const q = normText(filter || '');
+  return groupBy(S.fichas.items, (i) => i.sector)
+    .map(([sector, list]) => {
+      const rows = list.filter((i) => !q || normText(i.name).includes(q));
+      if (!rows.length) return '';
+      return `<div class="ing-group">${esc(sectorLabel(sector))}</div>` + rows
+        .map((i) => `<button type="button" class="ing-option" data-ing-id="${esc(i.id)}" data-ing-label="${esc(ingLabel(i))}">${esc(ingLabel(i))}</button>`)
+        .join('');
+    })
+    .join('') || '<div class="ing-empty">Nenhum item encontrado</div>';
+}
+
 function ingRow(itemId, qtyNum, qtyUnit) {
-  // Agrupado por setor: os itens de cada setor (inclusive Produção) aparecem em sua própria seção
-  const options = groupBy(S.fichas.items, (i) => i.sector)
-    .map(([sector, list]) => `<optgroup label="${esc(sectorLabel(sector))}">${list
-      .map((i) => `<option value="${esc(i.id)}" ${i.id === itemId ? 'selected' : ''}>${esc(i.name)}${hasPerm('precos') ? ` (R$ ${Number(i.cost || 0).toFixed(2).replace('.', ',')}/${esc(i.unit || 'un')})` : ` (${esc(i.unit || 'un')})`}</option>`)
-      .join('')}</optgroup>`)
-    .join('');
+  const selected = (S.fichas.items || []).find((i) => i.id === itemId);
   return `
-    <div class="ing-row">
-      <select name="ingItem" aria-label="Ingrediente">${options}</select>
+    <div class="ing-row ing-item-row">
+      <div class="ing-picker">
+        <input class="ing-search" type="search" autocomplete="off" value="${selected ? esc(ingLabel(selected)) : ''}" placeholder="Buscar ingrediente…" aria-label="Buscar ingrediente">
+        <input type="hidden" name="ingItem" value="${esc(itemId || '')}">
+        <div class="ing-list" hidden>${ingOptions('')}</div>
+      </div>
       <input name="ingQtyNum" type="number" min="0" step="any" inputmode="decimal" value="${qtyNum || ''}" placeholder="qtd" aria-label="Quantidade">
       <select name="ingQtyUnit" aria-label="Unidade">${unitOptions(qtyUnit || 'g')}</select>
     </div>`;
 }
+
+// Lista de ingredientes com pesquisa: tamanho fixo, fonte menor, sempre do mesmo jeito
+document.addEventListener('focusin', (e) => {
+  if (!e.target.classList?.contains('ing-search')) return;
+  const list = e.target.closest('.ing-picker')?.querySelector('.ing-list');
+  if (list) { list.innerHTML = ingOptions(''); list.hidden = false; }
+});
+document.addEventListener('input', (e) => {
+  if (!e.target.classList?.contains('ing-search')) return;
+  const picker = e.target.closest('.ing-picker');
+  const list = picker?.querySelector('.ing-list');
+  const hidden = picker?.querySelector('input[name="ingItem"]');
+  if (hidden) hidden.value = '';
+  if (list) { list.innerHTML = ingOptions(e.target.value); list.hidden = false; }
+});
+document.addEventListener('click', (e) => {
+  const option = e.target.closest?.('.ing-option');
+  if (option) {
+    const picker = option.closest('.ing-picker');
+    picker.querySelector('.ing-search').value = option.dataset.ingLabel;
+    picker.querySelector('input[name="ingItem"]').value = option.dataset.ingId;
+    picker.querySelector('.ing-list').hidden = true;
+    return;
+  }
+  if (!e.target.closest?.('.ing-picker')) {
+    document.querySelectorAll('.ing-list').forEach((list) => { list.hidden = true; });
+  }
+});
 
 function fichaForm(f) {
   const v = f || { name: '', yieldText: '', notes: '', ingredients: [], yieldQty: '', yieldUnit: 'litro', portionQty: '', portionUnit: 'ml', cmvTarget: 30, salePrice: '' };
@@ -2309,7 +2346,7 @@ function fichaBody(fd) {
     portionUnit: fd.get('portionUnit') || '',
     cmvTarget: Number(fd.get('cmvTarget') || 30),
     salePrice: Number(fd.get('salePrice') || 0),
-    ingredients: ids.map((itemId, i) => ({ itemId, qtyNum: Number(nums[i] || 0), qtyUnit: units[i] || '' })),
+    ingredients: ids.map((itemId, i) => ({ itemId, qtyNum: Number(nums[i] || 0), qtyUnit: units[i] || '' })).filter((x) => x.itemId),
   };
 }
 
