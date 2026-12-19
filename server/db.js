@@ -381,6 +381,40 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS portion_qty NUMERIC(12,4) NOT NULL
 ALTER TABLE products ADD COLUMN IF NOT EXISTS portion_unit TEXT NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS cmv_target NUMERIC(6,2) NOT NULL DEFAULT 30;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS sale_price NUMERIC(12,2) NOT NULL DEFAULT 0;
+
+-- Controle de estoque: quantidade atual e estoque mínimo por item
+ALTER TABLE items ADD COLUMN IF NOT EXISTS stock_qty NUMERIC(12,3) NOT NULL DEFAULT 0;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS stock_min NUMERIC(12,3) NOT NULL DEFAULT 0;
+
+-- Histórico de preços pagos por item (para comparar no futuro)
+CREATE TABLE IF NOT EXISTS price_history (
+  id          TEXT PRIMARY KEY,
+  company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  item_id     TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  bought_on   DATE NOT NULL DEFAULT CURRENT_DATE,
+  quantity    NUMERIC(12,3) NOT NULL DEFAULT 1,
+  unit        TEXT NOT NULL DEFAULT 'unidade',
+  unit_price  NUMERIC(12,4) NOT NULL,
+  total_price NUMERIC(12,4) NOT NULL DEFAULT 0,
+  supplier    TEXT NOT NULL DEFAULT '',
+  source      TEXT NOT NULL DEFAULT 'compra',
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS price_history_item ON price_history (item_id, bought_on DESC, created_at DESC);
+
+-- Movimentações de estoque (entrada de compra, saída/consumo, ajuste)
+CREATE TABLE IF NOT EXISTS stock_moves (
+  id            TEXT PRIMARY KEY,
+  company_id    TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  item_id       TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  kind          TEXT NOT NULL CHECK (kind IN ('entrada', 'saida', 'ajuste')),
+  quantity      NUMERIC(12,3) NOT NULL,
+  balance_after NUMERIC(12,3) NOT NULL DEFAULT 0,
+  note          TEXT NOT NULL DEFAULT '',
+  created_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS stock_moves_item ON stock_moves (item_id, created_at DESC);
 `;
 
 function createPool(connectionString, { max = 10 } = {}) {
