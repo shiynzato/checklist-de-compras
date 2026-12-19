@@ -5,11 +5,13 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
-    version: '2.23.1',
-    date: '2026-12-17',
-    time: '10:00',
+    version: '2.24.0',
+    date: '2026-12-19',
+    time: '04:10',
     changes: [
-      'Compras: nos pendentes do "Retorno das compras", quem pode dar baixa agora tem "✓ Comprei" e "Recusar".',
+      'Controle de estoque: cada item tem quantidade em estoque e estoque mínimo, com alerta "estoque baixo · comprar" e botões −/+ na lista de itens.',
+      'Compra registrada soma ao estoque, atualiza o custo do item com o preço pago e guarda o histórico de preços (data, quantidade, preço e fornecedor) para comparar.',
+      'Integração (Muse): registrar compra com preço, cadastrar item novo, consultar estoque, lançar entrada/saída e ver histórico de preços.',
     ],
   },
   {
