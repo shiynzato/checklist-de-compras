@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.27.3',
+    date: '2026-12-19',
+    time: '13:46',
+    changes: [
+      'Logotipo novo e melhorado da Caldin Caldos, desenhado em vetor (SVG) para ficar nítido em qualquer tamanho: selo laranja com a tigela de caldo vermelha e vapor, aplicado na tela de entrada, no topo do app, no favicon e no ícone do app instalado (PWA). A imagem antiga, que aparecia quebrada no login, saiu.',
+    ],
+  },
+  {
     version: '2.27.2',
     date: '2026-12-19',
     time: '13:32',
