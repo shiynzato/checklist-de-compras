@@ -59,7 +59,35 @@ function productEconomics(p, ingredientCosts) {
   };
 }
 
+// CMV e margem de contribuição por canal de venda.
+// WhatsApp (direto): sem desconto. iFood: receita líquida = preço x (1 - desconto total%).
+// CMV% e margem% são sobre a receita líquida do canal; margem R$ = receita líquida - custo.
+// Sem custo/porção/preço (ficha incompleta) não inventa margem: devolve null.
+function channelEconomics({ costPerPortion, price, discountPct = 0, cmvTarget = 30 }) {
+  const preco = Number(price) || 0;
+  const desconto = Math.min(90, Math.max(0, Number(discountPct) || 0));
+  const liquido = preco > 0 ? preco * (1 - desconto / 100) : null;
+  if (costPerPortion == null || !(preco > 0) || !(liquido > 0)) {
+    return {
+      preco: round2(preco), descontoPct: desconto,
+      receitaLiquida: liquido == null ? null : round2(liquido),
+      custo: costPerPortion == null ? null : round2(costPerPortion),
+      cmvPct: null, margem: null, margemPct: null,
+      situacao: !(preco > 0) ? 'sem preço' : 'incompleta',
+    };
+  }
+  const cmvPct = (costPerPortion / liquido) * 100;
+  const margem = liquido - costPerPortion;
+  const target = Number(cmvTarget) > 0 ? Number(cmvTarget) : 30;
+  return {
+    preco: round2(preco), descontoPct: desconto, receitaLiquida: round2(liquido),
+    custo: round2(costPerPortion), cmvPct: round1(cmvPct),
+    margem: round2(margem), margemPct: round1((margem / liquido) * 100),
+    situacao: cmvPct <= target ? 'bom' : cmvPct <= target + 10 ? 'atenção' : 'alto',
+  };
+}
+
 const round2 = (v) => Math.round(Number(v) * 100) / 100;
 const round1 = (v) => Math.round(Number(v) * 10) / 10;
 
-module.exports = { UNITS, COUNT_UNITS, convert, ingredientCost, productEconomics, family };
+module.exports = { UNITS, COUNT_UNITS, convert, ingredientCost, productEconomics, channelEconomics, family };
