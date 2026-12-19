@@ -5,7 +5,7 @@
 const crypto = require('crypto');
 const { SECTOR_KEYS, PURCHASE_CAT_KEYS, ALL_DAYS } = require('./constants');
 const { UNITS, convert } = require('./custos');
-const { createEntry } = require('./financeiro');
+const { createEntry, parseOwner } = require('./financeiro');
 
 function httpErr(status, msg) { const e = new Error(msg); e.status = status; return e; }
 
@@ -156,6 +156,8 @@ async function registerPurchase(pool, { companyId, actorId, body, today }) {
     if (total == null && unitPrice != null) total = unitPrice * qty;
     if ((unitPrice != null && unitPrice < 0) || (total != null && total < 0)) throw httpErr(400, 'Preço inválido');
     const supplier = String(body.fornecedor || body.supplier || '').trim().slice(0, 120);
+    // Titularidade PF x PJ da compra: padrão PJ (fornecedor da loja); PF/duvidoso só quando informado
+    const owner = parseOwner(body.titularidade ?? body.owner ?? body.titular);
     const date = /^\d{4}-\d{2}-\d{2}$/.test(body.data || '') ? body.data : today;
     const unit = UNITS.includes(body.unidade || body.unit) ? (body.unidade || body.unit) : item.unit;
     const stockMin = parseNum(body.estoqueMinimo ?? body.stockMin);
@@ -178,10 +180,10 @@ async function registerPurchase(pool, { companyId, actorId, body, today }) {
     const updated = rows[0];
     if (unitPrice != null && unitPrice > 0) {
       await client.query(
-        `INSERT INTO price_history (id, company_id, item_id, bought_on, quantity, unit, unit_price, total_price, supplier, source)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+        `INSERT INTO price_history (id, company_id, item_id, bought_on, quantity, unit, unit_price, total_price, supplier, source, owner)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
         [crypto.randomUUID(), companyId, item.id, date, qty, unit, round4(unitPrice), round4(total), supplier,
-         String(body.origem || 'compra').slice(0, 40)]
+         String(body.origem || 'compra').slice(0, 40), owner]
       );
     }
     await client.query(
@@ -219,11 +221,12 @@ async function registerPurchase(pool, { companyId, actorId, body, today }) {
           valor: round4(total),
           vencimento,
           observacoes: String(body.observacaoConta || '').slice(0, 500),
+          titularidade: owner,
           origem: 'compra',
           referencia: ref,
         },
       });
-      contaAPagar = { id: criada.entry.id, jaExistia: criada.jaExistia, valor: Number(criada.entry.amount), vencimento: criada.entry.due_date || null };
+      contaAPagar = { id: criada.entry.id, jaExistia: criada.jaExistia, valor: Number(criada.entry.amount), vencimento: criada.entry.due_date || null, titularidade: criada.entry.owner || owner };
     }
     const stats = await priceStats(client, item.id);
     // Fichas que usam este ingrediente: o custo/CMV/margem delas recalcula com o custo novo
@@ -239,7 +242,7 @@ async function registerPurchase(pool, { companyId, actorId, body, today }) {
       fichasAfetadas: fichas.map((f) => f.name),
       precoUnitario: unitPrice == null ? null : round4(unitPrice),
       precoTotal: total == null ? null : round4(total), fornecedor: supplier,
-      data: date, baixaNoPedido: baixas.length > 0, contaAPagar,
+      data: date, baixaNoPedido: baixas.length > 0, contaAPagar, titularidade: owner,
     };
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
