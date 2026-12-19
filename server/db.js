@@ -486,6 +486,20 @@ CREATE INDEX IF NOT EXISTS financial_entries_company ON financial_entries (compa
 CREATE UNIQUE INDEX IF NOT EXISTS financial_entries_source_ref
   ON financial_entries (company_id, source_ref) WHERE source_ref <> '';
 
+-- Titularidade PF x PJ (pedido de Elvis em 19/12/2026, para ele e Anney lançarem
+-- separados): 'pj' = Caldos Caldin, 'pf' = Elvis/família, 'duvidoso' = a classificar.
+-- Contas e compras antigas nascem 'pj' (compra de fornecedor da loja é o padrão).
+ALTER TABLE financial_entries ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT 'pj'
+  CHECK (owner IN ('pj', 'pf', 'duvidoso'));
+ALTER TABLE price_history ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT 'pj'
+  CHECK (owner IN ('pj', 'pf', 'duvidoso'));
+
+-- Migrações únicas já aplicadas (para não repetir ajuste manual a cada reinício)
+CREATE TABLE IF NOT EXISTS app_migrations (
+  name       TEXT PRIMARY KEY,
+  applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
 CREATE TABLE IF NOT EXISTS production_plan_items (
   id          TEXT PRIMARY KEY,
   plan_id     TEXT NOT NULL REFERENCES production_plans(id) ON DELETE CASCADE,
@@ -522,6 +536,22 @@ function createPool(connectionString, { max = 10 } = {}) {
 
 async function migrate(pool) {
   await pool.query(SCHEMA);
+  // Separação PF x PJ: as contas atuais são da loja (PJ), exceto a do Fabrício
+  // (R$ 50), que Elvis ainda não classificou: fica como Duvidoso até ele decidir.
+  // Uma vez só: se ele reclassificar depois, a escolha dele não é desfeita.
+  const { rows: feita } = await pool.query(
+    "SELECT 1 FROM app_migrations WHERE name = 'titularidade-fabricio-duvidoso'"
+  );
+  if (!feita.length) {
+    await pool.query(
+      `UPDATE financial_entries SET owner = 'duvidoso', updated_at = now()
+        WHERE owner = 'pj' AND amount = 50
+          AND (counterpart ILIKE '%fabr%' OR description ILIKE '%fabr%')`
+    );
+    await pool.query(
+      "INSERT INTO app_migrations (name) VALUES ('titularidade-fabricio-duvidoso') ON CONFLICT DO NOTHING"
+    );
+  }
   await seedVersiculos(pool);
 }
 
