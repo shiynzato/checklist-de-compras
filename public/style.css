@@ -543,3 +543,8 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .row.stock-low { border-left: 4px solid var(--danger); }
 .stock-btns { flex-direction: row !important; }
 .price-history { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: var(--radius-sm); padding: 10px 12px; font-size: .85rem; line-height: 1.45; }
+
+/* ----- produção planejada (fichas × estoque) ----- */
+.prod-qty { width: 76px; text-align: center; font-size: .9rem; }
+.prod-users { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; }
+.prod-user { display: inline-flex; align-items: center; gap: 6px; font-size: .88rem; }
