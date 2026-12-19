@@ -7,6 +7,18 @@ const crypto = require('crypto');
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const KINDS = ['pagar', 'receber'];
+// Titularidade PF x PJ: 'pj' = Caldos Caldin (padrão), 'pf' = Elvis/família,
+// 'duvidoso' = ainda sem classificação. Elvis e Anney lançam separados no app.
+const OWNERS = ['pj', 'pf', 'duvidoso'];
+const OWNER_LABEL = { pj: 'PJ Caldos Caldin', pf: 'PF Elvis', duvidoso: 'Duvidoso' };
+function parseOwner(v) {
+  const s = String(v ?? '').trim().toLowerCase();
+  if (!s) return 'pj';
+  if (['pj', 'juridica', 'jurídica', 'caldin', 'caldos caldin', 'loja', 'empresa'].includes(s)) return 'pj';
+  if (['pf', 'fisica', 'física', 'elvis', 'pessoal', 'familia', 'família'].includes(s)) return 'pf';
+  if (['duvidoso', 'duvida', 'dúvida', 'a classificar', 'classificar'].includes(s)) return 'duvidoso';
+  throw httpErr(400, 'Titularidade inválida (pj, pf ou duvidoso)');
+}
 
 function httpErr(status, msg) { const e = new Error(msg); e.status = status; return e; }
 
@@ -48,6 +60,8 @@ function entryJson(r, today) {
     formaPagamento: r.payment_method || '',
     observacoes: r.notes || '',
     origem: r.source || 'manual',
+    titularidade: OWNERS.includes(r.owner) ? r.owner : 'pj',
+    titularidadeRotulo: OWNER_LABEL[OWNERS.includes(r.owner) ? r.owner : 'pj'],
     criadoEm: r.created_at,
   };
 }
@@ -82,6 +96,7 @@ function validateEntry(body, { partial = false } = {}) {
     notes: String(body.observacoes || body.notes || body.observacao || '').trim().slice(0, 500),
     source: String(body.origem || body.source || 'manual').trim().slice(0, 40) || 'manual',
     sourceRef: String(body.referencia || body.sourceRef || body.ref || '').trim().slice(0, 200),
+    owner: parseOwner(body.titularidade ?? body.owner ?? body.titular),
   };
 }
 
@@ -99,12 +114,12 @@ async function createEntry(db, { companyId, actorId, body }) {
   const { rows } = await db.query(
     `INSERT INTO financial_entries
        (id, company_id, kind, description, counterpart, amount, due_date, paid_at, paid_amount,
-        payment_method, notes, source, source_ref, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+        payment_method, notes, source, source_ref, created_by, owner)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
      ON CONFLICT (company_id, source_ref) WHERE source_ref <> '' DO NOTHING
      RETURNING *`,
     [crypto.randomUUID(), companyId, v.kind, v.description, v.counterpart, v.amount, v.dueDate,
-     v.paidAt, v.paidAmount, v.paymentMethod, v.notes, v.source, v.sourceRef, actorId || null]
+     v.paidAt, v.paidAmount, v.paymentMethod, v.notes, v.source, v.sourceRef, actorId || null, v.owner]
   );
   if (rows[0]) return { entry: rows[0], jaExistia: false };
   const { rows: existe } = await db.query(
@@ -154,7 +169,7 @@ async function findPendingEntry(db, companyId, ref, valor) {
 
 // Lista com filtros e totais. Filtros: tipo (pagar/receber), situacao
 // (pendentes/vencidos/a_vencer/pagos/todos), busca (texto), mes (AAAA-MM do vencimento).
-async function listEntries(db, companyId, { today, tipo, situacao, busca, mes } = {}) {
+async function listEntries(db, companyId, { today, tipo, situacao, busca, mes, titularidade } = {}) {
   const { rows } = await db.query(
     `SELECT * FROM financial_entries WHERE company_id = $1
       ORDER BY paid_at IS NOT NULL, due_date NULLS LAST, created_at`,
@@ -175,9 +190,26 @@ async function listEntries(db, companyId, { today, tipo, situacao, busca, mes } 
     pagoMes: soma(all.filter((e) => e.tipo === 'pagar' && e.pagoEm && e.pagoEm.startsWith(mesAtual)), 'valorPago'),
     recebidoMes: soma(all.filter((e) => e.tipo === 'receber' && e.pagoEm && e.pagoEm.startsWith(mesAtual)), 'valorPago'),
     mes: mesAtual,
+    // Totais separados PF x PJ (e Duvidoso), para Elvis e Anney enxergarem cada lado
+    porTitularidade: Object.fromEntries(OWNERS.map((owner) => {
+      const doDono = all.filter((e) => e.titularidade === owner);
+      const pend = doDono.filter((e) => !e.pagoEm);
+      return [owner, {
+        rotulo: OWNER_LABEL[owner],
+        aPagar: soma(pend.filter((e) => e.tipo === 'pagar')),
+        aPagarQtd: pend.filter((e) => e.tipo === 'pagar').length,
+        vencidoPagar: soma(pend.filter((e) => e.tipo === 'pagar' && e.situacao === 'vencido')),
+        aReceber: soma(pend.filter((e) => e.tipo === 'receber')),
+        pagoMes: soma(doDono.filter((e) => e.tipo === 'pagar' && e.pagoEm && e.pagoEm.startsWith(mesAtual)), 'valorPago'),
+        recebidoMes: soma(doDono.filter((e) => e.tipo === 'receber' && e.pagoEm && e.pagoEm.startsWith(mesAtual)), 'valorPago'),
+      }];
+    })),
   };
   let list = all;
   if (tipo === 'pagar' || tipo === 'receber') list = list.filter((e) => e.tipo === tipo);
+  if (OWNERS.includes(String(titularidade || '').toLowerCase())) {
+    list = list.filter((e) => e.titularidade === String(titularidade).toLowerCase());
+  }
   const sit = String(situacao || 'todos').toLowerCase();
   if (sit === 'pendentes') list = list.filter((e) => !e.pagoEm);
   else if (sit === 'vencidos') list = list.filter((e) => e.situacao === 'vencido');
@@ -229,7 +261,7 @@ function registerFinanceiroRoutes(app, { pool, auth, requireRole, requireCompany
     requireCompany(req);
     res.json(await listEntries(pool, req.user.companyId, {
       today: todayISO(), tipo: req.query.tipo, situacao: req.query.situacao,
-      busca: req.query.busca, mes: req.query.mes,
+      busca: req.query.busca, mes: req.query.mes, titularidade: req.query.titularidade,
     }));
   });
 
@@ -249,10 +281,10 @@ function registerFinanceiroRoutes(app, { pool, auth, requireRole, requireCompany
     const { rows } = await pool.query(
       `UPDATE financial_entries
           SET kind=$3, description=$4, counterpart=$5, amount=$6, due_date=$7,
-              paid_at=$8, paid_amount=$9, payment_method=$10, notes=$11, updated_at=now()
+              paid_at=$8, paid_amount=$9, payment_method=$10, notes=$11, owner=$12, updated_at=now()
         WHERE id=$1 AND company_id=$2 RETURNING *`,
       [req.params.id, req.user.companyId, v.kind, v.description, v.counterpart, v.amount,
-       v.dueDate, v.paidAt, v.paidAmount, v.paymentMethod, v.notes]
+       v.dueDate, v.paidAt, v.paidAmount, v.paymentMethod, v.notes, v.owner]
     );
     await audit(req.user, 'conta_editada', rotulo(rows[0]));
     res.json({ ok: true, conta: entryJson(rows[0], todayISO()) });
@@ -286,5 +318,5 @@ function registerFinanceiroRoutes(app, { pool, auth, requireRole, requireCompany
 
 module.exports = {
   registerFinanceiroRoutes, createEntry, listEntries, settleEntry, unsettleEntry,
-  findPendingEntry, entryJson, validateEntry, parseMoney,
+  findPendingEntry, entryJson, validateEntry, parseMoney, parseOwner, OWNERS, OWNER_LABEL,
 };
