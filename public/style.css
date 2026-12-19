@@ -13,6 +13,8 @@
   --buy-soft: #fef3c7;
   --danger: #b91c1c;        /* vermelho: urgente e não verificado */
   --danger-soft: #fee2e2;
+  --est-bg: #fed7aa;        /* fundo laranja: preço de mercado (estimativa), não é o preço real */
+  --est-text: #7c2d12;
   --radius: 20px;
   --radius-sm: 14px;
   --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -35,6 +37,8 @@
     --buy-soft: #5c2e0a;
     --danger: #f87171;
     --danger-soft: #4c1d1d;
+    --est-bg: #9a3412;
+    --est-text: #ffedd5;
     --shadow: none;
   }
 }
@@ -52,6 +56,8 @@
   --buy-soft: #5c2e0a;
   --danger: #f87171;
   --danger-soft: #4c1d1d;
+  --est-bg: #9a3412;
+  --est-text: #ffedd5;
   --shadow: none;
 }
 
@@ -228,6 +234,11 @@ input, select, textarea, button { font-family: var(--font); }
 .tag.green { background: var(--ok-soft); color: var(--ok); }
 .tag.orange { background: var(--buy-soft); color: var(--buy); }
 .tag.red { background: var(--danger-soft); color: var(--danger); }
+/* Preço médio de mercado (estimativa): fundo laranja em todo lugar onde aparece.
+   Preço real de compra nunca usa esta classe. */
+.estimativa { background: var(--est-bg) !important; color: var(--est-text) !important; border-radius: 6px; padding: 1px 6px; }
+.tag.estimativa { border-radius: 999px; }
+.estimativa .min, .min.estimativa { color: var(--est-text) !important; }
 
 .list { padding: 4px 12px; }
 .row {
