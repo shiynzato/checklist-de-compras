@@ -8,6 +8,9 @@ const { dayBit } = require('./constants');
 const { validateTask, assertAssignee, upsertTaskType } = require('./tasks');
 const { ensureItem, registerPurchase, adjustStock, listStock, priceHistory } = require('./estoque');
 const { tempStatus, recordTemp, isValidDate } = require('./camara');
+const { loadFichas, createFicha } = require('./fichas');
+const { loadProduction, upsertProduction, generateActions } = require('./producao');
+const { addDays } = require('./tasks');
 
 // compras e checklist: lançar e dar baixa. presenca: só leitura. tarefas: criar tarefa.
 const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas'];
@@ -286,6 +289,103 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
       ok: true, data: r.date, periodo: r.period, temperatura: r.temp, observacao: r.note,
       foraDaFaixa: r.outOfRange, faixaAceita: { minima: r.range.min, maxima: r.range.max },
     });
+  });
+
+
+  // ----- fichas técnicas e produção planejada (escopo checklist) -----
+  // Consultar fichas com custo/CMV/margem; criar ficha ditando os ingredientes pelo nome;
+  // consultar/montar a produção de uma data e gerar tarefas/compras das faltas.
+  app.get('/api/v1/fichas', apiKeyAuth, needScope('checklist'), async (req, res) => {
+    const data = await loadFichas(pool, req.integration.actor.companyId);
+    res.json({
+      fichas: data.products.map((p) => ({
+        id: p.id, nome: p.name, rendimento: p.yieldText,
+        rendimentoQtd: p.yieldQty, rendimentoUnidade: p.yieldUnit,
+        porcaoQtd: p.portionQty, porcaoUnidade: p.portionUnit,
+        precoVenda: p.salePrice, cmvAlvo: p.cmvTarget,
+        custoTotal: p.economics.total, custoPorPorcao: p.economics.costPerPortion,
+        precoSugerido: p.economics.suggestedPrice, cmvAtual: p.economics.cmvNow,
+        margemPorPorcao: p.economics.marginNow, situacaoCmv: p.economics.status,
+        ingredientes: p.ingredients.map((i) => ({
+          item: i.name, quantidade: i.qtyNum, unidade: i.qtyUnit, custo: i.cost, situacaoHoje: i.status,
+        })),
+      })),
+    });
+  });
+
+  app.post('/api/v1/fichas', apiKeyAuth, needScope('checklist'), async (req, res) => {
+    const actor = req.integration.actor;
+    const ings = Array.isArray(req.body.ingredientes || req.body.ingredients)
+      ? (req.body.ingredientes || req.body.ingredients) : [];
+    const ingredients = [];
+    for (const x of ings) {
+      const item = x.itemId ? { id: x.itemId } : await findItem(actor.companyId, x.item || x.nome || x.name);
+      ingredients.push({
+        itemId: item.id,
+        qtyNum: Number(x.quantidade ?? x.qtyNum ?? x.qty) || 0,
+        qtyUnit: String(x.unidade || x.qtyUnit || x.unit || ''),
+        quantity: String(x.quantidadeTexto || x.quantity || ''),
+      });
+    }
+    const { id, name } = await createFicha(pool, actor.companyId, {
+      name: req.body.nome || req.body.name,
+      yieldText: req.body.rendimentoTexto || req.body.yieldText || '',
+      notes: req.body.observacoes || req.body.notes || '',
+      yieldQty: req.body.rendimentoQtd ?? req.body.yieldQty,
+      yieldUnit: req.body.rendimentoUnidade || req.body.yieldUnit,
+      portionQty: req.body.porcaoQtd ?? req.body.portionQty,
+      portionUnit: req.body.porcaoUnidade || req.body.portionUnit,
+      cmvTarget: req.body.cmvAlvo ?? req.body.cmvTarget,
+      salePrice: req.body.precoVenda ?? req.body.salePrice,
+      ingredients,
+    });
+    await audit(actor, 'ficha_criada', `${name} (via integração)`);
+    res.status(201).json({ ok: true, id, nome: name });
+  });
+
+  const producaoJson = (data) => ({
+    data: data.date,
+    producao: data.plan ? {
+      id: data.plan.id, data: data.plan.date, observacoes: data.plan.notes,
+      pratos: data.plan.items.map((i) => ({ ficha: i.name, quantidade: i.quantity })),
+      tarefasGeradasEm: data.plan.tasksGeneratedAt,
+      comprasGeradasEm: data.plan.purchasesGeneratedAt,
+    } : null,
+    necessidades: data.needs.map((n) => ({
+      item: n.name, unidade: n.unit, precisa: n.need, estoque: n.stock,
+      estoqueMinimo: n.stockMin, falta: n.missing, saldoApos: n.balanceAfter,
+      situacao: n.status, usadosEm: n.usadosEm,
+      custoNecessidade: n.needCost, custoFalta: n.missingCost,
+    })),
+    resumo: data.summary,
+    fichasDisponiveis: data.products.map((p) => p.name),
+  });
+
+  app.get('/api/v1/producao', apiKeyAuth, needScope('checklist'), async (req, res) => {
+    const date = isValidDate(req.query.data || req.query.date)
+      ? (req.query.data || req.query.date) : addDays(todayISO(), 1);
+    const data = await loadProduction(pool, req.integration.actor.companyId, date, { withCosts: true });
+    res.json(producaoJson(data));
+  });
+
+  app.put('/api/v1/producao', apiKeyAuth, needScope('checklist'), async (req, res) => {
+    const actor = req.integration.actor;
+    const r = await upsertProduction(pool, { companyId: actor.companyId, actorId: actor.id, body: req.body });
+    await audit(actor, 'producao_montada', `${r.date} (via integração): ${r.items.map((i) => `${i.quantity}× ${i.name}`).join(', ')}`);
+    const data = await loadProduction(pool, actor.companyId, r.date, { withCosts: true });
+    res.json({ ok: true, ...producaoJson(data) });
+  });
+
+  app.post('/api/v1/producao/:id/acoes', apiKeyAuth, needScope('tarefas'), async (req, res) => {
+    const actor = req.integration.actor;
+    if ((req.body.compras ?? req.body.purchases) && !req.integration.scopes.includes('compras')) {
+      throw httpErr(403, 'Esta chave não tem permissão de compras');
+    }
+    const r = await generateActions(pool, {
+      companyId: actor.companyId, actorId: actor.id, planId: req.params.id, body: req.body || {},
+    });
+    await audit(actor, 'producao_acoes', `${r.data} (via integração): ${r.tarefasCriadas} tarefa(s), ${r.comprasCriadas} compra(s)`);
+    res.json({ ok: true, ...r });
   });
 
   // ----- presença (somente leitura): quem está e quem faltou, em um dia ou em um período -----
