@@ -190,6 +190,29 @@ async function saveIngredients(client, productId, ingredients) {
   }
 }
 
+// Cria a ficha (usado pela tela e pela integração do Muse)
+async function createFicha(pool, companyId, body) {
+  const v = await validateFicha(pool, companyId, body);
+  const id = newId();
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query(
+      `INSERT INTO products (id, company_id, name, yield_text, notes, yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
+      [id, companyId, v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice]
+    );
+    await saveIngredients(client, id, v.ingredients);
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+  return { id, name: v.name };
+}
+
 function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit }) {
   // Fichas e preços: quem tem a permissão de preços
   const manager = requirePerm('precos');
@@ -214,25 +237,8 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
 
   app.post('/api/admin/fichas', auth, manager, async (req, res) => {
     requireCompany(req);
-    const v = await validateFicha(pool, req.user.companyId, req.body);
-    const id = newId();
-    const client = await pool.connect();
-    try {
-      await client.query('BEGIN');
-      await client.query(
-        `INSERT INTO products (id, company_id, name, yield_text, notes, yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-        [id, req.user.companyId, v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice]
-      );
-      await saveIngredients(client, id, v.ingredients);
-      await client.query('COMMIT');
-    } catch (err) {
-      await client.query('ROLLBACK').catch(() => {});
-      throw err;
-    } finally {
-      client.release();
-    }
-    await audit(req.user, 'ficha_criada', v.name);
+    const { id, name } = await createFicha(pool, req.user.companyId, req.body);
+    await audit(req.user, 'ficha_criada', name);
     res.status(201).json({ id });
   });
 
@@ -305,4 +311,4 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
   });
 }
 
-module.exports = { registerFichaRoutes, loadFichas };
+module.exports = { registerFichaRoutes, loadFichas, createFicha, validateFicha };
