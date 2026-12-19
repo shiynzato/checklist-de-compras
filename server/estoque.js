@@ -4,7 +4,7 @@
 // consumo/ajuste subtrai. Tudo que é comprado entra no catálogo (lembrete de recompra).
 const crypto = require('crypto');
 const { SECTOR_KEYS, PURCHASE_CAT_KEYS, ALL_DAYS } = require('./constants');
-const { UNITS } = require('./custos');
+const { UNITS, convert } = require('./custos');
 
 function httpErr(status, msg) { const e = new Error(msg); e.status = status; return e; }
 
@@ -18,6 +18,41 @@ function parseNum(v) {
   return Number.isFinite(n) ? n : null;
 }
 const round4 = (n) => Math.round(n * 10000) / 10000;
+
+// Nome comparável: minúsculas, sem acentos e com espaços simples ("Pacuzinho  Bovino" = "pacuzinho bovino")
+function normalizeName(v) {
+  return String(v || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ');
+}
+
+// Apelido: nome como vem na nota do fornecedor apontando para o item do catálogo
+async function findByAlias(db, companyId, name) {
+  const { rows } = await db.query(
+    `SELECT i.* FROM item_aliases a JOIN items i ON i.id = a.item_id
+      WHERE a.company_id = $1 AND a.alias_norm = $2 AND i.active LIMIT 1`,
+    [companyId, normalizeName(name)]
+  );
+  return rows[0] || null;
+}
+
+async function saveAlias(db, companyId, alias, itemId) {
+  const clean = String(alias || '').trim().slice(0, 150);
+  if (!clean || !itemId) return null;
+  await db.query(
+    `INSERT INTO item_aliases (id, company_id, item_id, alias, alias_norm) VALUES ($1,$2,$3,$4,$5)
+     ON CONFLICT (company_id, alias_norm) DO UPDATE SET item_id = EXCLUDED.item_id, alias = EXCLUDED.alias`,
+    [crypto.randomUUID(), companyId, itemId, clean, normalizeName(clean)]
+  );
+  return clean;
+}
+
+async function listAliases(db, companyId) {
+  const { rows } = await db.query(
+    `SELECT a.alias, i.name AS item_name, i.unit FROM item_aliases a JOIN items i ON i.id = a.item_id
+      WHERE a.company_id = $1 ORDER BY a.alias`,
+    [companyId]
+  );
+  return rows.map((r) => ({ apelido: r.alias, item: r.item_name, unidade: r.unit }));
+}
 
 async function findExact(db, companyId, name) {
   const { rows } = await db.query(
@@ -34,7 +69,15 @@ async function findExact(db, companyId, name) {
 async function ensureItem(db, companyId, body, { create = true } = {}) {
   const name = String(body.item || body.nome || body.name || '').trim().slice(0, 150);
   if (!name) throw httpErr(400, 'Informe o item');
-  const existing = await findExact(db, companyId, name);
+  // Compra com nome da nota ligado a um item do catálogo: {"item":"nome na nota","itemCatalogo":"ingrediente"}
+  const destino = String(body.itemCatalogo || body.itemDestino || body.catalogo || '').trim();
+  if (destino && normalizeName(destino) !== normalizeName(name)) {
+    const alvo = (await findExact(db, companyId, destino)) || (await findByAlias(db, companyId, destino));
+    if (!alvo) throw httpErr(404, `Item do catálogo não encontrado: ${destino}`);
+    await saveAlias(db, companyId, name, alvo.id);
+    return { item: alvo, created: false, viaApelido: name };
+  }
+  const existing = (await findExact(db, companyId, name)) || (await findByAlias(db, companyId, name));
   if (existing) {
     if (!existing.active) {
       await db.query('UPDATE items SET active = TRUE WHERE id = $1', [existing.id]);
@@ -99,8 +142,11 @@ async function registerPurchase(pool, { companyId, actorId, body, today }) {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
-    const { item, created } = await ensureItem(client, companyId, body, { create: body.criarSeNaoExistir !== false });
+    const { item, created, viaApelido } = await ensureItem(client, companyId, body, { create: body.criarSeNaoExistir !== false });
     if (item.kind === 'tarefa') throw httpErr(400, 'Tarefa não gera compra');
+    // Nome na nota diferente do catálogo: guarda o apelido para as próximas compras caírem no mesmo item
+    const nomeNota = String(body.itemNota || body.nomeNaNota || body.apelido || '').trim();
+    if (nomeNota && normalizeName(nomeNota) !== normalizeName(item.name)) await saveAlias(client, companyId, nomeNota, item.id);
     const qty = parseNum(body.quantidadeNum ?? body.quantidade ?? body.qty) ?? 1;
     if (!(qty > 0)) throw httpErr(400, 'Quantidade da compra inválida');
     let unitPrice = parseNum(body.precoUnitario ?? body.unitPrice);
@@ -113,13 +159,20 @@ async function registerPurchase(pool, { companyId, actorId, body, today }) {
     const unit = UNITS.includes(body.unidade || body.unit) ? (body.unidade || body.unit) : item.unit;
     const stockMin = parseNum(body.estoqueMinimo ?? body.stockMin);
 
+    const custoOrigem = unitPrice != null && unitPrice > 0
+      ? `compra ${date}${supplier ? ` · ${supplier}` : ''}` : null;
     const { rows } = await client.query(
       `UPDATE items SET stock_qty = stock_qty + $2,
               cost = CASE WHEN $3::numeric IS NOT NULL AND $3::numeric > 0 THEN $3::numeric ELSE cost END,
+              cost_updated_at = CASE WHEN $3::numeric IS NOT NULL AND $3::numeric > 0 THEN now() ELSE cost_updated_at END,
+              cost_source = CASE WHEN $6::text IS NOT NULL THEN $6::text ELSE cost_source END,
+              market_cost = CASE WHEN $6::text IS NOT NULL THEN 0 ELSE market_cost END,
+              market_cost_source = CASE WHEN $6::text IS NOT NULL THEN '' ELSE market_cost_source END,
+              market_cost_updated_at = CASE WHEN $6::text IS NOT NULL THEN NULL ELSE market_cost_updated_at END,
               unit = $4,
               stock_min = CASE WHEN $5::numeric IS NOT NULL THEN $5::numeric ELSE stock_min END
         WHERE id = $1 RETURNING *`,
-      [item.id, qty, unitPrice == null ? null : round4(unitPrice), unit, stockMin == null ? null : Math.max(0, stockMin)]
+      [item.id, qty, unitPrice == null ? null : round4(unitPrice), unit, stockMin == null ? null : Math.max(0, stockMin), custoOrigem]
     );
     const updated = rows[0];
     if (unitPrice != null && unitPrice > 0) {
@@ -146,9 +199,17 @@ async function registerPurchase(pool, { companyId, actorId, body, today }) {
       [item.id, companyId, actorId]
     );
     const stats = await priceStats(client, item.id);
+    // Fichas que usam este ingrediente: o custo/CMV/margem delas recalcula com o custo novo
+    const { rows: fichas } = await client.query(
+      `SELECT DISTINCT p.name FROM product_ingredients pi JOIN products p ON p.id = pi.product_id
+        WHERE pi.item_id = $1 AND p.company_id = $2 AND p.active ORDER BY p.name`,
+      [item.id, companyId]
+    );
     await client.query('COMMIT');
     return {
       ...itemSummary(updated, stats), criadoAgora: created, quantidadeComprada: qty,
+      viaApelido: viaApelido || (nomeNota && normalizeName(nomeNota) !== normalizeName(item.name) ? nomeNota : null),
+      fichasAfetadas: fichas.map((f) => f.name),
       precoUnitario: unitPrice == null ? null : round4(unitPrice),
       precoTotal: total == null ? null : round4(total), fornecedor: supplier,
       data: date, baixaNoPedido: baixas.length > 0,
@@ -238,4 +299,39 @@ async function priceHistory(pool, companyId, itemName, limit = 20) {
   };
 }
 
-module.exports = { parseNum, ensureItem, registerPurchase, adjustStock, listStock, priceHistory, priceStats, itemSummary };
+// Preço médio de mercado (estimativa) para item sem compra registrada.
+// Não mexe no custo real: a ficha usa a estimativa só enquanto não houver compra,
+// e a compra real limpa a estimativa. Fonte e data são obrigatórias (nada de preço inventado).
+async function setMarketPrice(pool, { companyId, body }) {
+  const { item } = await ensureItem(pool, companyId, body, { create: false });
+  const preco = parseNum(body.precoMercado ?? body.precoUnitario ?? body.preco ?? body.valor);
+  if (!(preco > 0)) throw httpErr(400, 'Informe o preço médio de mercado (maior que zero)');
+  const fonte = String(body.fonte || body.source || '').trim().slice(0, 200);
+  if (!fonte) throw httpErr(400, 'Informe a fonte do preço de mercado (onde foi pesquisado)');
+  const data = /^\d{4}-\d{2}-\d{2}$/.test(body.data || '') ? body.data : null;
+  if (!data) throw httpErr(400, 'Informe a data da pesquisa do preço de mercado (AAAA-MM-DD)');
+  const unidade = UNITS.includes(body.unidade || body.unit) ? (body.unidade || body.unit) : item.unit;
+  const fator = convert(1, item.unit, unidade);
+  if (fator == null) throw httpErr(400, `Unidade do preço (${unidade}) não combina com a unidade do item (${item.unit})`);
+  const porUnidadeItem = round4(preco * fator);
+  const { rows } = await pool.query(
+    `UPDATE items SET market_cost = $2, market_cost_source = $3, market_cost_updated_at = now()
+      WHERE id = $1 RETURNING *`,
+    [item.id, porUnidadeItem, `mercado (estimativa) · ${fonte} · ${data}`]
+  );
+  const updated = rows[0];
+  const { rows: fichas } = await pool.query(
+    `SELECT DISTINCT p.name FROM product_ingredients pi JOIN products p ON p.id = pi.product_id
+      WHERE pi.item_id = $1 AND p.company_id = $2 AND p.active ORDER BY p.name`,
+    [item.id, companyId]
+  );
+  return {
+    nome: updated.name, unidade: updated.unit,
+    custoReal: Number(updated.cost || 0),
+    precoMercado: porUnidadeItem, precoMercadoInformado: preco, unidadeInformada: unidade,
+    fonte, data, estimativa: !(Number(updated.cost) > 0),
+    fichasAfetadas: fichas.map((f) => f.name),
+  };
+}
+
+module.exports = { parseNum, ensureItem, registerPurchase, adjustStock, listStock, priceHistory, priceStats, itemSummary, normalizeName, findByAlias, saveAlias, listAliases, setMarketPrice };
