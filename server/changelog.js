@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.28.0',
+    date: '2026-12-19',
+    time: '14:11',
+    changes: [
+      'Nova opção "Esqueci minha senha" na tela de entrada: a pessoa informa a empresa e o usuário ou e-mail cadastrado e recebe por e-mail um link para criar uma senha nova (vale 30 minutos, uso único; ao redefinir, as sessões abertas são encerradas). A resposta é sempre a mesma, exista a conta ou não.',
+      'Cadastro do e-mail de recuperação em Minha conta (com a senha atual para confirmar) e no cadastro de usuários pelo administrador. Sem e-mail cadastrado, a recuperação é pelo administrador.',
+      'O envio do e-mail precisa ser configurado no servidor (Resend ou SMTP, por variáveis de ambiente). Enquanto não estiver configurado, a tela de recuperação avisa que ainda não está ativada, em vez de fingir que enviou.',
+    ],
+  },
+  {
     version: '2.27.3',
     date: '2026-12-19',
     time: '13:46',
