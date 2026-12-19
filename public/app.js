@@ -1430,10 +1430,16 @@ document.addEventListener('submit', async (e) => {
     const fd = new FormData(form);
     try {
       const data = await api('POST', '/api/login', {
-        company: fd.get('company'),
+        company: fd.get('company') || '',
         username: fd.get('username'),
         password: fd.get('password'),
       });
+      // Lembra a empresa neste aparelho para ela já vir selecionada na próxima entrada
+      try {
+        if (data.user.companySlug) localStorage.setItem('cl_company', data.user.companySlug);
+      } catch {
+        /* sem armazenamento: a primeira empresa da lista continua sendo o padrão */
+      }
       setToken(data.token);
       S.user = data.user;
       S.sector = null;
@@ -2180,11 +2186,23 @@ document.addEventListener('submit', async (e) => {
 });
 
 // ---------- tela de entrada: lista de empresas ----------
-// Com uma só empresa, ela já vem selecionada. "Administrador da plataforma" fica sempre disponível.
+// A empresa da loja vem selecionada por padrão: a última usada neste aparelho ou,
+// sem registro, a primeira da lista. "Administrador da plataforma" nunca é o padrão
+// quando existe empresa cadastrada — ele fica só como opção no fim da lista.
+function savedCompany() {
+  try {
+    return localStorage.getItem('cl_company') || '';
+  } catch {
+    return '';
+  }
+}
+
 function companyField() {
   const list = S.loginCompanies || [];
+  const saved = savedCompany();
+  const chosen = list.some((c) => c.slug === saved) ? saved : list[0]?.slug || '';
   const opts = list
-    .map((c, i) => `<option value="${esc(c.slug)}" ${i === 0 ? 'selected' : ''}>${esc(c.name)}</option>`)
+    .map((c) => `<option value="${esc(c.slug)}" ${c.slug === chosen ? 'selected' : ''}>${esc(c.name)}</option>`)
     .join('');
   return `
     <label>Empresa
@@ -2196,13 +2214,19 @@ function companyField() {
 }
 
 async function loadLoginCompanies() {
-  try {
-    const data = await api('GET', '/api/companies');
-    S.loginCompanies = data.companies;
-    S.version = data.version;
-  } catch {
-    S.loginCompanies = [];
+  // Se a lista falhar ao carregar (servidor acordando, deploy em andamento), tenta
+  // de novo em vez de deixar a tela só com "Administrador da plataforma".
+  for (let attempt = 0; attempt < 5; attempt++) {
+    try {
+      const data = await api('GET', '/api/companies');
+      S.loginCompanies = data.companies;
+      S.version = data.version;
+      return;
+    } catch {
+      if (attempt < 4) await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+    }
   }
+  S.loginCompanies = [];
 }
 
 // ---------- retorno das compras para o setor que pediu ----------
