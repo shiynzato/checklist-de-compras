@@ -27,6 +27,7 @@ const { registerNoticeRoutes } = require('./avisos');
 const { registerPresencaRoutes, readPhoto, cleanTime } = require('./presenca');
 const { registerCamaraRoutes } = require('./camara');
 const { UNITS } = require('./custos');
+const { adjustStock, registerPurchase, parseNum } = require('./estoque');
 const { parsePerms, cleanPerms, hasPerm } = require('./permissions');
 const { version: APP_VERSION } = require('../package.json');
 
@@ -487,7 +488,7 @@ function createApp({ pool }) {
       sectorSql = `i.sector = ANY($${params.length}::text[])`;
     }
     const { rows } = await pool.query(
-      `SELECT c.id AS check_id, c.check_date, c.qty, c.note, c.confirmed_at, c.bought, c.bought_at, i.name, i.sector, bu.name AS bought_by
+      `SELECT c.check_date, c.qty, c.note, c.confirmed_at, c.bought, c.bought_at, i.name, i.sector, bu.name AS bought_by
          FROM checks c
          JOIN items i ON i.id = c.item_id
          LEFT JOIN users bu ON bu.id = c.bought_by
@@ -497,7 +498,6 @@ function createApp({ pool }) {
       params
     );
     const map = (r) => ({
-      checkId: r.check_id,
       name: r.name,
       sector: r.sector,
       qty: r.qty,
@@ -571,6 +571,18 @@ function createApp({ pool }) {
     category: r.category || 'mercado',
     frequency: r.frequency || 'diaria',
     monthDay: r.month_day || null,
+    stockQty: Number(r.stock_qty || 0),
+    stockMin: Number(r.stock_min || 0),
+    belowMin: Number(r.stock_min || 0) > 0 && Number(r.stock_qty || 0) < Number(r.stock_min || 0),
+    priceHistory: r.price_n ? {
+      registros: r.price_n,
+      menor: r.price_min == null ? null : Number(r.price_min),
+      maior: r.price_max == null ? null : Number(r.price_max),
+      ultimo: r.price_last == null ? null : Number(r.price_last),
+      ultimaData: r.price_last_date || null,
+      ultimoFornecedor: r.price_last_supplier || '',
+      recentes: r.price_recent || [],
+    } : null,
   });
 
   async function validateItem(companyId, body) {
@@ -606,15 +618,28 @@ function createApp({ pool }) {
     if (!UNITS.includes(unit)) throw httpError(400, 'Unidade de medida inválida');
     if (!(cost >= 0) || cost > 999999) throw httpError(400, 'Custo inválido');
     // Sem dias da semana escolhidos, o item aparece todos os dias
+    const stockQty = body.stockQty === '' || body.stockQty == null ? null : Number(body.stockQty);
+    const stockMin = body.stockMin === '' || body.stockMin == null ? null : Number(body.stockMin);
+    if ((stockQty != null && !(stockQty >= 0)) || (stockMin != null && !(stockMin >= 0))) throw httpError(400, 'Estoque inválido');
     return {
       sector, kind, name, group, minimum, days: days.length ? daysToMask(days) : ALL_DAYS,
       assignedUserId, unit, category, frequency, monthDay, cost: Math.round(cost * 10000) / 10000,
+      stockQty, stockMin,
     };
   }
 
   app.get('/api/admin/items', auth, requirePerm('itens'), async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT i.*, u.name AS assigned_user_name
+      `SELECT i.*, u.name AS assigned_user_name,
+              (SELECT COUNT(*)::int FROM price_history p WHERE p.item_id = i.id) AS price_n,
+              (SELECT MIN(unit_price) FROM price_history p WHERE p.item_id = i.id) AS price_min,
+              (SELECT MAX(unit_price) FROM price_history p WHERE p.item_id = i.id) AS price_max,
+              (SELECT unit_price FROM price_history p WHERE p.item_id = i.id ORDER BY bought_on DESC, created_at DESC LIMIT 1) AS price_last,
+              (SELECT bought_on FROM price_history p WHERE p.item_id = i.id ORDER BY bought_on DESC, created_at DESC LIMIT 1) AS price_last_date,
+              (SELECT supplier FROM price_history p WHERE p.item_id = i.id ORDER BY bought_on DESC, created_at DESC LIMIT 1) AS price_last_supplier,
+              (SELECT COALESCE(json_agg(x ORDER BY x.bought_on DESC, x.created_at DESC), '[]'::json) FROM (
+                 SELECT bought_on, quantity, unit_price, supplier, created_at FROM price_history
+                  WHERE item_id = i.id ORDER BY bought_on DESC, created_at DESC LIMIT 8) x) AS price_recent
          FROM items i LEFT JOIN users u ON u.id = i.assigned_user_id
         WHERE i.company_id = $1
         ORDER BY i.sector, i.sort_order, i.name`,
@@ -625,7 +650,7 @@ function createApp({ pool }) {
     res.json({
       items: rows.map((r) => {
         const o = itemRow(r);
-        if (!precos) delete o.cost;
+        if (!precos) { delete o.cost; delete o.priceHistory; }
         return o;
       }),
       sectors: SECTORS,
@@ -636,12 +661,12 @@ function createApp({ pool }) {
   app.post('/api/admin/items', auth, requirePerm('itens'), async (req, res) => {
     const v = await validateItem(req.user.companyId, req.body);
     const { rows } = await pool.query(
-      `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order, unit, cost, category, frequency, month_day)
+      `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order, unit, cost, category, frequency, month_day, stock_qty, stock_min)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
-         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0), $10, COALESCE($11::numeric, 0), $12, $13, $14)
+         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0), $10, COALESCE($11::numeric, 0), $12, $13, $14, COALESCE($15::numeric,0), COALESCE($16::numeric,0))
        RETURNING id`,
       // Sem a permissão de preços, o custo não é gravado (fica 0 em item novo)
-      [newId(), req.user.companyId, v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null, v.category, v.frequency, v.monthDay]
+      [newId(), req.user.companyId, v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null, v.category, v.frequency, v.monthDay, v.stockQty, v.stockMin]
     );
     await audit(req.user, 'item_criado', v.name);
     res.status(201).json({ id: rows[0].id });
@@ -653,14 +678,39 @@ function createApp({ pool }) {
     const { rowCount } = await pool.query(
       `UPDATE items SET sector=$1, group_name=$2, kind=$3, name=$4, minimum=$5, days=$6,
                         assigned_user_id=$7, active=$8, unit=$11, cost=COALESCE($12::numeric, cost), category=$13,
-                        frequency=$14, month_day=$15
+                        frequency=$14, month_day=$15,
+                        stock_qty=COALESCE($16::numeric, stock_qty), stock_min=COALESCE($17::numeric, stock_min)
         WHERE id=$9 AND company_id=$10`,
       // Sem a permissão de preços, o custo atual é mantido
-      [v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, active, req.params.id, req.user.companyId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null, v.category, v.frequency, v.monthDay]
+      [v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, active, req.params.id, req.user.companyId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null, v.category, v.frequency, v.monthDay, v.stockQty, v.stockMin]
     );
     if (!rowCount) throw httpError(404, 'Item não encontrado');
     await audit(req.user, active ? 'item_editado' : 'item_desativado', v.name);
     res.json({ ok: true });
+  });
+
+
+  // Ajuste rápido de estoque (+/− na lista de itens)
+  app.post('/api/admin/items/:id/estoque', auth, requirePerm('itens'), async (req, res) => {
+    const { rows } = await pool.query('SELECT name FROM items WHERE id = $1 AND company_id = $2', [req.params.id, req.user.companyId]);
+    if (!rows[0]) throw httpError(404, 'Item não encontrado');
+    const r = await adjustStock(pool, {
+      companyId: req.user.companyId, actorId: req.user.id,
+      body: { item: rows[0].name, delta: req.body.delta, estoque: req.body.estoque, estoqueMinimo: req.body.estoqueMinimo, motivo: req.body.motivo },
+    });
+    await audit(req.user, 'estoque_ajuste', `${r.nome}: ${r.variacao >= 0 ? '+' : ''}${r.variacao} → ${r.estoque} ${r.unidade}`);
+    res.json({ ok: true, ...r });
+  });
+
+  // Registra compra pela tela: soma ao estoque, atualiza custo e guarda o preço
+  app.post('/api/admin/items/:id/compra', auth, requirePerm('itens'), async (req, res) => {
+    const { rows } = await pool.query('SELECT name FROM items WHERE id = $1 AND company_id = $2', [req.params.id, req.user.companyId]);
+    if (!rows[0]) throw httpError(404, 'Item não encontrado');
+    const body = { ...req.body, item: rows[0].name, origem: 'tela' };
+    if (!hasPerm(req.user, 'precos')) { delete body.precoTotal; delete body.precoUnitario; delete body.total; }
+    const r = await registerPurchase(pool, { companyId: req.user.companyId, actorId: req.user.id, body, today: todayISO() });
+    await audit(req.user, 'compra_registrada', `${r.nome}: ${r.quantidadeComprada} ${r.unidade}`);
+    res.status(201).json({ ok: true, ...r });
   });
 
   // Exclui o item. Se ele faz parte de alguma ficha técnica, não apaga (primeiro tire da ficha).
