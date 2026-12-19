@@ -7,6 +7,7 @@ const { dayBit } = require('./constants');
 
 const { validateTask, assertAssignee, upsertTaskType } = require('./tasks');
 const { ensureItem, registerPurchase, adjustStock, listStock, priceHistory } = require('./estoque');
+const { tempStatus, recordTemp, isValidDate } = require('./camara');
 
 // compras e checklist: lançar e dar baixa. presenca: só leitura. tarefas: criar tarefa.
 const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas'];
@@ -249,6 +250,41 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
         nome: r.name, setor: r.sector, tipo: r.kind, marcacao: r.status || null,
         quantidade: r.qty || '', observacao: r.note || '', comprado: !!r.bought,
       })),
+    });
+  });
+
+  // ----- câmara fria: temperatura do dia (escopo checklist, mesma lógica/faixa da tela) -----
+  // Aceita período "almoco"/"almoço"/"noite" e campos em português ou inglês.
+  const normPeriod = (p) => String(p || '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+  app.get('/api/v1/camara/temperatura', apiKeyAuth, needScope('checklist'), async (req, res) => {
+    const date = isValidDate(req.query.data || req.query.date) ? (req.query.data || req.query.date) : todayISO();
+    const s = await tempStatus(pool, req.integration.actor.companyId, date);
+    res.json({
+      data: s.date, hoje: s.today, agora: s.now,
+      faixaAceita: { minima: s.range.min, maxima: s.range.max },
+      verificacoes: s.slots.map((v) => ({
+        periodo: v.period, rotulo: v.label, limite: v.deadline, atrasada: v.late,
+        registro: v.record ? {
+          temperatura: v.record.temp, observacao: v.record.note,
+          registradoPor: v.record.by, registradoEm: v.record.at, foraDaFaixa: v.record.outOfRange,
+        } : null,
+      })),
+    });
+  });
+
+  app.post('/api/v1/camara/temperatura', apiKeyAuth, needScope('checklist'), async (req, res) => {
+    const actor = req.integration.actor;
+    const r = await recordTemp(pool, audit, actor, {
+      date: req.body.data || req.body.date,
+      period: normPeriod(req.body.periodo || req.body.period),
+      temp: req.body.temperatura !== undefined ? req.body.temperatura : req.body.temp,
+      note: req.body.observacao || req.body.note,
+      via: `Muse (${req.integration.name}), informado por Elvis`,
+    });
+    res.status(201).json({
+      ok: true, data: r.date, periodo: r.period, temperatura: r.temp, observacao: r.note,
+      foraDaFaixa: r.outOfRange, faixaAceita: { minima: r.range.min, maxima: r.range.max },
     });
   });
 
