@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.26.1',
+    date: '2026-12-19',
+    time: '11:07',
+    changes: [
+      'Integração (Muse): corrigir a unidade de medida de um item (ex.: de "unidade" para kg) sem apagar dados — com estoque/custo, só converte dentro da mesma família.',
+      'Integração (Muse): lançar custo real de nota antiga (preço pago, com data e fornecedor da nota) como custo do item e no histórico, sem fingir compra nova e sem somar estoque já consumido; preço de mercado pode corrigir a unidade junto do lançamento.',
+    ],
+  },
+  {
     version: '2.26.0',
     date: '2026-12-19',
     time: '14:21',
