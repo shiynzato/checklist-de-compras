@@ -110,6 +110,14 @@ test('login com empresa: admin da Caldin entra; superadmin não usa checklist', 
   const wrongCompany = await call('POST', '/api/login', null, { company: 'outra', username: 'maria', password: 'maria123' });
   assert.equal(wrongCompany.status, 401);
 
+  // Seletor em "Administrador da plataforma" (sem empresa): o admin da loja entra direto nela
+  const semEmpresa = await call('POST', '/api/login', null, { company: '', username: 'maria', password: 'maria123' });
+  assert.equal(semEmpresa.status, 200, JSON.stringify(semEmpresa.data));
+  assert.equal(semEmpresa.data.user.role, 'admin');
+  assert.equal(semEmpresa.data.user.companySlug, 'caldin');
+  const semEmpresaSenhaErrada = await call('POST', '/api/login', null, { company: '', username: 'maria', password: 'errada' });
+  assert.equal(semEmpresaSenhaErrada.status, 401);
+
   const checklistAsSuper = await call('GET', '/api/checklist', superToken);
   assert.equal(checklistAsSuper.status, 403);
 });
@@ -903,11 +911,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.26.1');
+  assert.equal(r.data.version, require('../package.json').version);
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.26.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, require('../package.json').version);
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
