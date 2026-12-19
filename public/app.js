@@ -327,7 +327,7 @@ function viewLogin() {
   return `
   <div class="login">
     <div class="card login-card">
-      <img class="logo-img" src="logo.webp" alt="Caldin Caldos">
+      <img class="logo-img" src="logo.svg" alt="Caldin Caldos">
       <h1>Checklist de Compras</h1>
       <form id="loginForm" class="form">
         ${companyField()}
@@ -856,6 +856,7 @@ function render() {
   S.lastTab = S.tab;
   app.innerHTML = `
     <header class="top">
+      <img class="top-logo" src="logo-mark.svg" alt="" aria-hidden="true">
       <div class="brand">
         <strong>${esc(S.user.companyName || 'Plataforma')}</strong>
         <span>${esc(S.user.name)}</span>
