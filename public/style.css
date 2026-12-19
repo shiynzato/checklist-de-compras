@@ -561,15 +561,19 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .prod-user { display: inline-flex; align-items: center; gap: 6px; font-size: .88rem; }
 
 /* Financeiro (administradores): totais e linhas de conta com botões fixos à direita */
-.fin-totais { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; margin: 10px 0 4px; }
-.fin-total { padding: 10px 12px; display: flex; flex-direction: column; gap: 1px; }
-.fin-total span { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-.fin-total b { font-size: 1.02rem; line-height: 1.2; white-space: nowrap; }
+.fin-totais { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; margin: 10px 0 4px; }
+.fin-total { padding: 10px; display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow: hidden; }
+.fin-total span { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); overflow-wrap: anywhere; }
+.fin-total b { font-size: clamp(.74rem, 3.2vw, .92rem); line-height: 1.2; letter-spacing: -.02em; white-space: nowrap; max-width: 100%; }
+.fin-total b.fin-longo { font-size: clamp(.66rem, 2.9vw, .82rem); }
+.fin-total b.fin-muito-longo { font-size: clamp(.6rem, 2.5vw, .72rem); }
 .fin-total small { font-size: .72rem; color: var(--muted); }
 .fin-total.alert { border-color: var(--danger); background: var(--danger-soft); }
 .fin-total.alert b { color: var(--danger); }
 .fin-row .fin-btns { align-items: center; }
-.fin-valor { font-weight: 700; font-size: .92rem; white-space: nowrap; margin-right: 2px; }
+.fin-valor { font-weight: 700; font-size: clamp(.8rem, 3.6vw, .9rem); letter-spacing: -.02em; white-space: nowrap; margin-right: 2px; }
+.fin-valor.fin-longo { font-size: clamp(.72rem, 3.2vw, .82rem); }
+.fin-valor.fin-muito-longo { font-size: clamp(.66rem, 2.9vw, .75rem); }
 .fin-row.fin-vencido { border-left: 4px solid var(--danger); }
 .fin-row.fin-pago { opacity: .65; }
 .fin-meta { margin-top: 0 !important; }
