@@ -903,11 +903,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.23.0');
+  assert.equal(r.data.version, '2.24.1');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.23.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.24.1');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -1474,4 +1474,41 @@ test('estoque e preços: compra cria item novo, soma estoque, atualiza custo, gu
   assert.equal(shoyu.belowMin, true);
   assert.equal(shoyu.priceHistory.ultimo, 45.5);
   assert.equal(shoyu.priceHistory.recentes.length, 2);
+});
+
+test('câmara fria via integração: registrar e consultar temperatura (escopo checklist)', async () => {
+  const hoje = todayISO();
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse camara', scopes: ['checklist'] })).data.token;
+  const req = (path, opts = {}) => fetch(`${base}${path}`, {
+    ...opts, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json', ...(opts.headers || {}) },
+  });
+  const reg = await req('/api/v1/camara/temperatura', {
+    method: 'POST', body: JSON.stringify({ data: hoje, periodo: 'almoço', temperatura: -11, observacao: 'informado por Elvis' }),
+  });
+  assert.equal(reg.status, 201, await reg.clone().text());
+  const r = await reg.json();
+  assert.equal(r.temperatura, -11);
+  assert.equal(r.periodo, 'almoco');
+  assert.equal(r.foraDaFaixa, false);
+  assert.deepEqual(r.faixaAceita, { minima: -15, maxima: -5 });
+
+  const consulta = await (await req('/api/v1/camara/temperatura')).json();
+  const almoco = consulta.verificacoes.find((v) => v.periodo === 'almoco');
+  assert.equal(almoco.registro.temperatura, -11);
+  assert.equal(almoco.registro.foraDaFaixa, false);
+
+  // Fora da faixa é sinalizado; período inválido e dia futuro são recusados
+  const fora = await (await req('/api/v1/camara/temperatura', {
+    method: 'POST', body: JSON.stringify({ periodo: 'noite', temperatura: -2 }),
+  })).json();
+  assert.equal(fora.foraDaFaixa, true);
+  assert.equal((await req('/api/v1/camara/temperatura', {
+    method: 'POST', body: JSON.stringify({ periodo: 'tarde', temperatura: -11 }),
+  })).status, 400);
+  assert.equal((await req('/api/v1/camara/temperatura', {
+    method: 'POST', body: JSON.stringify({ data: '2999-01-01', periodo: 'almoco', temperatura: -11 }),
+  })).status, 400);
+  // Sem escopo checklist não acessa
+  const chaveCompras = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse sem checklist', scopes: ['compras'] })).data.token;
+  assert.equal((await fetch(`${base}/api/v1/camara/temperatura`, { headers: { 'X-Api-Key': chaveCompras } })).status, 403);
 });
