@@ -27,6 +27,7 @@ const { registerProducaoRoutes } = require('./producao');
 const { registerNoticeRoutes } = require('./avisos');
 const { registerPresencaRoutes, readPhoto, cleanTime } = require('./presenca');
 const { registerCamaraRoutes } = require('./camara');
+const { registerFinanceiroRoutes } = require('./financeiro');
 const { UNITS } = require('./custos');
 const { adjustStock, registerPurchase, parseNum } = require('./estoque');
 const { parsePerms, cleanPerms, hasPerm } = require('./permissions');
@@ -942,6 +943,9 @@ function createApp({ pool }) {
   // ---------- fichas técnicas e produção planejada ----------
   registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit });
   registerProducaoRoutes(app, { pool, auth, requirePerm, requireCompany, audit });
+
+  // ---------- financeiro (somente administradores): contas a pagar e a receber ----------
+  registerFinanceiroRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
 
   // ---------- aba Sobre (administrador): versão e histórico de alterações ----------
   app.get('/api/about', auth, requireRole('admin'), (req, res) => {
