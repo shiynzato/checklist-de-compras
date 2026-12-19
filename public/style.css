@@ -536,3 +536,10 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
   .item .extra { grid-template-columns: 1fr; }
   .bottom button { font-size: .66rem; }
 }
+
+/* ----- estoque e histórico de preços ----- */
+.stock-tag { display: inline-block; font-weight: 700; color: #1d4ed8; background: #dbeafe; padding: 2px 9px; border-radius: 999px; margin-right: 6px; }
+.stock-tag.low { color: #b91c1c; background: #fee2e2; }
+.row.stock-low { border-left: 4px solid var(--danger); }
+.stock-btns { flex-direction: row !important; }
+.price-history { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: var(--radius-sm); padding: 10px 12px; font-size: .85rem; line-height: 1.45; }
