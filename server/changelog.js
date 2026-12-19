@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.27.0',
+    date: '2026-12-19',
+    time: '12:11',
+    changes: [
+      'Nova aba Financeiro, somente para administradores (Elvis e Anney): contas a pagar e a receber com vencimento, valor, fornecedor/cliente, situação (a vencer, vencido, pago/recebido), filtros, busca e totais (a pagar, vencido, pago no mês, a receber, recebido no mês). Funcionário e supervisor não veem a aba nem os valores.',
+      'Baixa de conta com data do pagamento, valor pago e forma de pagamento (✓ verde), com desfazer baixa; vencidas em vermelho.',
+      'Compra registrada como a pagar (a prazo) vira conta a pagar no Financeiro, sem duplicar ao relançar a mesma compra.',
+      'Integração (Muse): lançar conta/boleto, listar pendentes com totais e dar baixa pelo nome do fornecedor ou pelo id, para registrar quando Elvis disser que pagou; novo escopo financeiro para chaves de integração.',
+    ],
+  },
+  {
     version: '2.26.1',
     date: '2026-12-19',
     time: '11:07',
