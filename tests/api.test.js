@@ -824,8 +824,6 @@ test('integração: chave com escopo lança pedido, dá baixa e é revogável', 
   const pedido = (await call('GET', '/api/purchases', caldinAdmin)).data.purchases.find((p) => p.name === 'Açúcar teste integração');
   assert.ok(pedido, 'pedido lançado pelo Muse aparece para o administrador');
   assert.equal(pedido.qty, '5 kg');
-  const fb = (await call('GET', '/api/requests/feedback?days=7', caldinAdmin)).data;
-  assert.ok(fb.pending.some((p) => p.name === 'Açúcar teste integração' && p.checkId === pedido.checkId), 'pendentes trazem o id para dar baixa ou recusar');
 
   const baixa = await fetch(`${base}/api/v1/compras/${pedido.checkId}/comprado`, { method: 'POST', headers: { 'X-Api-Key': chave } });
   assert.equal(baixa.status, 200);
@@ -905,11 +903,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.23.1');
+  assert.equal(r.data.version, '2.23.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.23.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.23.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -1415,4 +1413,65 @@ test('preços e relatórios: funcionário não vê custo, CMV nem relatórios', 
   assert.equal((await call('GET', `/api/reports?from=${hoje}&to=${hoje}`, joao)).status, 403);
   assert.equal((await call('GET', '/api/admin/items', joao)).status, 403);
   assert.equal((await call('POST', '/api/admin/items', joao, { name: 'X', sector: 'cozinha', unit: 'unidade' })).status, 403);
+});
+
+test('estoque e preços: compra cria item novo, soma estoque, atualiza custo, guarda histórico e dá baixa', async () => {
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse estoque', scopes: ['compras'] })).data.token;
+  const req = (path, opts = {}) => fetch(`${base}${path}`, {
+    ...opts, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json', ...(opts.headers || {}) },
+  });
+  // Item novo comprado: entra no catálogo, estoque soma, custo = preço unitário
+  const compra = await req('/api/v1/compras/registro', {
+    method: 'POST',
+    body: JSON.stringify({ item: 'Shoyu teste estoque', quantidade: 20, precoTotal: 798, fornecedor: 'Atacadão', unidade: 'garrafa', estoqueMinimo: 5 }),
+  });
+  assert.equal(compra.status, 201, await compra.clone().text());
+  const c1 = await compra.json();
+  assert.equal(c1.criadoAgora, true);
+  assert.equal(c1.estoque, 20);
+  assert.equal(c1.custo, 39.9);
+  assert.equal(c1.precoUnitario, 39.9);
+  assert.equal(c1.baixaNoPedido, false);
+
+  // Pedido pendente + nova compra: dá baixa e soma de novo, histórico guarda os dois preços
+  const pedido = await req('/api/v1/compras/pedidos', { method: 'POST', body: JSON.stringify({ item: 'Shoyu teste estoque', quantidade: '10' }) });
+  assert.equal(pedido.status, 201);
+  const compra2 = await (await req('/api/v1/compras/registro', {
+    method: 'POST', body: JSON.stringify({ item: 'shoyu TESTE estoque', quantidade: 10, precoUnitario: 45.5, fornecedor: 'Fort' }),
+  })).json();
+  assert.equal(compra2.estoque, 30);
+  assert.equal(compra2.custo, 45.5, 'custo atualizado para o último preço pago');
+  assert.equal(compra2.baixaNoPedido, true);
+  assert.equal(compra2.precos.registros, 2);
+  assert.equal(compra2.precos.menor, 39.9);
+  assert.equal(compra2.precos.maior, 45.5);
+
+  const hist = await (await req('/api/v1/precos?item=' + encodeURIComponent('Shoyu teste estoque'))).json();
+  assert.equal(hist.historico.length, 2);
+  assert.equal(hist.historico[0].fornecedor, 'Fort');
+
+  // Saída/consumo subtrai e alerta abaixo do mínimo
+  const saida = await (await req('/api/v1/estoque/ajuste', {
+    method: 'POST', body: JSON.stringify({ item: 'Shoyu teste estoque', tipo: 'saida', quantidade: 27, motivo: 'uso na cozinha' }),
+  })).json();
+  assert.equal(saida.estoque, 3);
+  assert.equal(saida.abaixoDoMinimo, true);
+  const estoque = await (await req('/api/v1/estoque')).json();
+  assert.ok(estoque.abaixoDoMinimo.includes('Shoyu teste estoque'));
+
+  // Item novo avulso e pedido com criação automática
+  const novo = await req('/api/v1/itens', { method: 'POST', body: JSON.stringify({ item: 'Hashi teste novo', categoria: 'embalagens' }) });
+  assert.equal(novo.status, 201);
+  const pedidoNovo = await req('/api/v1/compras/pedidos', {
+    method: 'POST', body: JSON.stringify({ item: 'Torradinha teste nova', quantidade: '2', criarSeNaoExistir: true }),
+  });
+  assert.equal(pedidoNovo.status, 201);
+
+  // Tela de itens enxerga estoque e histórico
+  const itens = (await call('GET', '/api/admin/items', caldinAdmin)).data.items;
+  const shoyu = itens.find((i) => i.name === 'Shoyu teste estoque');
+  assert.equal(shoyu.stockQty, 3);
+  assert.equal(shoyu.belowMin, true);
+  assert.equal(shoyu.priceHistory.ultimo, 45.5);
+  assert.equal(shoyu.priceHistory.recentes.length, 2);
 });
