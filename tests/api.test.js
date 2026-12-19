@@ -903,11 +903,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.26.0');
+  assert.equal(r.data.version, '2.26.1');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.26.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.26.1');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -1811,4 +1811,62 @@ test('ficha abastecida pela compra: custo recalcula, incompleta sinalizada, apel
   assert.equal(fj.ingredients[0].ultimaCompra, undefined);
   assert.equal(fj.ingredients[0].custoOrigem, undefined);
   assert.ok(!fj.faltas.some((x) => x.includes('sem custo')), 'falta de custo não vaza para funcionário');
+});
+
+
+test('custo real de nota antiga e correção de unidade pela integração (sem entrada de estoque)', async () => {
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, {
+    name: 'Muse custo real', scopes: ['compras', 'checklist'],
+  })).data.token;
+  const req = (path, opts = {}) => fetch(`${base}${path}`, {
+    ...opts, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' },
+  });
+  const post = async (path, body) => {
+    const r = await req(path, { method: 'POST', body: JSON.stringify(body) });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+  };
+
+  // Item cadastrado como "unidade", sem estoque/custo: preço por kg não entrava
+  await post('/api/v1/itens', { item: 'Bucho (teste custo real)', unidade: 'unidade', setor: 'cozinha' });
+  const semCorrigir = await post('/api/v1/itens/custo-real', {
+    item: 'Bucho (teste custo real)', precoUnitario: 17.9, unidade: 'kg',
+    data: '2026-12-16', fornecedor: 'Mister Junior (teste)',
+  });
+  assert.equal(semCorrigir.status, 400, 'kg em item unidade é recusado sem corrigir');
+
+  // Com corrigirUnidade: unidade vira kg, custo real entra, estoque continua 0
+  const lancado = await post('/api/v1/itens/custo-real', {
+    item: 'Bucho (teste custo real)', precoUnitario: 17.9, unidade: 'kg', corrigirUnidade: true,
+    quantidade: 23.744, precoTotal: 425.02, data: '2026-12-16', fornecedor: 'Mister Junior (teste)',
+  });
+  assert.equal(lancado.status, 201, JSON.stringify(lancado.data));
+  assert.equal(lancado.data.unidade, 'kg');
+  assert.equal(lancado.data.custo, 17.9);
+  assert.equal(lancado.data.estoque, 0, 'sem entrada de estoque');
+  assert.equal(lancado.data.entradaEstoque, false);
+
+  // Relançar a mesma nota não duplica histórico nem soma estoque
+  const deNovo = await post('/api/v1/itens/custo-real', {
+    item: 'Bucho (teste custo real)', precoUnitario: 17.9, unidade: 'kg',
+    quantidade: 23.744, precoTotal: 425.02, data: '2026-12-16', fornecedor: 'Mister Junior (teste)',
+  });
+  assert.equal(deNovo.status, 201);
+  const precos = await (await req('/api/v1/precos?item=' + encodeURIComponent('Bucho (teste custo real)'))).json();
+  assert.equal(precos.historico.length, 1, 'histórico sem duplicar');
+  assert.equal(precos.historico[0].origem, 'nota-antiga');
+  assert.equal(precos.estoque, 0);
+
+  // Preço de mercado corrigindo a unidade junto (estimativa laranja)
+  await post('/api/v1/itens', { item: 'Cabotiá (teste custo real)', unidade: 'unidade', setor: 'cozinha' });
+  const mercado = await post('/api/v1/itens/preco-mercado', {
+    item: 'Cabotiá (teste custo real)', precoMercado: 5.78, unidade: 'kg', corrigirUnidade: true,
+    fonte: 'pesquisa teste', data: todayISO(),
+  });
+  assert.equal(mercado.status, 201, JSON.stringify(mercado.data));
+  assert.equal(mercado.data.unidade, 'kg');
+  assert.equal(mercado.data.estimativa, true);
+
+  // Trocar unidade com custo entre famílias diferentes é recusado (não quebra números)
+  const trocaRuim = await post('/api/v1/itens/unidade', { item: 'Bucho (teste custo real)', unidadeNova: 'unidade' });
+  assert.equal(trocaRuim.status, 400);
 });
