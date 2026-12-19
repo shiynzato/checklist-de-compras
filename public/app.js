@@ -4047,6 +4047,12 @@ Object.assign(ACT, {
 // Contas a pagar e a receber com baixa. A aba só existe para admin e a API recusa
 // supervisor/funcionário: funcionário comum não vê valores nem a aba.
 const finMoney = (v) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+// Valor grande diminui a fonte para caber dentro do cartão/linha sem vazar no celular.
+const finValorClass = (txt) => (txt.length >= 14 ? ' fin-muito-longo' : txt.length >= 12 ? ' fin-longo' : '');
+const finTotal = (label, valor, small, alert) => {
+  const txt = finMoney(valor);
+  return `<div class="card fin-total ${alert ? 'alert' : ''}"><span>${label}</span><b class="${finValorClass(txt).trim()}">${txt}</b><small>${small}</small></div>`;
+};
 const FIN_SIT = {
   vencido: ['vencido', 'red'],
   vence_hoje: ['vence hoje', 'orange'],
@@ -4080,7 +4086,7 @@ function finRow(c) {
     <div class="name">${esc(titulo)} <span class="tag ${sitClass}">${sitLabel}</span>
       <span class="tag">${c.tipo === 'receber' ? 'a receber' : 'a pagar'}</span></div>
     <div class="btns fin-btns">
-      <span class="fin-valor">${finMoney(c.valor)}</span>
+      <span class="fin-valor${finValorClass(finMoney(c.valor))}">${finMoney(c.valor)}</span>
       ${c.pagoEm
         ? `<button class="btn icon-btn square-btn" data-act="finUndo" data-id="${c.id}" title="Desfazer baixa" aria-label="Desfazer baixa">↩</button>`
         : `<button class="btn ok icon-btn square-btn" data-act="finBaixa" data-id="${c.id}" title="Dar baixa (${c.tipo === 'receber' ? 'recebido' : 'pago'})" aria-label="Dar baixa">✓</button>`}
@@ -4106,11 +4112,11 @@ function viewFinanceiro() {
   </div>
   <p class="muted">Contas a pagar e a receber. Só administradores veem esta aba. Toque em ✓ para dar baixa.</p>
   <div class="fin-totais">
-    <div class="card fin-total"><span>A pagar</span><b>${finMoney(t.aPagar)}</b><small>${t.aPagarQtd || 0} conta(s)</small></div>
-    <div class="card fin-total ${t.vencidoPagar > 0 ? 'alert' : ''}"><span>Vencido</span><b>${finMoney(t.vencidoPagar)}</b><small>${t.vencidoPagarQtd || 0} conta(s)</small></div>
-    <div class="card fin-total"><span>Pago no mês</span><b>${finMoney(t.pagoMes)}</b><small>${esc(t.mes || '')}</small></div>
-    <div class="card fin-total"><span>A receber</span><b>${finMoney(t.aReceber)}</b><small>${t.aReceberQtd || 0} conta(s)</small></div>
-    <div class="card fin-total"><span>Recebido no mês</span><b>${finMoney(t.recebidoMes)}</b><small>${esc(t.mes || '')}</small></div>
+    ${finTotal('A pagar', t.aPagar, `${t.aPagarQtd || 0} conta(s)`)}
+    ${finTotal('Vencido', t.vencidoPagar, `${t.vencidoPagarQtd || 0} conta(s)`, t.vencidoPagar > 0)}
+    ${finTotal('Pago no mês', t.pagoMes, esc(t.mes || ''))}
+    ${finTotal('A receber', t.aReceber, `${t.aReceberQtd || 0} conta(s)`)}
+    ${finTotal('Recebido no mês', t.recebidoMes, esc(t.mes || ''))}
   </div>
   ${seg('tipo', [['todos', 'Todas'], ['pagar', 'A pagar'], ['receber', 'A receber']])}
   ${seg('situacao', [['pendentes', 'Pendentes'], ['vencidos', 'Vencidos'], ['a_vencer', 'A vencer'], ['pagos', 'Pagos'], ['todos', 'Todas']])}
