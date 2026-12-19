@@ -99,6 +99,69 @@ function batchRow(b, today) {
   };
 }
 
+// Situação da temperatura de um dia (usado pela tela e pela integração do Muse)
+async function tempStatus(pool, companyId, date) {
+  const today = todayISO();
+  const agora = horaAgora();
+  const { rows } = await pool.query(
+    `SELECT t.period, t.temp, t.note, t.recorded_at, u.name AS by_name FROM cold_temps t
+       LEFT JOIN users u ON u.id = t.recorded_by
+      WHERE t.company_id = $1 AND t.log_date = $2`,
+    [companyId, date]
+  );
+  const byPeriod = new Map(rows.map((r) => [r.period, tempRow(r)]));
+  return {
+    date,
+    today,
+    now: agora,
+    range: { min: TEMP_MIN, max: TEMP_MAX },
+    slots: SLOTS.map((s) => {
+      const record = byPeriod.get(s.period) || null;
+      return {
+        period: s.period,
+        label: s.label,
+        deadline: s.deadline,
+        record,
+        // Atrasada só vale para hoje: dia passado sem registro não gera alerta de atraso
+        late: date === today && !record && agora >= s.deadline,
+      };
+    }),
+  };
+}
+
+// Registra (ou corrige) a temperatura de uma verificação, com as mesmas validações da tela.
+// actor: { id, companyId, role } — dia anterior só com role admin, igual à rota da tela.
+async function recordTemp(pool, audit, actor, { date, period, temp, note, via } = {}) {
+  const today = todayISO();
+  const logDate = date ? String(date) : today;
+  const per = String(period || '');
+  const value = Number(temp);
+  const obs = String(note || '').trim().slice(0, 300);
+  if (!isValidDate(logDate)) throw httpError(400, 'Data inválida');
+  if (logDate > today) throw httpError(400, 'Não é possível registrar temperatura de um dia que ainda não chegou');
+  const retroativo = logDate !== today;
+  if (retroativo && actor.role !== 'admin') {
+    throw httpError(403, 'Só o administrador pode registrar ou corrigir a temperatura de dias anteriores');
+  }
+  if (!SLOTS.some((s) => s.period === per)) throw httpError(400, 'Escolha almoço ou noite');
+  if (!Number.isFinite(value) || value < -60 || value > 20) throw httpError(400, 'Temperatura inválida');
+  const rounded = money1(value);
+  await pool.query(
+    `INSERT INTO cold_temps (id, company_id, log_date, period, temp, note, recorded_by, recorded_at)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,now())
+     ON CONFLICT (company_id, log_date, period) DO UPDATE SET
+       temp = EXCLUDED.temp, note = EXCLUDED.note, recorded_by = EXCLUDED.recorded_by, recorded_at = now()`,
+    [newId(), actor.companyId, logDate, per, rounded, obs, actor.id]
+  );
+  const fora = rounded < TEMP_MIN || rounded > TEMP_MAX;
+  await audit(
+    actor,
+    retroativo ? 'temperatura_ajustada' : 'temperatura_registrada',
+    `${logDate} ${per}: ${rounded}°C${fora ? ' (FORA DA FAIXA)' : ''}${retroativo ? ' (dia anterior, ajuste do administrador)' : ''}${via ? ` · via ${via}` : ''}`
+  );
+  return { date: logDate, period: per, temp: rounded, note: obs, outOfRange: fora, range: { min: TEMP_MIN, max: TEMP_MAX } };
+}
+
 function registerCamaraRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit }) {
   const manager = requirePerm('camara');
 
@@ -106,66 +169,17 @@ function registerCamaraRoutes(app, { pool, auth, requireRole, requirePerm, requi
   // Situação de hoje: cada verificação, com o horário limite e se está atrasada
   app.get('/api/camara/hoje', auth, async (req, res) => {
     requireCompany(req);
-    const today = todayISO();
-    const date = isValidDate(req.query.date) ? req.query.date : today;
-    const agora = horaAgora();
-    const { rows } = await pool.query(
-      `SELECT t.period, t.temp, t.note, t.recorded_at, u.name AS by_name FROM cold_temps t
-         LEFT JOIN users u ON u.id = t.recorded_by
-        WHERE t.company_id = $1 AND t.log_date = $2`,
-      [req.user.companyId, date]
-    );
-    const byPeriod = new Map(rows.map((r) => [r.period, tempRow(r)]));
-    res.json({
-      date,
-      today,
-      isAdmin: req.user.role === 'admin',
-      now: agora,
-      range: { min: TEMP_MIN, max: TEMP_MAX },
-      slots: SLOTS.map((s) => {
-        const record = byPeriod.get(s.period) || null;
-        return {
-          period: s.period,
-          label: s.label,
-          deadline: s.deadline,
-          record,
-          // Atrasada só vale para hoje: dia passado sem registro não gera alerta de atraso
-          late: date === today && !record && agora >= s.deadline,
-        };
-      }),
-    });
+    const date = isValidDate(req.query.date) ? req.query.date : todayISO();
+    const status = await tempStatus(pool, req.user.companyId, date);
+    res.json({ ...status, isAdmin: req.user.role === 'admin' });
   });
 
   app.post('/api/camara/temperatura', auth, async (req, res) => {
     requireCompany(req);
-    const today = todayISO();
-    const date = req.body.date ? String(req.body.date) : today;
-    const period = String(req.body.period || '');
-    const temp = Number(req.body.temp);
-    const note = String(req.body.note || '').trim().slice(0, 300);
-    if (!isValidDate(date)) throw httpError(400, 'Data inválida');
-    if (date > today) throw httpError(400, 'Não é possível registrar temperatura de um dia que ainda não chegou');
-    // Dias anteriores: só o administrador pode registrar ou corrigir (ex.: quando esqueceram de anotar)
-    const retroativo = date !== today;
-    if (retroativo && req.user.role !== 'admin') {
-      throw httpError(403, 'Só o administrador pode registrar ou corrigir a temperatura de dias anteriores');
-    }
-    if (!SLOTS.some((s) => s.period === period)) throw httpError(400, 'Escolha almoço ou noite');
-    if (!Number.isFinite(temp) || temp < -60 || temp > 20) throw httpError(400, 'Temperatura inválida');
-    await pool.query(
-      `INSERT INTO cold_temps (id, company_id, log_date, period, temp, note, recorded_by, recorded_at)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,now())
-       ON CONFLICT (company_id, log_date, period) DO UPDATE SET
-         temp = EXCLUDED.temp, note = EXCLUDED.note, recorded_by = EXCLUDED.recorded_by, recorded_at = now()`,
-      [newId(), req.user.companyId, date, period, money1(temp), note, req.user.id]
-    );
-    const fora = money1(temp) < TEMP_MIN || money1(temp) > TEMP_MAX;
-    await audit(
-      req.user,
-      retroativo ? 'temperatura_ajustada' : 'temperatura_registrada',
-      `${date} ${period}: ${money1(temp)}°C${fora ? ' (FORA DA FAIXA)' : ''}${retroativo ? ' (dia anterior, ajuste do administrador)' : ''}`
-    );
-    res.json({ ok: true, outOfRange: fora });
+    const r = await recordTemp(pool, audit, req.user, {
+      date: req.body.date, period: req.body.period, temp: req.body.temp, note: req.body.note,
+    });
+    res.json({ ok: true, outOfRange: r.outOfRange });
   });
 
   // ---------- lotes de produção (potes) ----------
@@ -523,4 +537,4 @@ function registerCamaraRoutes(app, { pool, auth, requireRole, requirePerm, requi
   });
 }
 
-module.exports = { registerCamaraRoutes, addMonths, TEMP_MIN, TEMP_MAX };
+module.exports = { registerCamaraRoutes, addMonths, TEMP_MIN, TEMP_MAX, SLOTS, tempStatus, recordTemp, isValidDate };
