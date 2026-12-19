@@ -903,11 +903,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.25.0');
+  assert.equal(r.data.version, '2.26.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.25.0');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.26.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -1659,4 +1659,156 @@ test('integração: fichas e produção pela chave (criar ficha pelo nome, monta
   const chaveCompras = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse só compras 2', scopes: ['compras'] })).data.token;
   assert.equal((await fetch(`${base}/api/v1/producao`, { headers: { 'X-Api-Key': chaveCompras } })).status, 403);
   assert.equal((await fetch(`${base}/api/v1/fichas`, { headers: { 'X-Api-Key': chaveCompras } })).status, 403);
+});
+
+test('ficha abastecida pela compra: custo recalcula, incompleta sinalizada, apelido da nota e atualização ditada', async () => {
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, {
+    name: 'Muse ficha compra', scopes: ['compras', 'checklist'],
+  })).data.token;
+  const req = (path, opts = {}) => fetch(`${base}${path}`, {
+    ...opts, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' },
+  });
+  const post = async (path, body, method = 'POST') => {
+    const r = await req(path, { method, body: JSON.stringify(body) });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+  };
+
+  // Ingrediente no catálogo sem custo + ficha incompleta (sem rendimento/porção/preço)
+  await post('/api/v1/itens', { item: 'Pacuzinho (teste ficha)', unidade: 'kg', setor: 'cozinha' });
+  const criada = await post('/api/v1/fichas', {
+    nome: 'Caldo abastecido (teste)', ingredientes: [{ item: 'Pacuzinho (teste ficha)', quantidade: 2, unidade: 'kg' }],
+  });
+  assert.equal(criada.status, 201, JSON.stringify(criada.data));
+  let fichas = (await (await req('/api/v1/fichas')).json());
+  let ficha = fichas.fichas.find((f) => f.nome === 'Caldo abastecido (teste)');
+  assert.equal(ficha.completa, false);
+  assert.ok(ficha.faltas.some((x) => x.includes('sem custo')), 'sinaliza ingrediente sem custo');
+  assert.ok(ficha.faltas.some((x) => x.includes('sem rendimento')));
+  assert.ok(ficha.faltas.some((x) => x.includes('sem porção')));
+  assert.ok(ficha.faltas.some((x) => x.includes('sem preço de venda')));
+  assert.equal(ficha.custoTotal, 0);
+  assert.ok(fichas.resumo.itensTotal >= fichas.resumo.itensComCusto);
+
+  // Compra com o nome da nota ligado ao ingrediente: atualiza custo e a ficha recalcula
+  const compra = await post('/api/v1/compras/registro', {
+    item: 'PACUZINHO BOVINO KG (nota teste)', itemCatalogo: 'Pacuzinho (teste ficha)',
+    quantidade: 10, precoTotal: 500, fornecedor: 'Mister Junior (teste)', unidade: 'kg', data: todayISO(),
+  });
+  assert.equal(compra.status, 201, JSON.stringify(compra.data));
+  assert.equal(compra.data.nome, 'Pacuzinho (teste ficha)');
+  assert.equal(compra.data.custo, 50);
+  assert.deepEqual(compra.data.fichasAfetadas, ['Caldo abastecido (teste)']);
+
+  fichas = (await (await req('/api/v1/fichas')).json());
+  ficha = fichas.fichas.find((f) => f.nome === 'Caldo abastecido (teste)');
+  assert.equal(ficha.custoTotal, 100, '2 kg x R$ 50 recalculado pela compra');
+  assert.ok(!ficha.faltas.some((x) => x.includes('sem custo')), 'não falta mais custo');
+  const ing = ficha.ingredientes[0];
+  assert.equal(ing.ultimaCompra.fornecedor, 'Mister Junior (teste)');
+  assert.equal(ing.ultimaCompra.precoUnitario, 50);
+  assert.ok(ing.custoOrigem.includes('Mister Junior (teste)'), 'origem do custo registrada');
+  assert.ok(ing.custoAtualizadoEm, 'quando o custo mudou');
+
+  // Apelido guardado: próxima compra só com o nome da nota cai no mesmo ingrediente
+  const compra2 = await post('/api/v1/compras/registro', {
+    item: 'pacuzinho bovino kg (nota teste)', quantidade: 10, precoTotal: 600,
+    fornecedor: 'Outro (teste)', unidade: 'kg', data: todayISO(),
+  });
+  assert.equal(compra2.status, 201, JSON.stringify(compra2.data));
+  assert.equal(compra2.data.nome, 'Pacuzinho (teste ficha)');
+  assert.equal(compra2.data.custo, 60);
+  const apelidos = (await (await req('/api/v1/itens/apelidos')).json()).apelidos;
+  assert.ok(apelidos.some((a) => a.item === 'Pacuzinho (teste ficha)'), 'apelido listado');
+
+  // Abastecer ditando: mescla rendimento/porção/preço sem apagar ingrediente -> ficha completa
+  const abastecida = await post(`/api/v1/fichas/${ficha.id}/ingredientes`, {
+    rendimentoQtd: 10, rendimentoUnidade: 'litro', porcaoQtd: 500, porcaoUnidade: 'ml', precoVenda: 34.9, precoIfood: 39.9,
+    ingredientes: [{ item: 'Pacuzinho (teste ficha)', quantidade: 2, unidade: 'kg' }],
+  }, 'PUT');
+  assert.equal(abastecida.status, 200, JSON.stringify(abastecida.data));
+  assert.equal(abastecida.data.ficha.completa, true, JSON.stringify(abastecida.data.ficha.faltas));
+  assert.equal(abastecida.data.ficha.custoTotal, 120, '2 kg x R$ 60');
+  assert.equal(abastecida.data.ficha.custoPorPorcao, 6, '120 / 20 porções');
+  assert.equal(abastecida.data.ficha.margemPorPorcao, 28.9);
+
+  // Painel de CMV por canal: WhatsApp sem desconto; iFood com hipótese de 23% sinalizada
+  let painel = await (await req('/api/v1/fichas/painel-cmv')).json();
+  assert.equal(painel.descontoIfoodPct, 23);
+  assert.equal(painel.descontoIfoodConfirmado, false);
+  assert.ok(painel.aviso.includes('HIPÓTESE'));
+  let prato = painel.pratos.find((x) => x.nome === 'Caldo abastecido (teste)');
+  assert.equal(prato.whatsapp.preco, 34.9);
+  assert.equal(prato.whatsapp.cmvPct, 17.2, '6 / 34,90');
+  assert.equal(prato.whatsapp.margem, 28.9);
+  assert.equal(prato.whatsapp.situacao, 'bom');
+  assert.equal(prato.ifood.preco, 39.9);
+  assert.equal(prato.ifood.receitaLiquida, 30.72, '39,90 x (1 - 23%)');
+  assert.equal(prato.ifood.cmvPct, 19.5, '6 / 30,72');
+  assert.equal(prato.ifood.margem, 24.72);
+  // Ficha incompleta no painel: sem margem inventada
+  const incompleta = painel.pratos.find((x) => !x.completa);
+  if (incompleta) assert.equal(incompleta.whatsapp.margem, null);
+  // Confirmar o desconto real ditando pela integração
+  const cfg = await post('/api/v1/fichas/config', { descontoIfoodPct: 27, confirmado: true }, 'PUT');
+  assert.equal(cfg.status, 200, JSON.stringify(cfg.data));
+  painel = await (await req('/api/v1/fichas/painel-cmv')).json();
+  assert.equal(painel.descontoIfoodPct, 27);
+  assert.equal(painel.descontoIfoodConfirmado, true);
+  assert.equal(painel.aviso, null);
+  prato = painel.pratos.find((x) => x.nome === 'Caldo abastecido (teste)');
+  assert.equal(prato.ifood.receitaLiquida, 29.13, '39,90 x (1 - 27%)');
+  assert.equal(prato.ifood.cmvPct, 20.6);
+
+  // atualizarSeExistir não duplica ficha de mesmo nome
+  const deNovo = await post('/api/v1/fichas', {
+    nome: 'Caldo abastecido (teste)', atualizarSeExistir: true,
+    rendimentoQtd: 10, rendimentoUnidade: 'litro', porcaoQtd: 500, porcaoUnidade: 'ml', precoVenda: 34.9, precoIfood: 39.9,
+    ingredientes: [{ item: 'Pacuzinho (teste ficha)', quantidade: 1, unidade: 'kg' }],
+  });
+  assert.equal(deNovo.data.atualizada, true);
+  fichas = (await (await req('/api/v1/fichas')).json());
+  assert.equal(fichas.fichas.filter((f) => f.nome === 'Caldo abastecido (teste)').length, 1, 'sem duplicar');
+
+  // Preço médio de mercado (estimativa): alimenta ficha/painel marcado, compra real substitui
+  await post('/api/v1/itens', { item: 'Shitake (teste mercado)', unidade: 'kg', setor: 'cozinha' });
+  const semFonte = await post('/api/v1/itens/preco-mercado', { item: 'Shitake (teste mercado)', precoMercado: 80, data: todayISO() });
+  assert.equal(semFonte.status, 400, 'fonte é obrigatória');
+  const mercado = await post('/api/v1/itens/preco-mercado', {
+    item: 'Shitake (teste mercado)', precoMercado: 80, unidade: 'kg',
+    fonte: 'pesquisa teste', data: todayISO(),
+  });
+  assert.equal(mercado.status, 201, JSON.stringify(mercado.data));
+  assert.equal(mercado.data.estimativa, true);
+  const fichaMercado = await post('/api/v1/fichas', {
+    nome: 'Yakisoba shitake (teste mercado)', rendimentoQtd: 10, rendimentoUnidade: 'litro',
+    porcaoQtd: 500, porcaoUnidade: 'ml', precoWhatsApp: 39.9, precoIfood: 44.9,
+    ingredientes: [{ item: 'Shitake (teste mercado)', quantidade: 1, unidade: 'kg' }],
+  });
+  assert.equal(fichaMercado.status, 201, JSON.stringify(fichaMercado.data));
+  painel = await (await req('/api/v1/fichas/painel-cmv')).json();
+  prato = painel.pratos.find((x) => x.nome === 'Yakisoba shitake (teste mercado)');
+  assert.equal(prato.completa, true);
+  assert.equal(prato.temEstimativa, true, 'painel sinaliza estimativa');
+  assert.deepEqual(prato.ingredientesEstimados, ['Shitake (teste mercado)']);
+  assert.equal(prato.custoPorPorcao, 4, '80 / 20 porções, pela estimativa');
+  assert.ok(prato.whatsapp.margem > 0, 'margem calculada com estimativa marcada');
+  // Compra real substitui e limpa a estimativa
+  const compraReal = await post('/api/v1/compras/registro', {
+    item: 'Shitake (teste mercado)', quantidade: 5, precoTotal: 350,
+    fornecedor: 'Fornecedor real (teste)', unidade: 'kg', data: todayISO(),
+  });
+  assert.equal(compraReal.data.custo, 70);
+  painel = await (await req('/api/v1/fichas/painel-cmv')).json();
+  prato = painel.pratos.find((x) => x.nome === 'Yakisoba shitake (teste mercado)');
+  assert.equal(prato.temEstimativa, false, 'estimativa substituída pela compra real');
+  assert.equal(prato.custoPorPorcao, 3.5, '70 / 20 porções, preço real');
+
+  // Funcionário sem permissão de preços não vê custo/origem/última compra
+  const vistaJoao = (await call('GET', '/api/fichas', joao)).data;
+  const fj = vistaJoao.products.find((p) => p.name === 'Caldo abastecido (teste)');
+  assert.ok(fj, 'funcionário vê a ficha');
+  assert.equal(fj.economics, undefined);
+  assert.equal(fj.ingredients[0].ultimaCompra, undefined);
+  assert.equal(fj.ingredients[0].custoOrigem, undefined);
+  assert.ok(!fj.faltas.some((x) => x.includes('sem custo')), 'falta de custo não vaza para funcionário');
 });
