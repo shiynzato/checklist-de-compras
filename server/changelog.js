@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.29.0',
+    date: '2026-12-19',
+    time: '17:48',
+    changes: [
+      'Financeiro com separação pessoa física x pessoa jurídica: cada conta tem titularidade — PJ Caldos Caldin (loja, padrão), PF Elvis (pessoal/família) ou Duvidoso (classificar depois) — para Elvis e Anney lançarem separados. A aba ganhou filtro PJ/PF/Duvidoso, cartões de totais por titularidade e etiqueta em cada conta; editar a conta permite reclassificar.',
+      'Compras registradas também guardam a titularidade (padrão PJ, fornecedor da loja), e compra a prazo gera a conta a pagar já na titularidade certa.',
+      'Contas atuais migradas como PJ Caldos Caldin, exceto a do Fabrício (R$ 50), que ficou como Duvidoso até Elvis classificar. Nenhum valor foi alterado.',
+    ],
+  },
+  {
     version: '2.28.0',
     date: '2026-12-19',
     time: '14:11',
