@@ -11,7 +11,7 @@ const { tempStatus, recordTemp, isValidDate } = require('./camara');
 const { loadFichas, createFicha, updateFicha, mergeFichaIngredients, setIfoodDiscount } = require('./fichas');
 const { loadProduction, upsertProduction, generateActions } = require('./producao');
 const { addDays } = require('./tasks');
-const { createEntry, listEntries, settleEntry, unsettleEntry, findPendingEntry, entryJson } = require('./financeiro');
+const { createEntry, updateEntry, editAuditText, listEntries, settleEntry, unsettleEntry, findPendingEntry, entryJson } = require('./financeiro');
 
 // compras e checklist: lançar e dar baixa. presenca: só leitura. tarefas: criar tarefa.
 const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro'];
@@ -532,7 +532,7 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
   });
 
 
-  // ----- financeiro (contas a pagar e a receber): lançar, dar baixa, listar pendentes -----
+  // ----- financeiro (contas a pagar e a receber): lançar, editar, dar baixa, listar pendentes -----
   // Só a integração e os administradores enxergam; funcionário/supervisor não têm acesso.
   app.get('/api/v1/financeiro', apiKeyAuth, needFinanceiro, async (req, res) => {
     const data = await listEntries(pool, req.integration.actor.companyId, {
@@ -588,6 +588,20 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     await audit(actor, 'conta_baixa_desfeita', `${entry.counterpart || entry.description} (via integração)`);
     res.json({ ok: true, conta: entryJson(entry, todayISO()) });
   });
+
+  // Edita conta já lançada pelo id, parcial: só muda o campo enviado (descricao,
+  // fornecedor/contraparte, valor, vencimento, titularidade, observacoes).
+  // A baixa já dada nunca é apagada pela edição.
+  const editarConta = async (req, res) => {
+    const actor = req.integration.actor;
+    const { antes, entry } = await updateEntry(pool, {
+      companyId: actor.companyId, id: req.params.id, body: req.body || {},
+    });
+    await audit(actor, 'conta_editada', `${editAuditText(antes, entry)} (via integração)`);
+    res.json({ ok: true, conta: entryJson(entry, todayISO()) });
+  };
+  app.put('/api/v1/financeiro/:id', apiKeyAuth, needFinanceiro, editarConta);
+  app.patch('/api/v1/financeiro/:id', apiKeyAuth, needFinanceiro, editarConta);
 
   // ----- presença (somente leitura): quem está e quem faltou, em um dia ou em um período -----
   app.get('/api/v1/presenca', apiKeyAuth, needScope('presenca'), async (req, res) => {
