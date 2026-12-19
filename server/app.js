@@ -569,6 +569,9 @@ function createApp({ pool }) {
     active: r.active,
     unit: r.unit || 'unidade',
     cost: Number(r.cost || 0),
+    marketCost: Number(r.market_cost || 0),
+    marketCostSource: r.market_cost_source || '',
+    custoEstimado: !(Number(r.cost) > 0) && Number(r.market_cost) > 0,
     category: r.category || 'mercado',
     frequency: r.frequency || 'diaria',
     monthDay: r.month_day || null,
@@ -651,7 +654,7 @@ function createApp({ pool }) {
     res.json({
       items: rows.map((r) => {
         const o = itemRow(r);
-        if (!precos) { delete o.cost; delete o.priceHistory; }
+        if (!precos) { delete o.cost; delete o.marketCost; delete o.marketCostSource; delete o.custoEstimado; delete o.priceHistory; }
         return o;
       }),
       sectors: SECTORS,
@@ -662,9 +665,11 @@ function createApp({ pool }) {
   app.post('/api/admin/items', auth, requirePerm('itens'), async (req, res) => {
     const v = await validateItem(req.user.companyId, req.body);
     const { rows } = await pool.query(
-      `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order, unit, cost, category, frequency, month_day, stock_qty, stock_min)
+      `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order, unit, cost, category, frequency, month_day, stock_qty, stock_min, cost_updated_at, cost_source)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
-         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0), $10, COALESCE($11::numeric, 0), $12, $13, $14, COALESCE($15::numeric,0), COALESCE($16::numeric,0))
+         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0), $10, COALESCE($11::numeric, 0), $12, $13, $14, COALESCE($15::numeric,0), COALESCE($16::numeric,0),
+         CASE WHEN COALESCE($11::numeric,0) > 0 THEN now() END,
+         CASE WHEN COALESCE($11::numeric,0) > 0 THEN 'ajuste manual' ELSE '' END)
        RETURNING id`,
       // Sem a permissão de preços, o custo não é gravado (fica 0 em item novo)
       [newId(), req.user.companyId, v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, v.unit, hasPerm(req.user, 'precos') ? v.cost : null, v.category, v.frequency, v.monthDay, v.stockQty, v.stockMin]
@@ -678,7 +683,10 @@ function createApp({ pool }) {
     const active = req.body.active !== false;
     const { rowCount } = await pool.query(
       `UPDATE items SET sector=$1, group_name=$2, kind=$3, name=$4, minimum=$5, days=$6,
-                        assigned_user_id=$7, active=$8, unit=$11, cost=COALESCE($12::numeric, cost), category=$13,
+                        assigned_user_id=$7, active=$8, unit=$11, cost=COALESCE($12::numeric, cost),
+                        cost_updated_at=CASE WHEN $12::numeric IS NOT NULL AND $12::numeric <> cost THEN now() ELSE cost_updated_at END,
+                        cost_source=CASE WHEN $12::numeric IS NOT NULL AND $12::numeric <> cost THEN 'ajuste manual' ELSE cost_source END,
+                        category=$13,
                         frequency=$14, month_day=$15,
                         stock_qty=COALESCE($16::numeric, stock_qty), stock_min=COALESCE($17::numeric, stock_min)
         WHERE id=$9 AND company_id=$10`,
