@@ -5,6 +5,7 @@
 const crypto = require('crypto');
 const { SECTOR_KEYS, PURCHASE_CAT_KEYS, ALL_DAYS } = require('./constants');
 const { UNITS, convert } = require('./custos');
+const { createEntry } = require('./financeiro');
 
 function httpErr(status, msg) { const e = new Error(msg); e.status = status; return e; }
 
@@ -198,6 +199,32 @@ async function registerPurchase(pool, { companyId, actorId, body, today }) {
         RETURNING id`,
       [item.id, companyId, actorId]
     );
+    // Compra a prazo ("a pagar"): vira conta a pagar no Financeiro, sem duplicar
+    // (referência determinística da compra; relançar a mesma compra não cria outra conta).
+    let contaAPagar = null;
+    const aPagar = body.aPagar === true || body.a_pagar === true
+      || ['a_pagar', 'a prazo', 'prazo', 'boleto'].includes(String(body.pagamento || body.formaPagamento || '').trim().toLowerCase());
+    if (aPagar) {
+      if (!(total > 0)) throw httpErr(400, 'Para gerar a conta a pagar, informe o preço total da compra');
+      const vencimento = /^\d{4}-\d{2}-\d{2}$/.test(body.vencimento || body.vencimentoConta || '')
+        ? (body.vencimento || body.vencimentoConta) : null;
+      const ref = String(body.contaRef || body.referenciaConta
+        || `compra:${normalizeName(item.name)}:${date}:${round4(total)}:${normalizeName(supplier)}:${qty}`).slice(0, 200);
+      const criada = await createEntry(client, {
+        companyId, actorId,
+        body: {
+          tipo: 'pagar',
+          descricao: `Compra: ${item.name} (${qty} ${unit})`,
+          fornecedor: supplier,
+          valor: round4(total),
+          vencimento,
+          observacoes: String(body.observacaoConta || '').slice(0, 500),
+          origem: 'compra',
+          referencia: ref,
+        },
+      });
+      contaAPagar = { id: criada.entry.id, jaExistia: criada.jaExistia, valor: Number(criada.entry.amount), vencimento: criada.entry.due_date || null };
+    }
     const stats = await priceStats(client, item.id);
     // Fichas que usam este ingrediente: o custo/CMV/margem delas recalcula com o custo novo
     const { rows: fichas } = await client.query(
@@ -212,7 +239,7 @@ async function registerPurchase(pool, { companyId, actorId, body, today }) {
       fichasAfetadas: fichas.map((f) => f.name),
       precoUnitario: unitPrice == null ? null : round4(unitPrice),
       precoTotal: total == null ? null : round4(total), fornecedor: supplier,
-      data: date, baixaNoPedido: baixas.length > 0,
+      data: date, baixaNoPedido: baixas.length > 0, contaAPagar,
     };
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
