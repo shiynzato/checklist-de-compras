@@ -74,6 +74,9 @@ const S = {
   taskRange: { from: `${todayISO().slice(0, 8)}01`, to: todayISO(), filter: 'todas' }, // relatório: tarefas do período
   taskReport: null,
   fichas: null, // fichas técnicas e itens disponíveis
+  fichaView: 'fichas', // fichas | producao
+  producao: null, // produção planejada do dia escolhido
+  prodDate: null, // data da produção (padrão: amanhã)
   notices: null, // gestor: avisos e quem leu
   // Abas agrupadas: qual tela está aberta dentro de cada aba
   sub: { checklist: 'checklist', items: 'itens', reports: 'relatorios', logs: 'logs', taskView: 'pessoa' },
@@ -210,6 +213,10 @@ async function loadTab(tab = S.tab) {
       break;
     case 'fichas':
       S.fichas = await api('GET', '/api/fichas');
+      if (S.fichaView === 'producao') {
+        if (!S.prodDate) S.prodDate = shiftDate(todayISO(), 1);
+        S.producao = await api('GET', `/api/producao?date=${S.prodDate}`);
+      }
       break;
     case 'camara': {
       const [hoje, lotes, contagem, manut] = await Promise.all([
@@ -2240,13 +2247,24 @@ Object.assign(ACTION_LABELS, {
   ficha_editada: 'Editou ficha técnica',
   ficha_excluida: 'Excluiu ficha técnica',
   ficha_produzir: 'Mandou produzir (ficha técnica)',
+  producao_montada: 'Montou a produção planejada',
+  producao_excluida: 'Excluiu a produção planejada',
+  producao_acoes: 'Gerou tarefas/compras das faltas da produção',
 });
 
+function fichaSeg() {
+  const opts = [['fichas', 'Fichas técnicas'], ['producao', 'Produção de amanhã']];
+  return `<div class="seg">${opts.map(([k, l]) =>
+    `<button class="${S.fichaView === k ? 'on' : ''}" data-act="fichaView" data-key="${k}">${l}</button>`).join('')}</div>`;
+}
+
 function viewFichas() {
+  if (S.fichaView === 'producao') return fichaSeg() + viewProducao();
   const d = S.fichas;
   if (!d) return '<p class="muted pad">Carregando fichas…</p>';
   const manager = hasPerm('precos');
   return `
+  ${fichaSeg()}
   <div class="row-between pad-top">
     <h2>Fichas técnicas</h2>
     ${manager ? '<button class="btn primary small" data-act="newFicha">+ Nova</button>' : ''}
@@ -2262,6 +2280,93 @@ function viewFichas() {
       </div>`).join('')
     : '<div class="card pad center">Nenhuma ficha cadastrada ainda.</div>'}
   `;
+}
+
+// Produção planejada: montar os pratos do dia, ver a lista total de ingredientes
+// cruzada com o estoque e gerar tarefas/compras das faltas.
+const NEED_STATUS = {
+  tem: { label: '✓ tem', cls: 'tag green' },
+  falta: { label: '✕ falta', cls: 'tag red' },
+  abaixo_minimo: { label: '⚠ abaixo do mínimo', cls: 'tag orange' },
+  sem_quantidade: { label: '? conferir ficha', cls: 'tag orange' },
+};
+
+function viewProducao() {
+  const d = S.producao;
+  if (!d) return '<p class="muted pad">Carregando produção…</p>';
+  const manager = d.podeEditar;
+  const planned = new Map((d.plan?.items || []).map((i) => [i.productId, i.quantity]));
+  const dateLabel = d.date === shiftDate(todayISO(), 1) ? 'amanhã' : fmtDate(d.date);
+  const form = manager ? `
+    <div class="card pad">
+      <label>Data da produção
+        <input type="date" id="prodDate" value="${esc(d.date)}">
+      </label>
+      <p class="muted">Quantidade de cada prato (vezes a receita da ficha). Deixe vazio o que não vai produzir.</p>
+      ${d.products.length ? d.products.map((p) => `
+        <div class="row">
+          <div><div class="name">${esc(p.name)}</div>${p.yieldText ? `<div class="min">rende ${esc(p.yieldText)}</div>` : ''}</div>
+          <div class="btns"><input class="prod-qty" type="number" min="0" step="any" inputmode="decimal"
+            data-product="${p.id}" value="${planned.get(p.id) || ''}" placeholder="qtd" aria-label="Quantidade de ${esc(p.name)}"></div>
+        </div>`).join('')
+        : '<p class="muted">Nenhuma ficha cadastrada ainda. Cadastre as fichas primeiro.</p>'}
+      <div class="btns">
+        <button class="btn primary" data-act="saveProducao">Salvar produção</button>
+        ${d.plan ? '<button class="btn danger" data-act="deleteProducao">Excluir</button>' : ''}
+      </div>
+    </div>` : `
+    <div class="card pad">
+      <label>Data da produção
+        <input type="date" id="prodDate" value="${esc(d.date)}">
+      </label>
+    </div>`;
+
+  if (!d.plan) {
+    return `
+    <div class="row-between pad-top"><h2>Produção de ${dateLabel}</h2></div>
+    ${form}
+    <div class="card pad center">Nenhuma produção montada para ${fmtDate(d.date)} ainda.${manager ? ' Informe as quantidades acima e toque em Salvar.' : ''}</div>`;
+  }
+
+  const needs = d.needs.map((n) => {
+    const st = NEED_STATUS[n.status];
+    const detail = n.status === 'sem_quantidade'
+      ? `ficha sem quantidade · estoque ${fmtQty(n.stock)} ${esc(n.unit)}`
+      : `precisa ${fmtQty(n.need)} · estoque ${fmtQty(n.stock)}${n.missing > 0 ? ` · <b>falta ${fmtQty(n.missing)} ${esc(n.unit)}</b>` : ''}${n.stockMin > 0 ? ` · mínimo ${fmtQty(n.stockMin)}` : ''}${n.needCost != null ? ` · custo ${money(n.needCost)}` : ''}`;
+    return `
+      <div class="row ${n.status === 'falta' ? 'stock-low' : ''}">
+        <div>
+          <div class="name">${esc(n.name)} <span class="${st.cls}">${st.label}</span></div>
+          <div class="min">${detail} · ${esc(sectorLabel(n.sector))}</div>
+        </div>
+      </div>`;
+  }).join('');
+
+  const actions = manager ? `
+    <div class="card pad">
+      <h3>Providenciar as faltas</h3>
+      <p class="muted">Escolha quem recebe a tarefa (sem escolher ninguém, vai para o setor Produção Cozinha). Cada ação só é gerada uma vez por produção.</p>
+      <div class="prod-users">
+        ${(d.users || []).map((u) => `
+          <label class="prod-user"><input type="checkbox" class="prod-resp" value="${u.id}"> ${esc(u.name)}</label>`).join('')}
+      </div>
+      <div class="btns">
+        <button class="btn primary" data-act="prodAcoes" data-kind="tarefas" ${d.plan.tasksGeneratedAt ? 'disabled' : ''}>
+          ${d.plan.tasksGeneratedAt ? '✓ Tarefas já geradas' : 'Gerar tarefas'}</button>
+        <button class="btn" data-act="prodAcoes" data-kind="compras" ${d.plan.purchasesGeneratedAt ? 'disabled' : ''}>
+          ${d.plan.purchasesGeneratedAt ? '✓ Compras já geradas' : 'Gerar compras das faltas'}</button>
+      </div>
+    </div>` : '';
+
+  return `
+  <div class="row-between pad-top"><h2>Produção de ${dateLabel}</h2></div>
+  ${form}
+  <p class="muted">${d.plan.items.map((i) => `${fmtQty(i.quantity)}× ${esc(i.name)}`).join(' · ')}</p>
+  <p class="muted">Lista total de ingredientes × estoque:
+    <b>${d.summary.faltas} falta(m)</b> · ${d.summary.abaixoMinimo} abaixo do mínimo ·
+    ${d.summary.semQuantidade} para conferir · ${d.summary.tem} ok</p>
+  ${needs || '<div class="card pad center">Sem ingredientes nas fichas desta produção.</div>'}
+  ${actions}`;
 }
 
 const unitOptions = (sel) =>
@@ -2299,6 +2404,12 @@ function ingRow(itemId, qtyNum, qtyUnit) {
 }
 
 // Lista de ingredientes com pesquisa: tamanho fixo, fonte menor, sempre do mesmo jeito
+document.addEventListener('change', async (e) => {
+  if (e.target.id !== 'prodDate') return;
+  S.prodDate = e.target.value;
+  await loadTab();
+  render();
+});
 document.addEventListener('focusin', (e) => {
   if (!e.target.classList?.contains('ing-search')) return;
   const list = e.target.closest('.ing-picker')?.querySelector('.ing-list');
@@ -2391,6 +2502,7 @@ function economicsPanel(p) {
     <div class="econ-row"><span>Custo por pote (porção)</span><b>${r(e.costPerPortion)}</b></div>
     <div class="econ-row"><span>Preço sugerido (CMV ${e.cmvTarget}%)</span><b>${r(e.suggestedPrice)}</b></div>
     <div class="econ-row"><span>Preço de venda atual</span><b>${e.salePrice ? money(e.salePrice) : '—'}</b></div>
+    <div class="econ-row"><span>Margem por pote</span><b>${r(e.marginNow)}</b></div>
     <div class="econ-row"><span>CMV atual</span><span class="tag ${cls}">${e.cmvNow == null ? '—' : e.cmvNow.toFixed(1).replace('.', ',') + '%'} · ${esc(e.status)}</span></div>
     ${e.incompatible ? '<p class="danger-title">Há ingrediente sem custo ou unidade compatível. Revise a ficha.</p>' : ''}
   </div>`;
@@ -2436,6 +2548,48 @@ Object.assign(VIEWS, { fichas: viewFichas });
 
 Object.assign(ACT, {
   openFicha: (el) => openFicha(el.dataset.id),
+
+  fichaView: async (el) => {
+    S.fichaView = el.dataset.key;
+    await loadTab();
+    render();
+  },
+
+  saveProducao: async () => {
+    const date = document.querySelector('#prodDate')?.value || S.prodDate;
+    const items = [...document.querySelectorAll('.prod-qty')]
+      .map((input) => ({ productId: input.dataset.product, quantity: Number(input.value || 0) }))
+      .filter((i) => i.quantity > 0);
+    if (!items.length) { toast('Informe a quantidade de pelo menos um prato', 'error'); return; }
+    await api('PUT', '/api/producao', { date, items });
+    S.prodDate = date;
+    toast('Produção salva');
+    await loadTab();
+    render();
+  },
+
+  deleteProducao: async () => {
+    if (!S.producao?.plan) return;
+    if (!confirm('Excluir a produção deste dia? As tarefas e compras já geradas não são apagadas.')) return;
+    await api('DELETE', `/api/producao/${S.producao.plan.id}`);
+    toast('Produção excluída');
+    await loadTab();
+    render();
+  },
+
+  prodAcoes: async (el) => {
+    const plan = S.producao?.plan;
+    if (!plan) return;
+    const responsaveis = [...document.querySelectorAll('.prod-resp:checked')].map((c) => c.value);
+    const body = el.dataset.kind === 'compras'
+      ? { tarefas: false, compras: true }
+      : { tarefas: true, compras: false, responsaveis };
+    const r = await api('POST', `/api/producao/${plan.id}/acoes`, body);
+    toast(r.tarefasCriadas ? `${r.tarefasCriadas} tarefa(s) criada(s)` :
+      r.comprasCriadas ? `${r.comprasCriadas} compra(s) lançada(s)` : 'Já tinha sido gerado');
+    await loadTab();
+    render();
+  },
 
   newFicha: () => {
     openModal('Nova ficha técnica', fichaForm(null), async (fd) => {
