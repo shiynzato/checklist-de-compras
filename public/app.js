@@ -572,12 +572,17 @@ function viewItems() {
     <section class="group">
       <h3>${esc(sectorLabel(sector))} · ${esc(group || 'Itens')} <span>${rows.length}</span></h3>
       ${rows.map((i) => `
-        <div class="row compact ${i.active ? '' : 'off'}" data-act="editItem" data-id="${i.id}">
+        <div class="row compact ${i.active ? '' : 'off'} ${i.belowMin ? 'stock-low' : ''}" data-act="editItem" data-id="${i.id}">
           <div>
-            <div class="name">${esc(i.name)} ${i.kind === 'tarefa' ? '<span class="tag">tarefa</span>' : ''} ${i.assignedUserName ? `<span class="tag">👤 ${esc(i.assignedUserName)}</span>` : ''} ${i.active ? '' : '<span class="tag red">inativo</span>'}</div>
-            <div class="min">${i.minimum ? `<span class="min-chip">Mín.: ${esc(i.minimum)}</span>` : 'sem quantidade mínima'}
-              ${hasPerm('precos') ? `<span class="cost-tag">${i.cost ? `custo ${money(i.cost)} / ${esc(i.unit)}` : `sem custo · ${esc(i.unit || 'unidade')}`}</span>` : ''}</div>
+            <div class="name">${esc(i.name)} ${i.kind === 'tarefa' ? '<span class="tag">tarefa</span>' : ''} ${i.assignedUserName ? `<span class="tag">👤 ${esc(i.assignedUserName)}</span>` : ''} ${i.active ? '' : '<span class="tag red">inativo</span>'} ${i.belowMin ? '<span class="tag red">estoque baixo · comprar</span>' : ''}</div>
+            <div class="min">${i.kind === 'tarefa' ? '' : `<span class="stock-tag ${i.belowMin ? 'low' : ''}">estoque ${fmtQty(i.stockQty)} ${esc(i.unit || 'unidade')}${i.stockMin ? ` · mín. ${fmtQty(i.stockMin)}` : ''}</span>`}
+              ${i.minimum ? `<span class="min-chip">Mín.: ${esc(i.minimum)}</span>` : ''}
+              ${hasPerm('precos') ? `<span class="cost-tag">${i.priceHistory?.ultimo ? `último preço ${money(i.priceHistory.ultimo)} / ${esc(i.unit)}${i.priceHistory.ultimaData ? ` em ${fmtDate(i.priceHistory.ultimaData)}` : ''}` : i.cost ? `custo ${money(i.cost)} / ${esc(i.unit)}` : `sem custo · ${esc(i.unit || 'unidade')}`}</span>` : ''}</div>
           </div>
+          ${i.kind === 'tarefa' ? '' : `<div class="btns stock-btns">
+            <button class="btn danger icon-btn square-btn" data-act="stockDelta" data-id="${i.id}" data-delta="-1" aria-label="Baixar 1 do estoque" title="Baixar 1 (consumo)">−</button>
+            <button class="btn ok icon-btn square-btn" data-act="stockDelta" data-id="${i.id}" data-delta="1" aria-label="Somar 1 ao estoque" title="Somar 1 (entrada)">+</button>
+          </div>`}
         </div>`).join('')}
     </section>`;
   }).join('')}
@@ -946,6 +951,18 @@ function itemForm(item) {
         <input name="cost" type="number" min="0" step="0.01" inputmode="decimal" value="${v.cost ? Number(v.cost).toFixed(2) : ''}" placeholder="ex.: 12,50">
       </label>` : ''}
     </div>
+    <div class="ing-row">
+      <label>Estoque atual
+        <input name="stockQty" type="number" min="0" step="any" inputmode="decimal" value="${v.stockQty ?? ''}" placeholder="ex.: 12">
+      </label>
+      <label>Estoque mínimo (alerta)
+        <input name="stockMin" type="number" min="0" step="any" inputmode="decimal" value="${v.stockMin ?? ''}" placeholder="ex.: 3">
+      </label>
+    </div>
+    ${item && hasPerm('precos') && v.priceHistory ? `<div class="price-history">
+      <b>Histórico de preços</b> · último ${money(v.priceHistory.ultimo)} · menor ${money(v.priceHistory.menor)} · maior ${money(v.priceHistory.maior)} (${v.priceHistory.registros} compra(s))
+      ${(v.priceHistory.recentes || []).map((h) => `<div class="min">${fmtDate(h.bought_on)} · ${fmtQty(h.quantity)} × ${money(h.unit_price)}${h.supplier ? ` · ${esc(h.supplier)}` : ''}</div>`).join('')}
+    </div>` : ''}
     <label>Quem confere
       <select name="assignedUserId">
         <option value="">Todos do setor</option>
@@ -1237,6 +1254,13 @@ const ACT = {
     });
   },
 
+  stockDelta: async (el) => {
+    const r = await api('POST', `/api/admin/items/${el.dataset.id}/estoque`, { delta: Number(el.dataset.delta) });
+    toast(`Estoque de ${r.nome}: ${fmtQty(r.estoque)} ${r.unidade}${r.abaixoDoMinimo ? ' · abaixo do mínimo, comprar' : ''}`);
+    S.items = await api('GET', '/api/admin/items');
+    render();
+  },
+
   newUser: () => {
     openModal('Novo usuário', userForm(null), async (fd) => {
       await api('POST', '/api/admin/users', userBody(fd));
@@ -1322,6 +1346,8 @@ function itemBody(fd) {
     monthDay: fd.get('monthDay') || null,
     days: fd.getAll('days').map(Number),
     cost: fd.get('cost') || 0,
+    stockQty: fd.get('stockQty') === '' ? null : fd.get('stockQty'),
+    stockMin: fd.get('stockMin') === '' ? null : fd.get('stockMin'),
     assignedUserId: fd.get('assignedUserId') || null,
   };
 }
@@ -2472,6 +2498,7 @@ Object.assign(ACTION_LABELS, {
   freelancer_desativado: 'Desativou freelancer',
 });
 
+function fmtQty(v) { const n = Number(v || 0); return Number.isInteger(n) ? String(n) : n.toFixed(3).replace(/0+$/, '').replace(/\.$/, '').replace('.', ','); }
 const money = (v) => `R$ ${Number(v || 0).toFixed(2).replace('.', ',')}`;
 
 function presSeg() {
