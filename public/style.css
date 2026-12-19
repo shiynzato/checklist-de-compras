@@ -559,3 +559,17 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .prod-qty { width: 76px; text-align: center; font-size: .9rem; }
 .prod-users { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 8px 0; }
 .prod-user { display: inline-flex; align-items: center; gap: 6px; font-size: .88rem; }
+
+/* Financeiro (administradores): totais e linhas de conta com botões fixos à direita */
+.fin-totais { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px, 1fr)); gap: 8px; margin: 10px 0 4px; }
+.fin-total { padding: 10px 12px; display: flex; flex-direction: column; gap: 1px; }
+.fin-total span { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.fin-total b { font-size: 1.02rem; line-height: 1.2; white-space: nowrap; }
+.fin-total small { font-size: .72rem; color: var(--muted); }
+.fin-total.alert { border-color: var(--danger); background: var(--danger-soft); }
+.fin-total.alert b { color: var(--danger); }
+.fin-row .fin-btns { align-items: center; }
+.fin-valor { font-weight: 700; font-size: .92rem; white-space: nowrap; margin-right: 2px; }
+.fin-row.fin-vencido { border-left: 4px solid var(--danger); }
+.fin-row.fin-pago { opacity: .65; }
+.fin-meta { margin-top: 0 !important; }
