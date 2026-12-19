@@ -370,9 +370,12 @@ function checkListBody(items, searching) {
   const done = items.filter((i) => i.status).length;
   const pct = items.length ? Math.round((done / items.length) * 100) : 0;
   const isToday = S.date === todayISO();
-  const groups = searching
-    ? groupBy(items, (i) => `${sectorLabel(i.sector)} · ${i.group || 'Itens'}`)
-    : groupBy(items, (i) => i.group || 'Itens');
+  // Tarefas ficam sempre num grupo próprio, no fim, separadas dos itens de estoque
+  const groupKey = (i) => (i.kind === 'tarefa'
+    ? (searching ? `${sectorLabel(i.sector)} · Tarefas` : 'Tarefas')
+    : (searching ? `${sectorLabel(i.sector)} · ${i.group || 'Itens'}` : (i.group || 'Itens')));
+  const groups = groupBy(items, groupKey)
+    .sort((a, b) => (a[0].endsWith('Tarefas') ? 1 : 0) - (b[0].endsWith('Tarefas') ? 1 : 0));
   return `
   <div class="progress-wrap">
     <div class="progress"><div style="width:${pct}%"></div></div>
