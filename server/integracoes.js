@@ -217,7 +217,7 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     const dias = (new Date(ate) - new Date(de)) / 86400000 + 1;
     if (dias > 31) throw httpErr(400, 'Período máximo: 31 dias');
     const { rows } = await pool.query(
-      `SELECT a.check_date, a.person_type, a.status, a.note,
+      `SELECT a.check_date, a.person_type, a.status, a.note, a.time_in, a.time_out,
               COALESCE(u.name, f.name) AS nome, COALESCE(u.role, 'freelancer') AS cargo
          FROM attendance a
          LEFT JOIN users u ON a.person_type = 'funcionario' AND u.id = a.person_id
@@ -232,6 +232,7 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
       registros: rows.map((r) => ({
         data: dia(r.check_date), nome: r.nome, tipo: r.person_type, cargo: r.cargo,
         situacao: r.status, observacao: r.note || '',
+        entrada: r.time_in || '', saida: r.time_out || '',
       })),
     });
   });
