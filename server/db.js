@@ -415,6 +415,30 @@ CREATE TABLE IF NOT EXISTS stock_moves (
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS stock_moves_item ON stock_moves (item_id, created_at DESC);
+
+-- Produção planejada (ex.: produção de amanhã): pratos das fichas com quantidades, um plano por dia.
+-- tasks_generated_at/purchases_generated_at marcam que as faltas já viraram tarefas/compras (não duplica).
+CREATE TABLE IF NOT EXISTS production_plans (
+  id                      TEXT PRIMARY KEY,
+  company_id              TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  plan_date               DATE NOT NULL,
+  notes                   TEXT NOT NULL DEFAULT '',
+  created_by              TEXT REFERENCES users(id) ON DELETE SET NULL,
+  tasks_generated_at      TIMESTAMPTZ,
+  purchases_generated_at  TIMESTAMPTZ,
+  created_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at              TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (company_id, plan_date)
+);
+
+CREATE TABLE IF NOT EXISTS production_plan_items (
+  id          TEXT PRIMARY KEY,
+  plan_id     TEXT NOT NULL REFERENCES production_plans(id) ON DELETE CASCADE,
+  product_id  TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  quantity    NUMERIC(12,3) NOT NULL CHECK (quantity > 0),
+  sort_order  INTEGER NOT NULL DEFAULT 0,
+  UNIQUE (plan_id, product_id)
+);
 `;
 
 function createPool(connectionString, { max = 10 } = {}) {
