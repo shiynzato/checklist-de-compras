@@ -538,6 +538,7 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     const data = await listEntries(pool, req.integration.actor.companyId, {
       today: todayISO(), tipo: req.query.tipo,
       situacao: req.query.situacao || 'pendentes', busca: req.query.busca, mes: req.query.mes,
+      titularidade: req.query.titularidade,
     });
     res.json({ hoje: data.hoje, totais: data.totais, contas: data.contas });
   });
