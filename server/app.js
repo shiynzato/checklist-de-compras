@@ -23,6 +23,7 @@ const { registerFormRoutes } = require('./questionarios');
 const { registerIntegrationRoutes } = require('./integracoes');
 const { CHANGELOG } = require('./changelog');
 const { registerFichaRoutes } = require('./fichas');
+const { registerProducaoRoutes } = require('./producao');
 const { registerNoticeRoutes } = require('./avisos');
 const { registerPresencaRoutes, readPhoto, cleanTime } = require('./presenca');
 const { registerCamaraRoutes } = require('./camara');
@@ -930,8 +931,9 @@ function createApp({ pool }) {
   // ---------- avisos com confirmação de leitura ----------
   registerNoticeRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit });
 
-  // ---------- fichas técnicas ----------
+  // ---------- fichas técnicas e produção planejada ----------
   registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit });
+  registerProducaoRoutes(app, { pool, auth, requirePerm, requireCompany, audit });
 
   // ---------- aba Sobre (administrador): versão e histórico de alterações ----------
   app.get('/api/about', auth, requireRole('admin'), (req, res) => {
