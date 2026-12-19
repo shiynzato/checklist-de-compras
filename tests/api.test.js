@@ -1870,3 +1870,120 @@ test('custo real de nota antiga e correção de unidade pela integração (sem e
   const trocaRuim = await post('/api/v1/itens/unidade', { item: 'Bucho (teste custo real)', unidadeNova: 'unidade' });
   assert.equal(trocaRuim.status, 400);
 });
+
+// ---------- financeiro: contas a pagar e a receber (somente administradores) ----------
+test('financeiro: só administrador vê; supervisor e funcionário recebem 403', async () => {
+  assert.equal((await call('GET', '/api/admin/financeiro', caldinAdmin)).status, 200);
+  assert.equal((await call('GET', '/api/admin/financeiro', supervisorToken)).status, 403, 'supervisor não vê financeiro');
+  assert.equal((await call('GET', '/api/admin/financeiro', joao)).status, 403, 'funcionário não vê financeiro');
+  assert.equal((await call('POST', '/api/admin/financeiro', joao, { descricao: 'X', valor: 10 })).status, 403);
+  assert.equal((await call('POST', '/api/admin/financeiro', supervisorToken, { descricao: 'X', valor: 10 })).status, 403);
+});
+
+test('financeiro: lançar, vencido, baixa com data, desfazer e totais', async () => {
+  const hoje = todayISO();
+  const vencida = await call('POST', '/api/admin/financeiro', caldinAdmin, {
+    tipo: 'pagar', contraparte: 'Fornecedor Teste Fin', descricao: 'Boleto teste', valor: '685,84', vencimento: '2020-01-10',
+  });
+  assert.equal(vencida.status, 201, JSON.stringify(vencida.data));
+  assert.equal(vencida.data.conta.situacao, 'vencido');
+  assert.equal(vencida.data.conta.valor, 685.84);
+
+  const receber = await call('POST', '/api/admin/financeiro', caldinAdmin, {
+    tipo: 'receber', contraparte: 'Cliente Teste Fin', descricao: 'Encomenda', valor: 200, vencimento: '2999-01-10',
+  });
+  assert.equal(receber.status, 201);
+  assert.equal(receber.data.conta.situacao, 'a_vencer');
+
+  const semData = await call('POST', '/api/admin/financeiro', caldinAdmin, {
+    contraparte: 'Dívida Teste Fin', valor: 50,
+  });
+  assert.equal(semData.data.conta.situacao, 'sem_vencimento');
+
+  let lista = (await call('GET', '/api/admin/financeiro?situacao=pendentes', caldinAdmin)).data;
+  assert.ok(lista.totais.aPagar >= 735.84, 'total a pagar soma pendentes');
+  assert.ok(lista.totais.vencidoPagar >= 685.84, 'total vencido');
+  assert.ok(lista.totais.aReceber >= 200);
+
+  // Baixa com data e forma; segunda baixa é recusada
+  const baixa = await call('POST', `/api/admin/financeiro/${vencida.data.conta.id}/baixa`, caldinAdmin, {
+    pagoEm: hoje, valorPago: 685.84, formaPagamento: 'Pix',
+  });
+  assert.equal(baixa.status, 200, JSON.stringify(baixa.data));
+  assert.equal(baixa.data.conta.situacao, 'pago');
+  assert.equal(baixa.data.conta.pagoEm, hoje);
+  assert.equal((await call('POST', `/api/admin/financeiro/${vencida.data.conta.id}/baixa`, caldinAdmin, {})).status, 409);
+
+  lista = (await call('GET', '/api/admin/financeiro?situacao=pagos', caldinAdmin)).data;
+  assert.ok(lista.contas.some((c) => c.id === vencida.data.conta.id));
+  assert.ok(lista.totais.pagoMes >= 685.84, 'pago no mês');
+
+  // Desfazer volta a pendente/vencido; excluir some
+  const desfeita = await call('POST', `/api/admin/financeiro/${vencida.data.conta.id}/desfazer-baixa`, caldinAdmin, {});
+  assert.equal(desfeita.data.conta.situacao, 'vencido');
+  assert.equal((await call('DELETE', `/api/admin/financeiro/${semData.data.conta.id}`, caldinAdmin)).status, 200);
+  assert.equal((await call('DELETE', `/api/admin/financeiro/${receber.data.conta.id}`, caldinAdmin)).status, 200);
+  assert.equal((await call('DELETE', `/api/admin/financeiro/${vencida.data.conta.id}`, caldinAdmin)).status, 200);
+});
+
+test('financeiro integração: lançar com referência não duplica, listar pendentes e dar baixa pelo nome', async () => {
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse financeiro teste', scopes: ['financeiro'] })).data.token;
+  const req = async (method, url, body) => {
+    const r = await fetch(base + url, {
+      method, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+  };
+  const conta = { tipo: 'pagar', contraparte: 'SPAL Teste Fin', descricao: 'Boleto', valor: 20.65, vencimento: '2020-02-01', referencia: 'teste-fin-spal-1' };
+  const criada = await req('POST', '/api/v1/financeiro/contas', conta);
+  assert.equal(criada.status, 201, JSON.stringify(criada.data));
+  const deNovo = await req('POST', '/api/v1/financeiro/contas', conta);
+  assert.equal(deNovo.status, 200);
+  assert.equal(deNovo.data.jaExistia, true, 'referência evita duplicar');
+  assert.equal(deNovo.data.conta.id, criada.data.conta.id);
+
+  const pendentes = await req('GET', '/api/v1/financeiro');
+  assert.equal(pendentes.status, 200);
+  assert.ok(pendentes.data.contas.some((c) => c.id === criada.data.conta.id && c.situacao === 'vencido'));
+  assert.ok(pendentes.data.totais.vencidoPagar >= 20.65);
+
+  // Baixa pelo nome do fornecedor (como quando Elvis diz "paguei")
+  const baixa = await req('POST', '/api/v1/financeiro/baixa', { conta: 'SPAL Teste Fin', data: todayISO(), formaPagamento: 'Pix' });
+  assert.equal(baixa.status, 200, JSON.stringify(baixa.data));
+  assert.equal(baixa.data.conta.situacao, 'pago');
+
+  // Chave sem escopo financeiro/compras não acessa
+  const chk = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Só checklist fin teste', scopes: ['checklist'] })).data.token;
+  const negado = await fetch(`${base}/api/v1/financeiro`, { headers: { 'X-Api-Key': chk } });
+  assert.equal(negado.status, 403);
+});
+
+test('financeiro: compra registrada como a pagar vira conta a pagar sem duplicar', async () => {
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse compra prazo teste', scopes: ['compras'] })).data.token;
+  const post = async (url, body) => {
+    const r = await fetch(base + url, {
+      method: 'POST', headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+  };
+  const compra = {
+    item: 'Item Teste Compra Prazo', quantidade: 2, precoTotal: 100, fornecedor: 'Fornecedor Prazo Teste',
+    data: todayISO(), aPagar: true, vencimento: '2999-03-01',
+  };
+  const r1 = await post('/api/v1/compras/registro', compra);
+  assert.equal(r1.status, 201, JSON.stringify(r1.data));
+  assert.ok(r1.data.contaAPagar && r1.data.contaAPagar.valor === 100, 'conta a pagar criada');
+  assert.equal(r1.data.contaAPagar.jaExistia, false);
+
+  const lista = (await call('GET', '/api/admin/financeiro?situacao=pendentes&busca=' + encodeURIComponent('Fornecedor Prazo Teste'), caldinAdmin)).data;
+  assert.equal(lista.contas.length, 1);
+  assert.equal(lista.contas[0].origem, 'compra');
+  assert.equal(lista.contas[0].vencimento, '2999-03-01');
+
+  // Relançar a mesma compra não cria outra conta
+  const r2 = await post('/api/v1/compras/registro', compra);
+  assert.equal(r2.data.contaAPagar.jaExistia, true);
+  const lista2 = (await call('GET', '/api/admin/financeiro?situacao=todos&busca=' + encodeURIComponent('Fornecedor Prazo Teste'), caldinAdmin)).data;
+  assert.equal(lista2.contas.length, 1, 'sem duplicar conta');
+});
