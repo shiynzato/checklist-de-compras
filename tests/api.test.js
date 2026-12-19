@@ -1891,6 +1891,8 @@ test('financeiro: só administrador vê; supervisor e funcionário recebem 403',
   assert.equal((await call('GET', '/api/admin/financeiro', joao)).status, 403, 'funcionário não vê financeiro');
   assert.equal((await call('POST', '/api/admin/financeiro', joao, { descricao: 'X', valor: 10 })).status, 403);
   assert.equal((await call('POST', '/api/admin/financeiro', supervisorToken, { descricao: 'X', valor: 10 })).status, 403);
+  assert.equal((await call('PUT', '/api/admin/financeiro/qualquer-id', joao, { descricao: 'X' })).status, 403, 'funcionário não edita conta');
+  assert.equal((await call('PUT', '/api/admin/financeiro/qualquer-id', supervisorToken, { descricao: 'X' })).status, 403, 'supervisor não edita conta');
 });
 
 test('financeiro: lançar, vencido, baixa com data, desfazer e totais', async () => {
@@ -1961,10 +1963,26 @@ test('financeiro integração: lançar com referência não duplica, listar pend
   assert.ok(pendentes.data.contas.some((c) => c.id === criada.data.conta.id && c.situacao === 'vencido'));
   assert.ok(pendentes.data.totais.vencidoPagar >= 20.65);
 
+  // Editar conta lançada é parcial: corrige a grafia sem mexer em valor nem vencimento
+  const editada = await req('PUT', `/api/v1/financeiro/${criada.data.conta.id}`, { fornecedor: 'SPAL Teste Fin Corrigido' });
+  assert.equal(editada.status, 200, JSON.stringify(editada.data));
+  assert.equal(editada.data.conta.contraparte, 'SPAL Teste Fin Corrigido');
+  assert.equal(editada.data.conta.valor, 20.65, 'valor não muda na edição parcial');
+  assert.equal(editada.data.conta.vencimento, '2020-02-01', 'vencimento não muda na edição parcial');
+  assert.equal(editada.data.conta.descricao, 'Boleto');
+
   // Baixa pelo nome do fornecedor (como quando Elvis diz "paguei")
-  const baixa = await req('POST', '/api/v1/financeiro/baixa', { conta: 'SPAL Teste Fin', data: todayISO(), formaPagamento: 'Pix' });
+  const baixa = await req('POST', '/api/v1/financeiro/baixa', { conta: 'SPAL Teste Fin Corrigido', data: todayISO(), formaPagamento: 'Pix' });
   assert.equal(baixa.status, 200, JSON.stringify(baixa.data));
   assert.equal(baixa.data.conta.situacao, 'pago');
+
+  // Editar depois da baixa não apaga o histórico da baixa
+  const editadaPaga = await req('PUT', `/api/v1/financeiro/${criada.data.conta.id}`, { descricao: 'Boleto corrigido' });
+  assert.equal(editadaPaga.data.conta.descricao, 'Boleto corrigido');
+  assert.equal(editadaPaga.data.conta.situacao, 'pago', 'edição não desfaz a baixa');
+  assert.equal(editadaPaga.data.conta.pagoEm, todayISO());
+  assert.equal(editadaPaga.data.conta.valorPago, 20.65);
+  assert.equal(editadaPaga.data.conta.formaPagamento, 'Pix');
 
   // Chave sem escopo financeiro/compras não acessa
   const chk = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Só checklist fin teste', scopes: ['checklist'] })).data.token;
