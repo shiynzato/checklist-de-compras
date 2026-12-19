@@ -5,6 +5,19 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.26.0',
+    date: '2026-12-19',
+    time: '14:21',
+    changes: [
+      'Ficha técnica abastecida pela compra: ao registrar a compra com preço, o custo do ingrediente atualiza e todas as fichas que usam o item recalculam custo, CMV e margem, mostrando a última compra (data, fornecedor e preço) e a origem do custo.',
+      'Lista de fichas mostra completa/incompleta e o que falta abastecer em cada uma (ingrediente sem quantidade ou sem custo, sem rendimento, sem porção, sem preço de venda), com o resumo de itens com custo.',
+      'Apelidos de item: o nome como vem na nota do fornecedor pode apontar para o ingrediente do catálogo, para a compra alimentar a ficha certa.',
+      'Integração (Muse): abastecer/atualizar ficha ditando ingredientes e quantidades, mapear nome da nota e consultar margem e faltas de todas as fichas.',
+      'Ingrediente sem compra pode receber preço médio de mercado como custo provisório, sempre com fundo laranja e marcado "preço de mercado (estimativa)" no item, na ficha e no painel; a compra real substitui automaticamente. Preço real não tem fundo laranja.',
+      'Painel de CMV por canal: cada prato com preço WhatsApp e preço iFood, desconto total do iFood configurável (23% inicial é hipótese até confirmar) e CMV/margem por canal em verde/amarelo/vermelho contra a meta; ficha incompleta aparece sem margem inventada.',
+    ],
+  },
+  {
     version: '2.25.0',
     date: '2026-12-19',
     time: '09:54',
