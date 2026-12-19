@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.27.1',
+    date: '2026-12-19',
+    time: '13:28',
+    changes: [
+      'Correção na tela de entrada: a empresa da loja vem selecionada por padrão (a última usada no aparelho) e a lista de empresas tenta carregar de novo se falhar, em vez de ficar só "Administrador da plataforma".',
+      'Se o seletor estiver em "Administrador da plataforma", o usuário da loja entra direto na empresa dele com usuário e senha, sem precisar trocar nada na tela.',
+    ],
+  },
+  {
     version: '2.27.0',
     date: '2026-12-19',
     time: '12:11',
