@@ -44,6 +44,9 @@ const ACTION_LABELS = {
   usuario_criado: 'Criou usuário',
   usuario_editado: 'Editou usuário',
   senha_alterada: 'Trocou a própria senha',
+  senha_recuperacao_solicitada: 'Pediu recuperação de senha por e-mail',
+  senha_redefinida_email: 'Redefiniu a senha pelo e-mail',
+  email_alterado: 'Alterou o e-mail de recuperação',
   empresa_criada: 'Criou empresa',
   empresa_ativada: 'Ativou empresa',
   empresa_desativada: 'Desativou empresa',
@@ -109,6 +112,10 @@ const S = {
   financeiro: null, // administrador: contas a pagar e a receber
   finFilter: { tipo: 'todos', situacao: 'pendentes', busca: '' },
   version: null, // versão mostrada na tela de entrada
+  passwordRecovery: null, // envio de e-mail configurado no servidor? (null = ainda não sabe)
+  authView: 'login', // login | forgot | reset (telas antes de entrar)
+  resetToken: null, // token do link "redefinir senha" recebido por e-mail
+  forgotSent: false, // já pediu o link nesta visita à tela de recuperação
 };
 try {
   S.token = localStorage.getItem('cl_token');
@@ -339,7 +346,59 @@ function viewLogin() {
         </label>
         <button class="btn primary block" type="submit">Entrar</button>
       </form>
+      <p class="center"><button type="button" class="link-btn" data-act="forgotPassword">Esqueci minha senha</button></p>
       <p class="muted center">Versão ${esc(S.version || '')}</p>
+    </div>
+  </div>`;
+}
+
+// Recuperação de senha: pede usuário/e-mail e o sistema envia o link por e-mail.
+// Sem envio de e-mail configurado no servidor, avisa em vez de fingir que enviou.
+function viewForgot() {
+  const body = S.passwordRecovery === false
+    ? `<p>A recuperação de senha por e-mail <b>ainda não está ativada</b> neste sistema.</p>
+       <p class="muted">Peça ao administrador para redefinir a sua senha. Depois de entrar, cadastre seu e-mail em <b>Minha conta</b>: quando o envio for ativado, a recuperação passa a funcionar.</p>`
+    : S.forgotSent
+      ? `<p>Se houver uma conta com esses dados e e-mail cadastrado, enviamos um link para redefinir a senha.</p>
+         <p class="muted">Confira sua caixa de entrada e também o spam. O link vale por 30 minutos. Não chegou? Confira se o usuário está certo e tente de novo em alguns minutos.</p>`
+      : `<p class="muted">Informe a empresa e o seu usuário ou o e-mail cadastrado. Enviamos um link para você criar uma senha nova.</p>
+      <form id="forgotForm" class="form">
+        ${companyField()}
+        <label>Usuário ou e-mail cadastrado
+          <input name="identifier" autocapitalize="off" autocomplete="username" required placeholder="ex.: admin ou voce@email.com">
+        </label>
+        <button class="btn primary block" type="submit">Enviar e-mail de recuperação</button>
+      </form>`;
+  return `
+  <div class="login">
+    <div class="card login-card">
+      <img class="logo-img" src="logo.svg" alt="Caldin Caldos">
+      <h1>Recuperar senha</h1>
+      ${body}
+      <p class="center"><button type="button" class="link-btn" data-act="backToLogin">Voltar para entrar</button></p>
+      <p class="muted center">Versão ${esc(S.version || '')}</p>
+    </div>
+  </div>`;
+}
+
+// Tela aberta pelo link do e-mail (?redefinir=token): criar a senha nova
+function viewReset() {
+  return `
+  <div class="login">
+    <div class="card login-card">
+      <img class="logo-img" src="logo.svg" alt="Caldin Caldos">
+      <h1>Criar senha nova</h1>
+      <form id="resetForm" class="form">
+        <label>Nova senha (mín. 6)
+          <input name="new" type="password" autocomplete="new-password" minlength="6" required>
+        </label>
+        <label>Repita a nova senha
+          <input name="confirm" type="password" autocomplete="new-password" minlength="6" required>
+        </label>
+        <button class="btn primary block" type="submit">Salvar nova senha</button>
+      </form>
+      <p class="muted center">O link vale por 30 minutos e só pode ser usado uma vez.</p>
+      <p class="center"><button type="button" class="link-btn" data-act="backToLogin">Voltar para entrar</button></p>
     </div>
   </div>`;
 }
@@ -688,6 +747,16 @@ function viewAccount() {
       <label>Nova senha (mín. 6) <input name="new" type="password" autocomplete="new-password" minlength="6" required></label>
       <button class="btn primary" type="submit">Salvar nova senha</button>
     </form>
+    <form id="emailForm" class="card pad form">
+      <h3>E-mail de recuperação de senha</h3>
+      <p class="muted">${u.email
+        ? `Se esquecer a senha, o link para criar uma nova vai para <b>${esc(u.email)}</b>.`
+        : 'Sem e-mail cadastrado, se esquecer a senha você não consegue recuperar sozinho: vai precisar do administrador.'}
+      ${S.passwordRecovery === false ? ' O envio de e-mail ainda não está ativado neste sistema; deixe o e-mail cadastrado para quando ativar.' : ''}</p>
+      <label>E-mail <input name="email" type="email" autocomplete="email" maxlength="160" value="${esc(u.email || '')}" placeholder="voce@email.com"></label>
+      <label>Senha atual (para confirmar) <input name="current" type="password" autocomplete="current-password" required></label>
+      <button class="btn primary" type="submit">Salvar e-mail</button>
+    </form>
     ${u.role === 'admin' ? viewIntegrations() : ''}
     <button class="btn danger block" data-act="logout">Sair</button>
   </div>`;
@@ -826,7 +895,7 @@ const HOWTO = {
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas.',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
   financeiro: 'Contas a pagar e a receber, só para administradores. Toque em ✓ para dar baixa quando pagar ou receber (informe a data), e em ✎ para editar. Vencidas aparecem em vermelho. Use os filtros para ver pendentes, vencidas ou pagas.',
-  account: 'Aqui você troca a sua senha. Se tiver dúvida sobre o sistema, procure o administrador.',
+  account: 'Aqui você troca a sua senha e cadastra o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
 };
 
 function howTo(tab) {
@@ -846,7 +915,7 @@ document.addEventListener('toggle', (e) => {
 function render() {
   const app = $('#app');
   if (!S.user) {
-    app.innerHTML = viewLogin();
+    app.innerHTML = S.authView === 'forgot' ? viewForgot() : S.authView === 'reset' ? viewReset() : viewLogin();
     return;
   }
   const tabs = tabsFor(S.user);
@@ -1043,6 +1112,9 @@ function userForm(u) {
     </label>
     <label>Celular com WhatsApp (opcional)
       <input name="phone" type="tel" inputmode="tel" maxlength="20" value="${esc(v.phone || '')}" placeholder="DDD + número, ex.: 11 91234-5678">
+    </label>
+    <label>E-mail de recuperação de senha (opcional)
+      <input name="email" type="email" autocomplete="off" maxlength="160" value="${esc(v.email || '')}" placeholder="para onde vai o link se esquecer a senha">
     </label>
     ${shiftFields(v)}
     <label>${u ? 'Nova senha (deixe em branco para manter)' : 'Senha inicial (mín. 6)'}
@@ -1343,6 +1415,19 @@ const ACT = {
     );
   },
 
+  forgotPassword: () => {
+    S.authView = 'forgot';
+    S.forgotSent = false;
+    render();
+  },
+
+  backToLogin: () => {
+    S.authView = 'login';
+    S.resetToken = null;
+    try { history.replaceState(null, '', location.pathname); } catch { /* segue sem limpar */ }
+    render();
+  },
+
   logout: async () => {
     try {
       await api('POST', '/api/logout', {});
@@ -1382,6 +1467,7 @@ function userBody(fd) {
     name: fd.get('name'),
     address: fd.get('address') || '',
     phone: fd.get('phone') || '',
+    email: fd.get('email') || '',
     shiftIn: fd.get('shiftIn') || '',
     shiftOut: fd.get('shiftOut') || '',
     password: fd.get('password') || '',
@@ -1457,6 +1543,47 @@ document.addEventListener('submit', async (e) => {
       await api('POST', '/api/me/password', { current: fd.get('current'), new: fd.get('new') });
       toast('Senha trocada com sucesso');
       form.reset();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  } else if (form.id === 'forgotForm') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    try {
+      await api('POST', '/api/forgot-password', {
+        company: fd.get('company') || '',
+        identifier: fd.get('identifier'),
+      });
+      S.forgotSent = true;
+      render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  } else if (form.id === 'resetForm') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    if (fd.get('new') !== fd.get('confirm')) {
+      toast('As senhas não são iguais. Confira e tente de novo.', 'error');
+      return;
+    }
+    try {
+      await api('POST', '/api/reset-password', { token: S.resetToken, new: fd.get('new') });
+      S.resetToken = null;
+      S.authView = 'login';
+      try { history.replaceState(null, '', location.pathname); } catch { /* segue sem limpar */ }
+      render();
+      toast('Senha nova salva. Entre com ela.');
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  } else if (form.id === 'emailForm') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    try {
+      const data = await api('POST', '/api/me/email', { email: fd.get('email') || '', current: fd.get('current') });
+      S.user.email = data.email;
+      toast(data.email ? 'E-mail de recuperação salvo' : 'E-mail de recuperação removido');
+      render();
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -2222,6 +2349,7 @@ async function loadLoginCompanies() {
       const data = await api('GET', '/api/companies');
       S.loginCompanies = data.companies;
       S.version = data.version;
+      S.passwordRecovery = data.passwordRecovery === true;
       return;
     } catch {
       if (attempt < 4) await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
@@ -4246,7 +4374,19 @@ async function start() {
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
+  // Link de recuperação recebido por e-mail: abre direto a tela de senha nova
+  try {
+    const token = new URLSearchParams(location.search).get('redefinir');
+    if (token) {
+      S.resetToken = token;
+      S.authView = 'reset';
+    }
+  } catch { /* sem parâmetros: entrada normal */ }
   await loadLoginCompanies();
+  if (S.authView === 'reset') {
+    render();
+    return;
+  }
   if (S.token) {
     try {
       const { user } = await api('GET', '/api/me');
