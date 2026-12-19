@@ -110,7 +110,7 @@ const S = {
   freelancersAdmin: null,
   about: null, // administrador: versão e histórico
   financeiro: null, // administrador: contas a pagar e a receber
-  finFilter: { tipo: 'todos', situacao: 'pendentes', busca: '' },
+  finFilter: { tipo: 'todos', situacao: 'pendentes', titularidade: 'todos', busca: '' },
   version: null, // versão mostrada na tela de entrada
   passwordRecovery: null, // envio de e-mail configurado no servidor? (null = ainda não sabe)
   authView: 'login', // login | forgot | reset (telas antes de entrar)
@@ -894,7 +894,7 @@ const HOWTO = {
   presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas.',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
-  financeiro: 'Contas a pagar e a receber, só para administradores. Toque em ✓ para dar baixa quando pagar ou receber (informe a data), e em ✎ para editar. Vencidas aparecem em vermelho. Use os filtros para ver pendentes, vencidas ou pagas.',
+  financeiro: 'Contas a pagar e a receber, só para administradores, separadas em PJ Caldos Caldin (loja) e PF Elvis (pessoal/família); o que ainda não foi classificado fica em Duvidoso. Ao lançar, escolha a titularidade. Toque em ✓ para dar baixa quando pagar ou receber (informe a data), e em ✎ para editar ou reclassificar. Vencidas aparecem em vermelho. Use os filtros para ver pendentes, vencidas, pagas ou só PJ/PF.',
   account: 'Aqui você troca a sua senha e cadastra o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
 };
 
@@ -4182,6 +4182,12 @@ const finTotal = (label, valor, small, alert) => {
   const txt = finMoney(valor);
   return `<div class="card fin-total ${alert ? 'alert' : ''}"><span>${label}</span><b class="${finValorClass(txt).trim()}">${txt}</b><small>${small}</small></div>`;
 };
+// Titularidade PF x PJ: Elvis e Anney lançam separados (PJ Caldin x PF Elvis)
+const FIN_TIT = {
+  pj: ['PJ Caldin', ''],
+  pf: ['PF Elvis', 'orange'],
+  duvidoso: ['Duvidoso', 'red'],
+};
 const FIN_SIT = {
   vencido: ['vencido', 'red'],
   vence_hoje: ['vence hoje', 'orange'],
@@ -4197,6 +4203,7 @@ function finFiltered() {
   const f = S.finFilter;
   let list = d.contas || [];
   if (f.tipo === 'pagar' || f.tipo === 'receber') list = list.filter((c) => c.tipo === f.tipo);
+  if (FIN_TIT[f.titularidade]) list = list.filter((c) => (c.titularidade || 'pj') === f.titularidade);
   if (f.situacao === 'pendentes') list = list.filter((c) => !c.pagoEm);
   else if (f.situacao === 'vencidos') list = list.filter((c) => c.situacao === 'vencido');
   else if (f.situacao === 'a_vencer') list = list.filter((c) => ['a_vencer', 'vence_hoje', 'sem_vencimento'].includes(c.situacao));
@@ -4213,7 +4220,8 @@ function finRow(c) {
   return `
   <article class="item compact list-row fin-row ${c.situacao === 'vencido' ? 'fin-vencido' : ''} ${c.pagoEm ? 'fin-pago' : ''}">
     <div class="name">${esc(titulo)} <span class="tag ${sitClass}">${sitLabel}</span>
-      <span class="tag">${c.tipo === 'receber' ? 'a receber' : 'a pagar'}</span></div>
+      <span class="tag">${c.tipo === 'receber' ? 'a receber' : 'a pagar'}</span>
+      <span class="tag ${(FIN_TIT[c.titularidade] || FIN_TIT.pj)[1]}">${(FIN_TIT[c.titularidade] || FIN_TIT.pj)[0]}</span></div>
     <div class="btns fin-btns">
       <span class="fin-valor${finValorClass(finMoney(c.valor))}">${finMoney(c.valor)}</span>
       ${c.pagoEm
@@ -4239,7 +4247,7 @@ function viewFinanceiro() {
     <h2>Financeiro</h2>
     <button class="btn primary small" data-act="finNew">+ Nova conta</button>
   </div>
-  <p class="muted">Contas a pagar e a receber. Só administradores veem esta aba. Toque em ✓ para dar baixa.</p>
+  <p class="muted">Contas a pagar e a receber, separadas em PJ Caldos Caldin e PF Elvis. Só administradores veem esta aba. Toque em ✓ para dar baixa.</p>
   <div class="fin-totais">
     ${finTotal('A pagar', t.aPagar, `${t.aPagarQtd || 0} conta(s)`)}
     ${finTotal('Vencido', t.vencidoPagar, `${t.vencidoPagarQtd || 0} conta(s)`, t.vencidoPagar > 0)}
@@ -4247,8 +4255,14 @@ function viewFinanceiro() {
     ${finTotal('A receber', t.aReceber, `${t.aReceberQtd || 0} conta(s)`)}
     ${finTotal('Recebido no mês', t.recebidoMes, esc(t.mes || ''))}
   </div>
+  <div class="fin-totais">
+    ${finTotal('PJ Caldin · a pagar', t.porTitularidade?.pj?.aPagar, `${t.porTitularidade?.pj?.aPagarQtd || 0} conta(s) · pago no mês ${finMoney(t.porTitularidade?.pj?.pagoMes)}`)}
+    ${finTotal('PF Elvis · a pagar', t.porTitularidade?.pf?.aPagar, `${t.porTitularidade?.pf?.aPagarQtd || 0} conta(s) · pago no mês ${finMoney(t.porTitularidade?.pf?.pagoMes)}`)}
+    ${finTotal('Duvidoso · a pagar', t.porTitularidade?.duvidoso?.aPagar, `${t.porTitularidade?.duvidoso?.aPagarQtd || 0} conta(s) · classificar`, (t.porTitularidade?.duvidoso?.aPagar || 0) > 0)}
+  </div>
   ${seg('tipo', [['todos', 'Todas'], ['pagar', 'A pagar'], ['receber', 'A receber']])}
   ${seg('situacao', [['pendentes', 'Pendentes'], ['vencidos', 'Vencidos'], ['a_vencer', 'A vencer'], ['pagos', 'Pagos'], ['todos', 'Todas']])}
+  ${seg('titularidade', [['todos', 'PJ + PF'], ['pj', 'PJ Caldin'], ['pf', 'PF Elvis'], ['duvidoso', 'Duvidoso']])}
   <div class="search-box"><input id="finSearch" type="search" placeholder="Buscar fornecedor, cliente ou descrição…" value="${esc(f.busca || '')}"></div>
   <section class="group">
     <h3>Contas <span>${list.length}</span></h3>
@@ -4257,12 +4271,19 @@ function viewFinanceiro() {
 }
 
 function finForm(c) {
-  const v = c || { tipo: 'pagar', descricao: '', contraparte: '', valor: '', vencimento: '', pagoEm: '', valorPago: '', formaPagamento: '', observacoes: '' };
+  const v = c || { tipo: 'pagar', titularidade: 'pj', descricao: '', contraparte: '', valor: '', vencimento: '', pagoEm: '', valorPago: '', formaPagamento: '', observacoes: '' };
   return `
     <label>Tipo
       <select name="tipo">
         <option value="pagar" ${v.tipo === 'pagar' ? 'selected' : ''}>A pagar (fornecedor)</option>
         <option value="receber" ${v.tipo === 'receber' ? 'selected' : ''}>A receber (cliente)</option>
+      </select>
+    </label>
+    <label>Titularidade (de quem é a conta)
+      <select name="titularidade">
+        <option value="pj" ${(v.titularidade || 'pj') === 'pj' ? 'selected' : ''}>PJ Caldos Caldin (loja)</option>
+        <option value="pf" ${v.titularidade === 'pf' ? 'selected' : ''}>PF Elvis (pessoal/família)</option>
+        <option value="duvidoso" ${v.titularidade === 'duvidoso' ? 'selected' : ''}>Duvidoso (classificar depois)</option>
       </select>
     </label>
     <label>Fornecedor / cliente
@@ -4286,6 +4307,7 @@ function finForm(c) {
 function finBody(fd) {
   return {
     tipo: fd.get('tipo'),
+    titularidade: fd.get('titularidade') || 'pj',
     contraparte: fd.get('contraparte'),
     descricao: fd.get('descricao'),
     valor: fd.get('valor'),
