@@ -903,11 +903,11 @@ test('bom dia: um versículo e mensagem por dia, diferente do dia anterior; sem 
 test('aba Sobre: administrador vê versão e histórico; demais usuários não', async () => {
   const r = await call('GET', '/api/about', caldinAdmin);
   assert.equal(r.status, 200);
-  assert.equal(r.data.version, '2.24.1');
+  assert.equal(r.data.version, '2.25.0');
   assert.ok(r.data.changelog.length > 0);
   assert.ok(r.data.changelog.every((e) => e.date && e.time && e.version && Array.isArray(e.changes)));
   assert.equal((await call('GET', '/api/about', joao)).status, 403);
-  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.24.1');
+  assert.equal((await call('GET', '/api/companies', null)).data.version, '2.25.0');
 });
 
 test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e excluir', async () => {
@@ -1511,4 +1511,152 @@ test('câmara fria via integração: registrar e consultar temperatura (escopo c
   // Sem escopo checklist não acessa
   const chaveCompras = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse sem checklist', scopes: ['compras'] })).data.token;
   assert.equal((await fetch(`${base}/api/v1/camara/temperatura`, { headers: { 'X-Api-Key': chaveCompras } })).status, 403);
+});
+
+test('produção de amanhã: explosão de ingredientes, faltas, tarefas e compras sem duplicar', async () => {
+  const { explodeNeeds } = require('../server/producao');
+  // Cálculo puro: duas fichas usando o mesmo item somam; conversão g→kg; falta e mínimo
+  const needs = explodeNeeds(
+    [{ productId: 'p1', quantity: 2 }, { productId: 'p2', quantity: 1 }],
+    [
+      { product_id: 'p1', product_name: 'Caldo', item_id: 'i1', item_name: 'Carne', sector: 'cozinha', item_unit: 'kg', item_cost: 40, stock_qty: 1, stock_min: 0.5, qty_num: 500, qty_unit: 'g' },
+      { product_id: 'p2', product_name: 'Sobá', item_id: 'i1', item_name: 'Carne', sector: 'cozinha', item_unit: 'kg', item_cost: 40, stock_qty: 1, stock_min: 0.5, qty_num: 1, qty_unit: 'kg' },
+      { product_id: 'p1', product_name: 'Caldo', item_id: 'i2', item_name: 'Cebola', sector: 'cozinha', item_unit: 'kg', item_cost: 5, stock_qty: 10, stock_min: 9, qty_num: 1, qty_unit: 'kg' },
+      { product_id: 'p1', product_name: 'Caldo', item_id: 'i3', item_name: 'Sal', sector: 'cozinha', item_unit: 'kg', item_cost: 2, stock_qty: 3, stock_min: 0, qty_num: 0, qty_unit: '' },
+    ]
+  );
+  const carne = needs.find((n) => n.itemId === 'i1');
+  assert.equal(carne.need, 2, '2×500g + 1×1kg = 2kg');
+  assert.equal(carne.missing, 1);
+  assert.equal(carne.status, 'falta');
+  assert.equal(carne.needCost, 80);
+  assert.equal(needs.find((n) => n.itemId === 'i2').status, 'abaixo_minimo', 'sobra 8kg, abaixo do mínimo 9');
+  assert.equal(needs.find((n) => n.itemId === 'i3').status, 'sem_quantidade');
+  assert.equal(needs[0].status, 'falta', 'faltas vêm primeiro');
+
+  // Itens com estoque e fichas reais
+  const mkItem = async (name, unit, cost, stockQty, stockMin) => {
+    const r = await call('POST', '/api/admin/items', caldinAdmin, {
+      sector: 'producao', kind: 'estoque', name, days: [0, 1, 2, 3, 4, 5, 6], unit, cost, stockQty, stockMin,
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    return (await call('GET', '/api/admin/items', caldinAdmin)).data.items.find((i) => i.name === name).id;
+  };
+  const idCostela = await mkItem('Costela (teste produção)', 'kg', 50, 3, 1);
+  const idMandioca = await mkItem('Mandioca (teste produção)', 'kg', 6, 20, 5);
+  const ficha = await call('POST', '/api/admin/fichas', caldinAdmin, {
+    name: 'Caldo de costela (teste produção)', yieldQty: 10, yieldUnit: 'litro',
+    portionQty: 500, portionUnit: 'ml', cmvTarget: 30, salePrice: 34.9,
+    ingredients: [
+      { itemId: idCostela, qtyNum: 2, qtyUnit: 'kg' },
+      { itemId: idMandioca, qtyNum: 3, qtyUnit: 'kg' },
+    ],
+  });
+  assert.equal(ficha.status, 201, JSON.stringify(ficha.data));
+
+  const amanha = shiftDays(1);
+  // Funcionário vê, mas não monta
+  assert.equal((await call('PUT', '/api/producao', joao, { date: amanha, items: [{ productId: ficha.data.id, quantity: 2 }] })).status, 403);
+  const montada = await call('PUT', '/api/producao', caldinAdmin, {
+    date: amanha, items: [{ productId: ficha.data.id, quantity: 2 }],
+  });
+  assert.equal(montada.status, 200, JSON.stringify(montada.data));
+  const planId = montada.data.id;
+
+  const vista = (await call('GET', `/api/producao?date=${amanha}`, caldinAdmin)).data;
+  assert.equal(vista.plan.items[0].quantity, 2);
+  const faltaCostela = vista.needs.find((n) => n.name === 'Costela (teste produção)');
+  assert.equal(faltaCostela.need, 4);
+  assert.equal(faltaCostela.missing, 1, 'precisa 4kg, tem 3kg');
+  assert.equal(faltaCostela.status, 'falta');
+  assert.equal(faltaCostela.needCost, 200, 'custo visível para quem tem permissão de preços');
+  assert.equal(vista.needs.find((n) => n.name === 'Mandioca (teste produção)').status, 'tem');
+  assert.equal(vista.summary.faltas, 1);
+
+  // Funcionário vê as faltas, sem custo
+  const vistaJoao = (await call('GET', `/api/producao?date=${amanha}`, joao)).data;
+  assert.equal(vistaJoao.podeEditar, false);
+  assert.ok(!('needCost' in vistaJoao.needs[0]), 'custo escondido sem permissão de preços');
+  assert.equal(vistaJoao.users.length, 0);
+
+  // Gerar tarefas (para o João) e compras; repetir não duplica
+  const acoes = await call('POST', `/api/producao/${planId}/acoes`, caldinAdmin, {
+    tarefas: true, compras: true, responsaveis: [joaoUserId],
+  });
+  assert.equal(acoes.status, 200, JSON.stringify(acoes.data));
+  assert.equal(acoes.data.tarefasCriadas, 1);
+  assert.equal(acoes.data.comprasCriadas, 1);
+  const tarefas = (await call('GET', '/api/admin/tasks', caldinAdmin)).data.tasks
+    .filter((t) => t.title.startsWith('Providenciar ingredientes'));
+  assert.equal(tarefas.length, 1);
+  assert.ok(tarefas[0].details.includes('Costela (teste produção)'));
+  const compras = (await call('GET', '/api/purchases', caldinAdmin)).data.purchases
+    .filter((p) => p.name === 'Costela (teste produção)');
+  assert.equal(compras.length, 1);
+  assert.ok(compras[0].qty.includes('falta 1 kg'));
+
+  const deNovo = await call('POST', `/api/producao/${planId}/acoes`, caldinAdmin, {
+    tarefas: true, compras: true, responsaveis: [joaoUserId],
+  });
+  assert.equal(deNovo.data.tarefasCriadas, 0, 'não duplica tarefa');
+  assert.equal(deNovo.data.comprasCriadas, 0, 'não duplica compra');
+  assert.equal(deNovo.data.jaGerado.tarefas, true);
+  assert.equal(deNovo.data.jaGerado.compras, true);
+});
+
+test('integração: fichas e produção pela chave (criar ficha pelo nome, montar e consultar)', async () => {
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, {
+    name: 'Muse produção', scopes: ['checklist', 'tarefas', 'compras'],
+  })).data.token;
+  const req = (path, opts = {}) => fetch(`${base}${path}`, {
+    ...opts, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json', ...(opts.headers || {}) },
+  });
+
+  const criada = await req('/api/v1/fichas', {
+    method: 'POST',
+    body: JSON.stringify({
+      nome: 'Sobá (teste integração produção)',
+      rendimentoQtd: 5, rendimentoUnidade: 'litro', porcaoQtd: 500, porcaoUnidade: 'ml',
+      precoVenda: 39.9, cmvAlvo: 30,
+      ingredientes: [
+        { item: 'Costela (teste produção)', quantidade: 1, unidade: 'kg' },
+        { item: 'Mandioca (teste produção)', quantidade: 500, unidade: 'g' },
+      ],
+    }),
+  });
+  assert.equal(criada.status, 201, await criada.clone().text());
+
+  const fichas = await (await req('/api/v1/fichas')).json();
+  const soba = fichas.fichas.find((f) => f.nome === 'Sobá (teste integração produção)');
+  assert.ok(soba, 'ficha criada pela integração aparece');
+  assert.equal(soba.custoTotal, 53, '1kg×50 + 0,5kg×6');
+  assert.equal(soba.custoPorPorcao, 5.3);
+  assert.equal(soba.margemPorPorcao, 34.6);
+
+  const depoisDeAmanha = shiftDays(2);
+  const montada = await req('/api/v1/producao', {
+    method: 'PUT',
+    body: JSON.stringify({
+      data: depoisDeAmanha,
+      itens: [
+        { produto: 'Sobá (teste integração produção)', quantidade: 4 },
+        { produto: 'Caldo de costela (teste produção)', quantidade: 1 },
+      ],
+    }),
+  });
+  assert.equal(montada.status, 200, await montada.clone().text());
+  const prod = await montada.json();
+  const costela = prod.necessidades.find((n) => n.item === 'Costela (teste produção)');
+  assert.equal(costela.precisa, 6, '4×1kg + 1×2kg');
+  assert.equal(costela.falta, 3, 'estoque de 3kg');
+  assert.equal(costela.situacao, 'falta');
+  assert.equal(prod.resumo.faltas, 1);
+
+  const consulta = await (await req(`/api/v1/producao?data=${depoisDeAmanha}`)).json();
+  assert.equal(consulta.producao.pratos.length, 2);
+
+  // Sem escopo checklist não acessa fichas/produção
+  const chaveCompras = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse só compras 2', scopes: ['compras'] })).data.token;
+  assert.equal((await fetch(`${base}/api/v1/producao`, { headers: { 'X-Api-Key': chaveCompras } })).status, 403);
+  assert.equal((await fetch(`${base}/api/v1/fichas`, { headers: { 'X-Api-Key': chaveCompras } })).status, 403);
 });
