@@ -584,7 +584,9 @@ function viewItems() {
             <div class="name">${esc(i.name)} ${i.kind === 'tarefa' ? '<span class="tag">tarefa</span>' : ''} ${i.assignedUserName ? `<span class="tag">👤 ${esc(i.assignedUserName)}</span>` : ''} ${i.active ? '' : '<span class="tag red">inativo</span>'} ${i.belowMin ? '<span class="tag red">estoque baixo · comprar</span>' : ''}</div>
             <div class="min">${i.kind === 'tarefa' ? '' : `<span class="stock-tag ${i.belowMin ? 'low' : ''}">estoque ${fmtQty(i.stockQty)} ${esc(i.unit || 'unidade')}${i.stockMin ? ` · mín. ${fmtQty(i.stockMin)}` : ''}</span>`}
               ${i.minimum ? `<span class="min-chip">Mín.: ${esc(i.minimum)}</span>` : ''}
-              ${hasPerm('precos') ? `<span class="cost-tag">${i.priceHistory?.ultimo ? `último preço ${money(i.priceHistory.ultimo)} / ${esc(i.unit)}${i.priceHistory.ultimaData ? ` em ${fmtDate(i.priceHistory.ultimaData)}` : ''}` : i.cost ? `custo ${money(i.cost)} / ${esc(i.unit)}` : `sem custo · ${esc(i.unit || 'unidade')}`}</span>` : ''}</div>
+              ${hasPerm('precos') ? (i.custoEstimado
+                ? `<span class="cost-tag estimativa">preço de mercado (estimativa) ${money(i.marketCost)} / ${esc(i.unit)}</span>`
+                : `<span class="cost-tag">${i.priceHistory?.ultimo ? `último preço ${money(i.priceHistory.ultimo)} / ${esc(i.unit)}${i.priceHistory.ultimaData ? ` em ${fmtDate(i.priceHistory.ultimaData)}` : ''}` : i.cost ? `custo ${money(i.cost)} / ${esc(i.unit)}` : `sem custo · ${esc(i.unit || 'unidade')}`}</span>`) : ''}</div>
           </div>
           ${i.kind === 'tarefa' ? '' : `<div class="btns stock-btns">
             <button class="btn danger icon-btn square-btn" data-act="stockDelta" data-id="${i.id}" data-delta="-1" aria-label="Baixar 1 do estoque" title="Baixar 1 (consumo)">−</button>
@@ -2253,31 +2255,92 @@ Object.assign(ACTION_LABELS, {
 });
 
 function fichaSeg() {
-  const opts = [['fichas', 'Fichas técnicas'], ['producao', 'Produção de amanhã']];
+  const opts = [['fichas', 'Fichas técnicas'], ['painel', 'Painel CMV'], ['producao', 'Produção de amanhã']];
   return `<div class="seg">${opts.map(([k, l]) =>
     `<button class="${S.fichaView === k ? 'on' : ''}" data-act="fichaView" data-key="${k}">${l}</button>`).join('')}</div>`;
 }
 
+// Painel de CMV por canal: WhatsApp (direto) x iFood (com desconto total configurável).
+// CMV% e margem% sobre a receita líquida do canal. Ficha incompleta não mostra margem inventada.
+function canalLinha(rotulo, c, extra, estimado) {
+  const est = (v) => (estimado ? `<span class="estimativa">${v}</span>` : v);
+  if (!c) return '';
+  const cls = c.situacao === 'bom' ? 'green' : c.situacao === 'atenção' ? 'orange' : c.situacao === 'alto' ? 'red' : '';
+  const pct = (v) => (v == null ? '—' : v.toFixed(1).replace('.', ',') + '%');
+  return `<div class="econ-row"><span><b>${rotulo}</b>${extra || ''}<br>
+    <span class="min">preço ${c.preco ? money(c.preco) : '—'}${c.descontoPct ? ` · líquido ${c.receitaLiquida == null ? '—' : money(c.receitaLiquida)} (−${String(c.descontoPct).replace('.', ',')}%)` : ''} · custo ${c.custo == null ? '—' : est(money(c.custo))}</span></span>
+    <span style="text-align:right"><span class="tag ${cls}${estimado ? ' estimativa' : ''}">CMV ${pct(c.cmvPct)} · ${esc(c.situacao)}</span><br>
+    <span class="min">margem ${c.margem == null ? '—' : est(money(c.margem))} (${est(pct(c.margemPct))})</span></span></div>`;
+}
+
+function viewPainelCmv() {
+  const d = S.fichas;
+  if (!d) return '<p class="muted pad">Carregando painel…</p>';
+  if (!hasPerm('precos')) return '<div class="card pad center">Painel de CMV só para quem tem a permissão de preços.</div>';
+  const cfg = d.painelCmv || { ifoodDescontoPct: 23, ifoodDescontoConfirmado: false };
+  return `
+  <div class="row-between pad-top"><h2>Painel de CMV por canal</h2></div>
+  <p class="muted">Impacto do preço de venda no WhatsApp e no iFood: CMV e margem de contribuição por pote, contra a meta de cada ficha. No iFood, a conta usa a receita líquida depois do desconto total.</p>
+  <div class="card pad">
+    <div class="name">Desconto total do iFood: ${String(cfg.ifoodDescontoPct).replace('.', ',')}%
+      ${cfg.ifoodDescontoConfirmado ? '<span class="tag green">confirmado</span>' : '<span class="tag orange">⚠ hipótese — ainda não confirmado</span>'}</div>
+    <div class="min">Comissão + pagamento + imposto + promoção/cupom, somados. ${cfg.ifoodDescontoConfirmado ? '' : 'Enquanto for hipótese, o CMV do canal iFood é estimativa.'}</div>
+    <div class="ing-row" style="margin-top:8px">
+      <input id="ifoodDesconto" type="number" min="0" max="90" step="any" inputmode="decimal" value="${cfg.ifoodDescontoPct}" aria-label="Desconto total do iFood em %">
+      <label class="min" style="align-self:center"><input id="ifoodConfirmado" type="checkbox" ${cfg.ifoodDescontoConfirmado ? 'checked' : ''}> valor real confirmado</label>
+      <button class="btn primary small" data-act="saveIfoodDesconto">Salvar</button>
+    </div>
+  </div>
+  ${d.products.length ? d.products.map((p) => `
+    <div class="card pad">
+      <div class="name">${esc(p.name)} ${p.completa ? '<span class="tag green">✓ completa</span>' : `<span class="tag orange">⚠ incompleta · ${p.faltas.length} falta(s)</span>`}${p.temEstimativa ? ' <span class="tag estimativa">custo com estimativa de mercado</span>' : ''}</div>
+      <div class="min">custo por pote ${p.economics && p.economics.costPerPortion != null ? (p.temEstimativa ? `<span class="estimativa">${money(p.economics.costPerPortion)}</span>` : money(p.economics.costPerPortion)) : '—'} · meta CMV ${p.cmvTarget}%</div>
+      ${p.completa ? '' : `<div class="min">Sem margem inventada — falta: ${p.faltas.map(esc).join(' · ')}</div>`}
+      ${p.temEstimativa ? `<div class="min">⚠ CMV/margem com preço médio de mercado (estimativa) em: ${p.ingredientesEstimados.map(esc).join(', ')}. A compra real substitui automaticamente.</div>` : ''}
+      <div class="econ">
+        ${canalLinha('WhatsApp', p.canais && p.canais.whatsapp, '', p.temEstimativa)}
+        ${canalLinha('iFood', p.canais && p.canais.ifood, cfg.ifoodDescontoConfirmado ? '' : ' <span class="tag orange">hipótese</span>', p.temEstimativa)}
+      </div>
+      <button class="btn small" data-act="openFicha" data-id="${p.id}">Abrir ficha</button>
+    </div>`).join('')
+    : '<div class="card pad center">Nenhuma ficha cadastrada ainda.</div>'}
+  `;
+}
+
 function viewFichas() {
   if (S.fichaView === 'producao') return fichaSeg() + viewProducao();
+  if (S.fichaView === 'painel') return fichaSeg() + viewPainelCmv();
   const d = S.fichas;
   if (!d) return '<p class="muted pad">Carregando fichas…</p>';
   const manager = hasPerm('precos');
+  const r = d.resumo;
   return `
   ${fichaSeg()}
   <div class="row-between pad-top">
     <h2>Fichas técnicas</h2>
     ${manager ? '<button class="btn primary small" data-act="newFicha">+ Nova</button>' : ''}
   </div>
-  <p class="muted">Ingredientes de cada produto. Toque em um produto para ver o que falta.</p>
+  <p class="muted">O custo de cada ingrediente vem da última compra registrada: comprou, a ficha recalcula custo, CMV e margem sozinha. Toque em um produto para ver o que falta abastecer.</p>
+  ${manager && r ? `<div class="card pad">
+    <div class="name">${r.fichasCompletas} de ${r.fichas} ficha(s) completa(s)${r.fichasIncompletas ? ` · <span class="tag orange">${r.fichasIncompletas} incompleta(s)</span>` : ' · <span class="tag green">tudo abastecido</span>'}</div>
+    <div class="min">Itens do catálogo com custo: ${r.itensComCusto} de ${r.itensTotal}${r.itensComCustoEstimado ? ` (${r.itensComCustoEstimado} por preço de mercado, estimativa)` : ''}. Ingrediente sem custo = sem compra e sem preço de mercado.</div>
+  </div>` : ''}
   ${d.products.length
-    ? d.products.map((p) => `
+    ? d.products.map((p) => {
+        const e = p.economics;
+        const est = (v) => (p.temEstimativa ? `<span class="estimativa">${v}</span>` : v);
+        const econ = manager && e ? ` · custo ${est(money(e.total))}${e.costPerPortion != null ? ` · pote ${est(money(e.costPerPortion))}` : ''}${e.cmvNow != null ? ` · CMV ${est(e.cmvNow.toFixed(1).replace('.', ',') + '%')}` : ''}${e.marginNow != null ? ` · margem ${est(money(e.marginNow))}` : ''}` : '';
+        const selo = manager
+          ? (p.completa ? '<span class="tag green">✓ completa</span>' : `<span class="tag orange">⚠ incompleta · ${p.faltas.length} falta(s)</span>`)
+          : ((p.faltas || []).length ? `<span class="tag orange">⚠ ${p.faltas.length} falta(s)</span>` : '');
+        return `
       <div class="row" data-act="openFicha" data-id="${p.id}">
         <div>
-          <div class="name">${esc(p.name)}</div>
-          <div class="min">${p.ingredients.length} ingrediente(s)${p.yieldText ? ` · rende ${esc(p.yieldText)}` : ''}</div>
+          <div class="name">${esc(p.name)} ${selo}</div>
+          <div class="min">${p.ingredients.length} ingrediente(s)${p.yieldText ? ` · rende ${esc(p.yieldText)}` : ''}${econ}</div>
         </div>
-      </div>`).join('')
+      </div>`;
+      }).join('')
     : '<div class="card pad center">Nenhuma ficha cadastrada ainda.</div>'}
   `;
 }
@@ -2438,7 +2501,7 @@ document.addEventListener('click', (e) => {
 });
 
 function fichaForm(f) {
-  const v = f || { name: '', yieldText: '', notes: '', ingredients: [], yieldQty: '', yieldUnit: 'litro', portionQty: '', portionUnit: 'ml', cmvTarget: 30, salePrice: '' };
+  const v = f || { name: '', yieldText: '', notes: '', ingredients: [], yieldQty: '', yieldUnit: 'litro', portionQty: '', portionUnit: 'ml', cmvTarget: 30, salePrice: '', salePriceIfood: '' };
   const rows = v.ingredients.length
     ? v.ingredients.map((x) => ingRow(x.itemId, x.qtyNum, x.qtyUnit)).join('')
     : ingRow('', '', 'g');
@@ -2459,7 +2522,8 @@ function fichaForm(f) {
     </fieldset>
     <div class="ing-row">
       <label>CMV alvo (%)<input name="cmvTarget" type="number" min="1" max="100" step="any" inputmode="decimal" value="${v.cmvTarget || 30}"></label>
-      <label>Preço de venda atual (R$)<input name="salePrice" type="number" min="0" step="0.01" inputmode="decimal" value="${v.salePrice || ''}"></label>
+      <label>Preço WhatsApp (R$)<input name="salePrice" type="number" min="0" step="0.01" inputmode="decimal" value="${v.salePrice || ''}"></label>
+      <label>Preço iFood (R$)<input name="salePriceIfood" type="number" min="0" step="0.01" inputmode="decimal" value="${v.salePriceIfood || ''}"></label>
     </div>
     <label>Observações (opcional)
       <input name="notes" maxlength="500" value="${esc(v.notes)}">
@@ -2486,6 +2550,7 @@ function fichaBody(fd) {
     portionUnit: fd.get('portionUnit') || '',
     cmvTarget: Number(fd.get('cmvTarget') || 30),
     salePrice: Number(fd.get('salePrice') || 0),
+    salePriceIfood: Number(fd.get('salePriceIfood') || 0),
     ingredients: ids.map((itemId, i) => ({ itemId, qtyNum: Number(nums[i] || 0), qtyUnit: units[i] || '' })).filter((x) => x.itemId),
   };
 }
@@ -2498,11 +2563,12 @@ function economicsPanel(p) {
   const r = (v) => (v == null ? '—' : money(v));
   return `
   <div class="econ">
-    <div class="econ-row"><span>Custo total da receita</span><b>${r(e.total)}</b></div>
-    <div class="econ-row"><span>Custo por pote (porção)</span><b>${r(e.costPerPortion)}</b></div>
-    <div class="econ-row"><span>Preço sugerido (CMV ${e.cmvTarget}%)</span><b>${r(e.suggestedPrice)}</b></div>
-    <div class="econ-row"><span>Preço de venda atual</span><b>${e.salePrice ? money(e.salePrice) : '—'}</b></div>
-    <div class="econ-row"><span>Margem por pote</span><b>${r(e.marginNow)}</b></div>
+    <div class="econ-row"><span>Custo total da receita${p.temEstimativa ? ' <span class="tag estimativa">com estimativa</span>' : ''}</span><b${p.temEstimativa ? ' class="estimativa"' : ''}>${r(e.total)}</b></div>
+    <div class="econ-row"><span>Custo por pote (porção)</span><b${p.temEstimativa ? ' class="estimativa"' : ''}>${r(e.costPerPortion)}</b></div>
+    <div class="econ-row"><span>Preço sugerido (CMV ${e.cmvTarget}%)</span><b${p.temEstimativa ? ' class="estimativa"' : ''}>${r(e.suggestedPrice)}</b></div>
+    <div class="econ-row"><span>Preço WhatsApp / iFood</span><b>${e.salePrice ? money(e.salePrice) : '—'} / ${p.salePriceIfood ? money(p.salePriceIfood) : '—'}</b></div>
+    ${canalLinha('WhatsApp', p.canais && p.canais.whatsapp, '', p.temEstimativa)}
+    ${canalLinha('iFood', p.canais && p.canais.ifood, p.canais && p.canais.ifood && !p.canais.ifood.descontoConfirmado ? ' <span class="tag orange">hipótese</span>' : '', p.temEstimativa)}
     <div class="econ-row"><span>CMV atual</span><span class="tag ${cls}">${e.cmvNow == null ? '—' : e.cmvNow.toFixed(1).replace('.', ',') + '%'} · ${esc(e.status)}</span></div>
     ${e.incompatible ? '<p class="danger-title">Há ingrediente sem custo ou unidade compatível. Revise a ficha.</p>' : ''}
   </div>`;
@@ -2518,8 +2584,9 @@ function openFicha(id) {
         return `
           <div class="row">
             <div>
-              <div class="name">${esc(x.name)} ${st ? `<span class="${st.cls}">${st.label}</span>` : '<span class="tag">sem marcação hoje</span>'}</div>
-              <div class="min">${esc(x.quantity || 'quantidade não informada')}${x.cost != null ? ` · custo ${money(x.cost)}` : ''}${x.minimum ? ` · mínimo: ${esc(x.minimum)}` : ''} · ${esc(sectorLabel(x.sector))}</div>
+              <div class="name">${esc(x.name)} ${st ? `<span class="${st.cls}">${st.label}</span>` : '<span class="tag">sem marcação hoje</span>'}${x.semQuantidade ? ' <span class="tag orange">sem quantidade</span>' : ''}${x.semCusto ? ' <span class="tag red">sem custo</span>' : ''}${x.custoEstimado ? ' <span class="tag estimativa">preço de mercado (estimativa)</span>' : ''}</div>
+              <div class="min">${esc(x.quantity || 'quantidade não informada')}${x.cost != null ? ` · custo ${x.custoEstimado ? `<span class="estimativa">${money(x.cost)}</span>` : money(x.cost)}` : ''}${x.minimum ? ` · mínimo: ${esc(x.minimum)}` : ''} · ${esc(sectorLabel(x.sector))}</div>
+              ${manager ? `<div class="min${x.custoEstimado ? ' estimativa' : ''}">${x.itemCost > 0 ? `custo atual ${money(x.itemCost)}/${esc(x.itemUnit)}` : 'sem custo registrado'}${x.custoEstimado ? ` · estimativa: ${esc(x.mercadoFonte || 'preço de mercado')} — a compra real substitui` : x.ultimaCompra ? ` · última compra ${fmtDate(x.ultimaCompra.data)}${x.ultimaCompra.fornecedor ? ` · ${esc(x.ultimaCompra.fornecedor)}` : ''} · ${money(x.ultimaCompra.precoUnitario)}/${esc(x.ultimaCompra.unidade)}` : ' · nenhuma compra registrada'}${!x.custoEstimado && x.custoOrigem ? ` · origem: ${esc(x.custoOrigem)}` : ''}</div>` : ''}
             </div>
           </div>`;
       }).join('')
@@ -2529,6 +2596,7 @@ function openFicha(id) {
     `
     ${p.yieldQty ? `<p class="muted">Rende <b>${p.yieldQty} ${esc(p.yieldUnit)}</b>${p.portionQty ? ` · porção de <b>${p.portionQty} ${esc(p.portionUnit)}</b>` : ''}</p>` : ''}
     ${p.notes ? `<p class="muted">${esc(p.notes)}</p>` : ''}
+    ${(p.faltas || []).length ? `<div class="card pad"><div class="name">⚠ Falta abastecer</div>${p.faltas.map((f) => `<div class="min">• ${esc(f)}</div>`).join('')}</div>` : (manager ? '<p><span class="tag green">✓ ficha completa</span></p>' : '')}
     ${economicsPanel(p)}
     <p class="muted">Situação dos ingredientes hoje (pelo checklist):</p>
     ${list}
@@ -2549,6 +2617,13 @@ Object.assign(VIEWS, { fichas: viewFichas });
 Object.assign(ACT, {
   openFicha: (el) => openFicha(el.dataset.id),
 
+  saveIfoodDesconto: async () => {
+    const pct = Number(document.getElementById('ifoodDesconto').value);
+    const confirmado = document.getElementById('ifoodConfirmado').checked;
+    await api('PUT', '/api/admin/fichas/config', { ifoodDescontoPct: pct, confirmado });
+    await loadTab('fichas');
+    render();
+  },
   fichaView: async (el) => {
     S.fichaView = el.dataset.key;
     await loadTab();
