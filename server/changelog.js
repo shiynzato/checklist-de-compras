@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.24.1',
+    date: '2026-12-19',
+    time: '09:46',
+    changes: [
+      'Integração (Muse): consultar e registrar a temperatura da câmara fria (almoço/noite), com a mesma faixa aceita da tela e registro de auditoria.',
+    ],
+  },
+  {
     version: '2.24.0',
     date: '2026-12-19',
     time: '04:10',
