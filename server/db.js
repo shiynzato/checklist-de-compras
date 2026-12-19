@@ -494,6 +494,23 @@ CREATE TABLE IF NOT EXISTS production_plan_items (
   sort_order  INTEGER NOT NULL DEFAULT 0,
   UNIQUE (plan_id, product_id)
 );
+
+-- E-mail de recuperação de senha ("Esqueci minha senha"). Vazio = sem recuperação
+-- por e-mail. Único dentro da empresa para o link ir para a pessoa certa.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX IF NOT EXISTS users_company_email
+  ON users (COALESCE(company_id, ''), lower(email)) WHERE email <> '';
+
+-- Tokens de redefinição de senha: o banco guarda só o hash, validade curta,
+-- uso único (used_at preenchido = já usado ou invalidado por um pedido novo)
+CREATE TABLE IF NOT EXISTS password_resets (
+  token_hash TEXT PRIMARY KEY,
+  user_id    TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at TIMESTAMPTZ NOT NULL,
+  used_at    TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS password_resets_user ON password_resets (user_id);
 `;
 
 function createPool(connectionString, { max = 10 } = {}) {
