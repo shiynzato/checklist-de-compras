@@ -431,6 +431,36 @@ CREATE TABLE IF NOT EXISTS production_plans (
   UNIQUE (company_id, plan_date)
 );
 
+-- Apelidos de item: nome como vem na nota do fornecedor -> item do catálogo (ingrediente da ficha).
+-- Assim a compra lançada com o nome da nota alimenta o custo do ingrediente certo.
+CREATE TABLE IF NOT EXISTS item_aliases (
+  id          TEXT PRIMARY KEY,
+  company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  item_id     TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  alias       TEXT NOT NULL,
+  alias_norm  TEXT NOT NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (company_id, alias_norm)
+);
+CREATE INDEX IF NOT EXISTS item_aliases_item ON item_aliases (item_id);
+
+-- Painel de CMV por canal: preço iFood por prato (sale_price = preço WhatsApp/direto)
+-- e desconto total do iFood da empresa. 23% é só HIPÓTESE inicial até Elvis confirmar o real.
+ALTER TABLE products ADD COLUMN IF NOT EXISTS sale_price_ifood NUMERIC(12,2) NOT NULL DEFAULT 0;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS ifood_discount_pct NUMERIC(6,2) NOT NULL DEFAULT 23;
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS ifood_discount_confirmed BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- Preço médio de mercado (ESTIMATIVA) para ingrediente ainda sem compra registrada.
+-- Vale como custo provisório na ficha/painel, sempre marcado como estimativa, e é
+-- substituído (limpo) quando a compra real entra. Quem lança é o Muse, com fonte e data.
+ALTER TABLE items ADD COLUMN IF NOT EXISTS market_cost NUMERIC(12,4) NOT NULL DEFAULT 0;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS market_cost_source TEXT NOT NULL DEFAULT '';
+ALTER TABLE items ADD COLUMN IF NOT EXISTS market_cost_updated_at TIMESTAMPTZ;
+
+-- Origem do custo atual do item: quando mudou e de onde veio (compra/fornecedor ou ajuste manual)
+ALTER TABLE items ADD COLUMN IF NOT EXISTS cost_updated_at TIMESTAMPTZ;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS cost_source TEXT NOT NULL DEFAULT '';
+
 CREATE TABLE IF NOT EXISTS production_plan_items (
   id          TEXT PRIMARY KEY,
   plan_id     TEXT NOT NULL REFERENCES production_plans(id) ON DELETE CASCADE,
