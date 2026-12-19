@@ -461,6 +461,31 @@ ALTER TABLE items ADD COLUMN IF NOT EXISTS market_cost_updated_at TIMESTAMPTZ;
 ALTER TABLE items ADD COLUMN IF NOT EXISTS cost_updated_at TIMESTAMPTZ;
 ALTER TABLE items ADD COLUMN IF NOT EXISTS cost_source TEXT NOT NULL DEFAULT '';
 
+-- Financeiro (somente administradores): contas a pagar e a receber, com baixa.
+-- paid_at preenchido = pago/recebido. source_ref evita duplicar a mesma conta
+-- (semente inicial, compra a prazo). Vencimento pode ficar vazio (ex.: dívida sem data).
+CREATE TABLE IF NOT EXISTS financial_entries (
+  id             TEXT PRIMARY KEY,
+  company_id     TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  kind           TEXT NOT NULL DEFAULT 'pagar' CHECK (kind IN ('pagar', 'receber')),
+  description    TEXT NOT NULL,
+  counterpart    TEXT NOT NULL DEFAULT '', -- fornecedor (a pagar) ou cliente (a receber)
+  amount         NUMERIC(12,2) NOT NULL CHECK (amount > 0),
+  due_date       DATE,
+  paid_at        DATE,
+  paid_amount    NUMERIC(12,2),
+  payment_method TEXT NOT NULL DEFAULT '',
+  notes          TEXT NOT NULL DEFAULT '',
+  source         TEXT NOT NULL DEFAULT 'manual',
+  source_ref     TEXT NOT NULL DEFAULT '',
+  created_by     TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS financial_entries_company ON financial_entries (company_id, kind, due_date);
+CREATE UNIQUE INDEX IF NOT EXISTS financial_entries_source_ref
+  ON financial_entries (company_id, source_ref) WHERE source_ref <> '';
+
 CREATE TABLE IF NOT EXISTS production_plan_items (
   id          TEXT PRIMARY KEY,
   plan_id     TEXT NOT NULL REFERENCES production_plans(id) ON DELETE CASCADE,
