@@ -91,6 +91,7 @@ function publicUser(u) {
     role: u.role,
     companyId: u.company_id ?? u.companyId ?? null,
     companyName: u.company_name ?? u.companyName ?? null,
+    companySlug: u.company_slug ?? u.companySlug ?? null,
     sectors: Array.isArray(u.sectors) ? u.sectors : parseSectors(u.sectors),
     canBuy: u.role === 'admin' || !!(u.can_buy ?? u.canBuy),
     perms: Array.isArray(u.perms) ? u.perms : parsePerms(u.perms),
@@ -198,14 +199,30 @@ function createApp({ pool }) {
     }
 
     const { rows } = await pool.query(
-      `SELECT u.*, c.active AS company_active, c.name AS company_name
+      `SELECT u.*, c.active AS company_active, c.name AS company_name, c.slug AS company_slug
          FROM users u
          LEFT JOIN companies c ON c.id = u.company_id
-        WHERE u.username = $1 AND ${company ? 'c.slug = $2' : 'u.company_id IS NULL'}`,
+        WHERE u.username = $1${company ? ' AND c.slug = $2' : ''}`,
       company ? [username, company] : [username]
     );
-    const u = rows[0];
-    if (!u || !verifyPassword(password, u.password_hash) || !u.active || (u.company_id && !u.company_active)) {
+    // Sem empresa escolhida (ex.: a lista de empresas não carregou na tela e ficou
+    // "Administrador da plataforma" selecionado), o usuário da loja entra direto na
+    // empresa dele: vale a senha conferida e precisa haver um único cadastro válido.
+    // Se a senha for do administrador da plataforma, ele continua entrando na plataforma.
+    let u = null;
+    if (company) {
+      const r = rows[0];
+      if (r && verifyPassword(password, r.password_hash) && r.active && (!r.company_id || r.company_active)) u = r;
+    } else {
+      const valid = rows.filter(
+        (r) => r.active && (!r.company_id || r.company_active) && verifyPassword(password, r.password_hash)
+      );
+      const platform = valid.filter((r) => !r.company_id);
+      const companyUsers = valid.filter((r) => r.company_id);
+      if (platform.length === 1) u = platform[0];
+      else if (!platform.length && companyUsers.length === 1) u = companyUsers[0];
+    }
+    if (!u) {
       loginFailed(key);
       throw httpError(401, 'Empresa, usuário ou senha inválidos');
     }
