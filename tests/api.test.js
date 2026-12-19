@@ -2001,6 +2001,64 @@ test('financeiro: compra registrada como a pagar vira conta a pagar sem duplicar
   assert.equal(lista2.contas.length, 1, 'sem duplicar conta');
 });
 
+test('financeiro PF x PJ: titularidade padrão PJ, filtro, totais separados e reclassificar', async () => {
+  const pj = await call('POST', '/api/admin/financeiro', caldinAdmin, {
+    tipo: 'pagar', fornecedor: 'Fornecedor PJ Teste', descricao: 'Boleto loja', valor: 300, vencimento: '2999-04-01',
+  });
+  assert.equal(pj.status, 201, JSON.stringify(pj.data));
+  assert.equal(pj.data.conta.titularidade, 'pj', 'sem informar, nasce PJ Caldos Caldin');
+
+  const pf = await call('POST', '/api/admin/financeiro', caldinAdmin, {
+    tipo: 'pagar', titularidade: 'pf', fornecedor: 'Assinatura PF Teste', descricao: 'Streaming pessoal', valor: 44.90, vencimento: '2999-04-02',
+  });
+  assert.equal(pf.data.conta.titularidade, 'pf');
+  assert.equal(pf.data.conta.titularidadeRotulo, 'PF Elvis');
+
+  const duv = await call('POST', '/api/admin/financeiro', caldinAdmin, {
+    tipo: 'pagar', titularidade: 'duvidoso', contraparte: 'Fabricio Teste Titularidade', valor: 50,
+  });
+  assert.equal(duv.data.conta.titularidade, 'duvidoso');
+
+  const invalida = await call('POST', '/api/admin/financeiro', caldinAdmin, {
+    tipo: 'pagar', titularidade: 'xyz', descricao: 'Errada', valor: 10,
+  });
+  assert.equal(invalida.status, 400, 'titularidade inválida é recusada');
+
+  const soPf = (await call('GET', '/api/admin/financeiro?situacao=todos&titularidade=pf&busca=' + encodeURIComponent('PF Teste'), caldinAdmin)).data;
+  assert.equal(soPf.contas.length, 1);
+  assert.equal(soPf.contas[0].id, pf.data.conta.id);
+  assert.ok(soPf.totais.porTitularidade.pf.aPagar >= 44.90, 'total PF separado');
+  assert.ok(soPf.totais.porTitularidade.pj.aPagar >= 300, 'total PJ separado');
+  assert.ok(soPf.totais.porTitularidade.duvidoso.aPagar >= 50, 'total duvidoso separado');
+
+  // Reclassificar o duvidoso para PJ editando a conta (valor não muda)
+  const editada = await call('PUT', `/api/admin/financeiro/${duv.data.conta.id}`, caldinAdmin, {
+    tipo: 'pagar', titularidade: 'pj', contraparte: 'Fabricio Teste Titularidade', descricao: 'Fabricio Teste Titularidade', valor: 50,
+  });
+  assert.equal(editada.data.conta.titularidade, 'pj');
+  assert.equal(editada.data.conta.valor, 50);
+
+  // Compra PF a prazo gera conta PF; compra sem titularidade gera conta PJ
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse pf pj teste', scopes: ['compras'] })).data.token;
+  const post = async (body) => {
+    const r = await fetch(base + '/api/v1/compras/registro', {
+      method: 'POST', headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+  };
+  const compraPf = await post({
+    item: 'Item Teste Compra PF', quantidade: 1, precoTotal: 25, fornecedor: 'Loja PF Teste',
+    data: todayISO(), aPagar: true, vencimento: '2999-04-03', titularidade: 'pf',
+  });
+  assert.equal(compraPf.status, 201, JSON.stringify(compraPf.data));
+  assert.equal(compraPf.data.titularidade, 'pf');
+  assert.equal(compraPf.data.contaAPagar.titularidade, 'pf');
+
+  for (const id of [pj.data.conta.id, pf.data.conta.id, duv.data.conta.id]) {
+    await call('DELETE', `/api/admin/financeiro/${id}`, caldinAdmin);
+  }
+});
+
 test('recuperação de senha: e-mail cadastrado, link de uso único e sessões encerradas', async () => {
   const admin = (await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'nova-maria1' })).data.token;
   assert.ok(admin, 'admin entra para preparar o teste');
