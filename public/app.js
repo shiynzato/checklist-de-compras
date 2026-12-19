@@ -49,6 +49,11 @@ const ACTION_LABELS = {
   empresa_desativada: 'Desativou empresa',
   senha_redefinida_plataforma: 'Redefiniu senha (plataforma)',
   temperatura_ajustada: 'Ajustou temperatura de dia anterior',
+  conta_criada: 'Lançou conta no Financeiro',
+  conta_editada: 'Editou conta do Financeiro',
+  conta_baixa: 'Deu baixa em conta (pago/recebido)',
+  conta_baixa_desfeita: 'Desfez baixa de conta',
+  conta_excluida: 'Excluiu conta do Financeiro',
 };
 
 // ---------- estado ----------
@@ -101,6 +106,8 @@ const S = {
   presencaReport: null,
   freelancersAdmin: null,
   about: null, // administrador: versão e histórico
+  financeiro: null, // administrador: contas a pagar e a receber
+  finFilter: { tipo: 'todos', situacao: 'pendentes', busca: '' },
   version: null, // versão mostrada na tela de entrada
 };
 try {
@@ -267,6 +274,10 @@ async function loadTab(tab = S.tab) {
     case 'platform':
       S.companies = (await api('GET', '/api/platform/companies')).companies;
       break;
+    case 'financeiro':
+      // Somente administradores: a API recusa os demais papéis
+      S.financeiro = await api('GET', '/api/admin/financeiro?situacao=todos');
+      break;
     default:
       break;
   }
@@ -305,7 +316,7 @@ function tabsFor(user) {
   if (hasPerm('itens', user)) tabs.push(['items', 'Itens', '🧩']);
   if (hasPerm('relatorios', user)) tabs.push(['reports', 'Relatórios', '📊']);
   if (user.role === 'admin') {
-    tabs.push(['questionarios', 'Questionários', '📝'], ['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
+    tabs.push(['financeiro', 'Financeiro', '💰'], ['questionarios', 'Questionários', '📝'], ['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
   }
   tabs.push(['account', 'Conta', '👤']);
   return tabs;
@@ -687,7 +698,7 @@ function viewIntegrations() {
   const d = S.integrations;
   if (!d) return '';
   const lista = d.integrations || [];
-  const nomes = { compras: 'compras', checklist: 'checklist', presenca: 'presença (só leitura)', tarefas: 'tarefas' };
+  const nomes = { compras: 'compras', checklist: 'checklist', presenca: 'presença (só leitura)', tarefas: 'tarefas', financeiro: 'financeiro (contas a pagar e a receber)' };
   return `
   <section class="card pad">
     <h3>Integrações (Muse)</h3>
@@ -814,6 +825,7 @@ const HOWTO = {
   presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas.',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
+  financeiro: 'Contas a pagar e a receber, só para administradores. Toque em ✓ para dar baixa quando pagar ou receber (informe a data), e em ✎ para editar. Vencidas aparecem em vermelho. Use os filtros para ver pendentes, vencidas ou pagas.',
   account: 'Aqui você troca a sua senha. Se tiver dúvida sobre o sistema, procure o administrador.',
 };
 
@@ -1081,6 +1093,7 @@ const ACT = {
         <legend>Áreas liberadas</legend>
         <label class="chk"><input type="checkbox" name="scopes" value="compras" checked> Compras (criar pedidos e dar baixa)</label>
         <label class="chk"><input type="checkbox" name="scopes" value="checklist"> Checklist (marcar tem ou comprar)</label>
+        <label class="chk"><input type="checkbox" name="scopes" value="financeiro"> Financeiro (contas a pagar e a receber)</label>
         <label class="chk"><input type="checkbox" name="scopes" value="presenca"> Presença (só consultar quem está e quem faltou)</label>
         <label class="chk"><input type="checkbox" name="scopes" value="tarefas"> Tarefas (criar nova tarefa)</label>
       </fieldset>
@@ -4003,6 +4016,198 @@ Object.assign(ACT, {
     await loadTab();
     render();
   },
+});
+
+
+// ================= financeiro (somente administradores) =================
+// Contas a pagar e a receber com baixa. A aba só existe para admin e a API recusa
+// supervisor/funcionário: funcionário comum não vê valores nem a aba.
+const finMoney = (v) => `R$ ${Number(v || 0).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const FIN_SIT = {
+  vencido: ['vencido', 'red'],
+  vence_hoje: ['vence hoje', 'orange'],
+  a_vencer: ['a vencer', ''],
+  sem_vencimento: ['sem vencimento', 'orange'],
+  pago: ['pago', 'green'],
+  recebido: ['recebido', 'green'],
+};
+
+function finFiltered() {
+  const d = S.financeiro;
+  if (!d) return [];
+  const f = S.finFilter;
+  let list = d.contas || [];
+  if (f.tipo === 'pagar' || f.tipo === 'receber') list = list.filter((c) => c.tipo === f.tipo);
+  if (f.situacao === 'pendentes') list = list.filter((c) => !c.pagoEm);
+  else if (f.situacao === 'vencidos') list = list.filter((c) => c.situacao === 'vencido');
+  else if (f.situacao === 'a_vencer') list = list.filter((c) => ['a_vencer', 'vence_hoje', 'sem_vencimento'].includes(c.situacao));
+  else if (f.situacao === 'pagos') list = list.filter((c) => !!c.pagoEm);
+  const q = normText(f.busca || '');
+  if (q) list = list.filter((c) => normText(`${c.descricao} ${c.contraparte}`).includes(q));
+  return list;
+}
+
+function finRow(c) {
+  const [sitLabel, sitClass] = FIN_SIT[c.situacao] || [c.situacao, ''];
+  const titulo = c.contraparte || c.descricao;
+  const detalhe = c.contraparte && c.descricao !== c.contraparte ? c.descricao : '';
+  return `
+  <article class="item compact list-row fin-row ${c.situacao === 'vencido' ? 'fin-vencido' : ''} ${c.pagoEm ? 'fin-pago' : ''}">
+    <div class="name">${esc(titulo)} <span class="tag ${sitClass}">${sitLabel}</span>
+      <span class="tag">${c.tipo === 'receber' ? 'a receber' : 'a pagar'}</span></div>
+    <div class="btns fin-btns">
+      <span class="fin-valor">${finMoney(c.valor)}</span>
+      ${c.pagoEm
+        ? `<button class="btn icon-btn square-btn" data-act="finUndo" data-id="${c.id}" title="Desfazer baixa" aria-label="Desfazer baixa">↩</button>`
+        : `<button class="btn ok icon-btn square-btn" data-act="finBaixa" data-id="${c.id}" title="Dar baixa (${c.tipo === 'receber' ? 'recebido' : 'pago'})" aria-label="Dar baixa">✓</button>`}
+      <button class="btn icon-btn square-btn" data-act="finEdit" data-id="${c.id}" title="Editar conta" aria-label="Editar conta">✎</button>
+    </div>
+    <div class="who fin-meta">${detalhe ? `${esc(detalhe)} · ` : ''}${c.vencimento ? `vence ${fmtDate(c.vencimento)}` : 'sem vencimento'}${c.pagoEm ? ` · ${c.tipo === 'receber' ? 'recebido' : 'pago'} em ${fmtDate(c.pagoEm)}${c.valorPago != null && c.valorPago !== c.valor ? ` (${finMoney(c.valorPago)})` : ''}${c.formaPagamento ? ` · ${esc(c.formaPagamento)}` : ''}` : ''}${c.observacoes ? ` · ${esc(c.observacoes)}` : ''}</div>
+  </article>`;
+}
+
+function viewFinanceiro() {
+  if (S.user.role !== 'admin') return '<div class="card pad center">Financeiro só para administradores.</div>';
+  const d = S.financeiro;
+  if (!d) return '<p class="muted pad">Carregando financeiro…</p>';
+  const t = d.totais || {};
+  const f = S.finFilter;
+  const list = finFiltered();
+  const seg = (group, opts) => `<div class="seg">${opts.map(([key, label]) =>
+    `<button class="${f[group] === key ? 'on' : ''}" data-act="finFilter" data-group="${group}" data-key="${key}">${label}</button>`).join('')}</div>`;
+  return `
+  <div class="row-between pad-top">
+    <h2>Financeiro</h2>
+    <button class="btn primary small" data-act="finNew">+ Nova conta</button>
+  </div>
+  <p class="muted">Contas a pagar e a receber. Só administradores veem esta aba. Toque em ✓ para dar baixa.</p>
+  <div class="fin-totais">
+    <div class="card fin-total"><span>A pagar</span><b>${finMoney(t.aPagar)}</b><small>${t.aPagarQtd || 0} conta(s)</small></div>
+    <div class="card fin-total ${t.vencidoPagar > 0 ? 'alert' : ''}"><span>Vencido</span><b>${finMoney(t.vencidoPagar)}</b><small>${t.vencidoPagarQtd || 0} conta(s)</small></div>
+    <div class="card fin-total"><span>Pago no mês</span><b>${finMoney(t.pagoMes)}</b><small>${esc(t.mes || '')}</small></div>
+    <div class="card fin-total"><span>A receber</span><b>${finMoney(t.aReceber)}</b><small>${t.aReceberQtd || 0} conta(s)</small></div>
+    <div class="card fin-total"><span>Recebido no mês</span><b>${finMoney(t.recebidoMes)}</b><small>${esc(t.mes || '')}</small></div>
+  </div>
+  ${seg('tipo', [['todos', 'Todas'], ['pagar', 'A pagar'], ['receber', 'A receber']])}
+  ${seg('situacao', [['pendentes', 'Pendentes'], ['vencidos', 'Vencidos'], ['a_vencer', 'A vencer'], ['pagos', 'Pagos'], ['todos', 'Todas']])}
+  <div class="search-box"><input id="finSearch" type="search" placeholder="Buscar fornecedor, cliente ou descrição…" value="${esc(f.busca || '')}"></div>
+  <section class="group">
+    <h3>Contas <span>${list.length}</span></h3>
+    ${list.length ? list.map(finRow).join('') : '<div class="card pad center">Nenhuma conta neste filtro.</div>'}
+  </section>`;
+}
+
+function finForm(c) {
+  const v = c || { tipo: 'pagar', descricao: '', contraparte: '', valor: '', vencimento: '', pagoEm: '', valorPago: '', formaPagamento: '', observacoes: '' };
+  return `
+    <label>Tipo
+      <select name="tipo">
+        <option value="pagar" ${v.tipo === 'pagar' ? 'selected' : ''}>A pagar (fornecedor)</option>
+        <option value="receber" ${v.tipo === 'receber' ? 'selected' : ''}>A receber (cliente)</option>
+      </select>
+    </label>
+    <label>Fornecedor / cliente
+      <input name="contraparte" maxlength="150" value="${esc(v.contraparte || '')}" placeholder="ex.: SPAL, Bello Alimentos">
+    </label>
+    <label>Descrição
+      <input name="descricao" maxlength="200" value="${esc(v.descricao || '')}" placeholder="ex.: Boleto Coca-Cola, aluguel">
+    </label>
+    <label>Valor (R$)
+      <input name="valor" inputmode="decimal" required value="${v.valor === '' ? '' : esc(String(v.valor).replace('.', ','))}" placeholder="ex.: 685,84">
+    </label>
+    <label>Vencimento (deixe vazio se não tiver data)
+      <input name="vencimento" type="date" value="${esc(v.vencimento || '')}">
+    </label>
+    <label>Observações
+      <input name="observacoes" maxlength="500" value="${esc(v.observacoes || '')}">
+    </label>
+    ${c ? `<button type="button" class="btn danger small" data-act="finDelete" data-id="${c.id}">✕ Excluir esta conta</button>` : ''}`;
+}
+
+function finBody(fd) {
+  return {
+    tipo: fd.get('tipo'),
+    contraparte: fd.get('contraparte'),
+    descricao: fd.get('descricao'),
+    valor: fd.get('valor'),
+    vencimento: fd.get('vencimento') || null,
+    observacoes: fd.get('observacoes'),
+  };
+}
+
+async function finReload() {
+  S.financeiro = await api('GET', '/api/admin/financeiro?situacao=todos');
+}
+
+Object.assign(VIEWS, { financeiro: viewFinanceiro });
+Object.assign(ACT, {
+  finFilter: (el) => { S.finFilter[el.dataset.group] = el.dataset.key; render(); },
+  finNew: () => {
+    openModal('Nova conta', finForm(null), async (fd) => {
+      await api('POST', '/api/admin/financeiro', finBody(fd));
+      await finReload();
+    }, 'Lançar conta');
+  },
+  finEdit: (el) => {
+    const c = (S.financeiro?.contas || []).find((x) => x.id === el.dataset.id);
+    if (!c) return;
+    openModal('Editar conta', finForm(c), async (fd) => {
+      await api('PUT', `/api/admin/financeiro/${c.id}`, {
+        ...finBody(fd),
+        pagoEm: c.pagoEm || null, valorPago: c.valorPago, formaPagamento: c.formaPagamento,
+      });
+      await finReload();
+    });
+  },
+  finDelete: async (el) => {
+    if (!confirm('Excluir esta conta do Financeiro? Não dá para desfazer.')) return;
+    await api('DELETE', `/api/admin/financeiro/${el.dataset.id}`);
+    closeModal();
+    await finReload();
+    toast('Conta excluída');
+    render();
+  },
+  finBaixa: (el) => {
+    const c = (S.financeiro?.contas || []).find((x) => x.id === el.dataset.id);
+    if (!c) return;
+    const verbo = c.tipo === 'receber' ? 'recebido' : 'pago';
+    openModal(`Dar baixa — ${c.contraparte || c.descricao}`, `
+      <p class="muted">Valor da conta: <b>${finMoney(c.valor)}</b>${c.vencimento ? ` · vence ${fmtDate(c.vencimento)}` : ''}</p>
+      <label>Data em que foi ${verbo}
+        <input name="pagoEm" type="date" required value="${todayISO()}">
+      </label>
+      <label>Valor ${verbo} (R$)
+        <input name="valorPago" inputmode="decimal" required value="${esc(String(c.valor).replace('.', ','))}">
+      </label>
+      <label>Forma de pagamento
+        <select name="formaPagamento">
+          <option value="">Não informar</option>
+          ${['Pix', 'Boleto', 'Dinheiro', 'Cartão', 'Transferência'].map((x) => `<option value="${x}">${x}</option>`).join('')}
+        </select>
+      </label>`, async (fd) => {
+      await api('POST', `/api/admin/financeiro/${c.id}/baixa`, {
+        pagoEm: fd.get('pagoEm'), valorPago: fd.get('valorPago'), formaPagamento: fd.get('formaPagamento'),
+      });
+      await finReload();
+    }, `Marcar ${verbo} ✓`);
+  },
+  finUndo: async (el) => {
+    if (!confirm('Desfazer a baixa? A conta volta a ficar pendente.')) return;
+    await api('POST', `/api/admin/financeiro/${el.dataset.id}/desfazer-baixa`, {});
+    await finReload();
+    toast('Baixa desfeita');
+    render();
+  },
+});
+
+// Busca do Financeiro: filtra sem recarregar a tela inteira a cada letra
+document.addEventListener('input', (e) => {
+  if (e.target.id !== 'finSearch') return;
+  S.finFilter.busca = e.target.value;
+  const pos = e.target.selectionStart;
+  render();
+  const input = document.querySelector('#finSearch');
+  if (input) { input.focus(); input.setSelectionRange(pos, pos); }
 });
 
 // ---------- início ----------
