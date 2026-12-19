@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.29.1',
+    date: '2026-12-19',
+    time: '18:25',
+    changes: [
+      'Editar conta do Financeiro também pela integração (Muse): corrigir descrição, fornecedor/cliente, valor, vencimento e titularidade de conta já lançada, mudando só o campo enviado e sem apagar a baixa já dada. Na tela, o ✎ de cada conta continua só para administradores (Elvis e Anney), e toda edição fica registrada nos Registros com o antes e o depois.',
+      'Corrigida a grafia do fornecedor de macarrão nas duas contas em aberto: Comercial Daiji (saldo de R$ 1.322,50 e R$ 420,00 de 19/12). Nenhum valor foi alterado.',
+    ],
+  },
+  {
     version: '2.29.0',
     date: '2026-12-19',
     time: '17:48',
