@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.25.0',
+    date: '2026-12-19',
+    time: '09:54',
+    changes: [
+      'Produção de amanhã: monte os pratos das fichas técnicas com as quantidades e veja a lista total de ingredientes cruzada com o estoque (✓ tem, ✕ falta, abaixo do mínimo).',
+      'As faltas da produção viram tarefas para os responsáveis escolhidos e/ou pedidos de compra, uma única vez por produção.',
+      'Ficha técnica mostra a margem por pote; integração (Muse) consulta e cria fichas e monta/consulta a produção.',
+    ],
+  },
+  {
     version: '2.24.1',
     date: '2026-12-19',
     time: '09:46',
