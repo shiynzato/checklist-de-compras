@@ -11,9 +11,10 @@ const { tempStatus, recordTemp, isValidDate } = require('./camara');
 const { loadFichas, createFicha, updateFicha, mergeFichaIngredients, setIfoodDiscount } = require('./fichas');
 const { loadProduction, upsertProduction, generateActions } = require('./producao');
 const { addDays } = require('./tasks');
+const { createEntry, listEntries, settleEntry, unsettleEntry, findPendingEntry, entryJson } = require('./financeiro');
 
 // compras e checklist: lançar e dar baixa. presenca: só leitura. tarefas: criar tarefa.
-const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas'];
+const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function httpErr(status, msg) {
@@ -56,6 +57,15 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
 
   const needScope = (scope) => (req, res, next) => {
     if (!req.integration.scopes.includes(scope)) throw httpErr(403, `Esta chave não tem permissão de ${scope}`);
+    next();
+  };
+
+  // Financeiro da integração: escopo "financeiro" ou "compras" (a chave atual do Muse,
+  // criada pelo administrador com compras, já lança compra a prazo que vira conta a pagar).
+  const needFinanceiro = (req, res, next) => {
+    if (!req.integration.scopes.includes('financeiro') && !req.integration.scopes.includes('compras')) {
+      throw httpErr(403, 'Esta chave não tem permissão de financeiro');
+    }
     next();
   };
 
@@ -519,6 +529,63 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     });
     await audit(actor, 'producao_acoes', `${r.data} (via integração): ${r.tarefasCriadas} tarefa(s), ${r.comprasCriadas} compra(s)`);
     res.json({ ok: true, ...r });
+  });
+
+
+  // ----- financeiro (contas a pagar e a receber): lançar, dar baixa, listar pendentes -----
+  // Só a integração e os administradores enxergam; funcionário/supervisor não têm acesso.
+  app.get('/api/v1/financeiro', apiKeyAuth, needFinanceiro, async (req, res) => {
+    const data = await listEntries(pool, req.integration.actor.companyId, {
+      today: todayISO(), tipo: req.query.tipo,
+      situacao: req.query.situacao || 'pendentes', busca: req.query.busca, mes: req.query.mes,
+    });
+    res.json({ hoje: data.hoje, totais: data.totais, contas: data.contas });
+  });
+
+  // Lança uma conta (boleto etc.). Com "referencia", relançar a mesma conta não duplica.
+  app.post('/api/v1/financeiro/contas', apiKeyAuth, needFinanceiro, async (req, res) => {
+    const actor = req.integration.actor;
+    const { entry, jaExistia } = await createEntry(pool, {
+      companyId: actor.companyId, actorId: actor.id,
+      body: { ...req.body, origem: req.body.origem || 'integracao' },
+    });
+    if (!jaExistia) {
+      await audit(actor, 'conta_criada', `${entry.kind === 'receber' ? 'A receber' : 'A pagar'}: ${entry.counterpart || entry.description} R$ ${Number(entry.amount).toFixed(2)}${entry.due_date ? ` · vence ${entry.due_date}` : ''} (via integração)`);
+    }
+    res.status(jaExistia ? 200 : 201).json({ ok: true, jaExistia, conta: entryJson(entry, todayISO()) });
+  });
+
+  // Baixa pelo id ou pelo nome (fornecedor/descrição) da conta pendente: {"conta":"SPAL","data":"2026-12-19"}
+  // ou {"contaId":"...","valorPago":685.84,"formaPagamento":"Pix"}. Ambíguo devolve as opções.
+  app.post('/api/v1/financeiro/baixa', apiKeyAuth, needFinanceiro, async (req, res) => {
+    const actor = req.integration.actor;
+    let id = req.body.contaId || req.body.id;
+    if (!id) {
+      const achada = await findPendingEntry(pool, actor.companyId, req.body.conta || req.body.fornecedor || req.body.descricao, req.body.valor ?? req.body.valorPago);
+      // Valor informado ajuda a escolher entre contas do mesmo fornecedor
+      id = achada.id;
+    }
+    const entry = await settleEntry(pool, {
+      companyId: actor.companyId, id, body: req.body || {}, today: todayISO(),
+    });
+    await audit(actor, 'conta_baixa', `${entry.kind === 'receber' ? 'Recebido' : 'Pago'}: ${entry.counterpart || entry.description} R$ ${Number(entry.paid_amount).toFixed(2)} em ${entry.paid_at} (via integração)`);
+    res.json({ ok: true, conta: entryJson(entry, todayISO()) });
+  });
+
+  app.post('/api/v1/financeiro/:id/baixa', apiKeyAuth, needFinanceiro, async (req, res) => {
+    const actor = req.integration.actor;
+    const entry = await settleEntry(pool, {
+      companyId: actor.companyId, id: req.params.id, body: req.body || {}, today: todayISO(),
+    });
+    await audit(actor, 'conta_baixa', `${entry.kind === 'receber' ? 'Recebido' : 'Pago'}: ${entry.counterpart || entry.description} R$ ${Number(entry.paid_amount).toFixed(2)} em ${entry.paid_at} (via integração)`);
+    res.json({ ok: true, conta: entryJson(entry, todayISO()) });
+  });
+
+  app.post('/api/v1/financeiro/:id/desfazer-baixa', apiKeyAuth, needFinanceiro, async (req, res) => {
+    const actor = req.integration.actor;
+    const entry = await unsettleEntry(pool, { companyId: actor.companyId, id: req.params.id });
+    await audit(actor, 'conta_baixa_desfeita', `${entry.counterpart || entry.description} (via integração)`);
+    res.json({ ok: true, conta: entryJson(entry, todayISO()) });
   });
 
   // ----- presença (somente leitura): quem está e quem faltou, em um dia ou em um período -----
