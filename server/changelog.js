@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.27.2',
+    date: '2026-12-19',
+    time: '13:32',
+    changes: [
+      'Financeiro: fonte dos valores nos cartões de totais menor e automática conforme o tamanho do valor, para caber dentro do cartão no celular sem vazar nem sobrepor o vizinho (vale também para A receber, Recebido no mês e valores grandes nas linhas de conta).',
+    ],
+  },
+  {
     version: '2.27.1',
     date: '2026-12-19',
     time: '13:28',
