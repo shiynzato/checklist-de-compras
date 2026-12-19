@@ -28,6 +28,8 @@ const { registerNoticeRoutes } = require('./avisos');
 const { registerPresencaRoutes, readPhoto, cleanTime } = require('./presenca');
 const { registerCamaraRoutes } = require('./camara');
 const { registerFinanceiroRoutes } = require('./financeiro');
+const { createMailer } = require('./mailer');
+const { registerSenhaRoutes, cleanEmail } = require('./senha');
 const { UNITS } = require('./custos');
 const { adjustStock, registerPurchase, parseNum } = require('./estoque');
 const { parsePerms, cleanPerms, hasPerm } = require('./permissions');
@@ -95,6 +97,7 @@ function publicUser(u) {
     sectors: Array.isArray(u.sectors) ? u.sectors : parseSectors(u.sectors),
     canBuy: u.role === 'admin' || !!(u.can_buy ?? u.canBuy),
     perms: Array.isArray(u.perms) ? u.perms : parsePerms(u.perms),
+    email: u.email || '',
   };
 }
 
@@ -121,7 +124,7 @@ function visibility(user, params, alias = 'i') {
   return `(${alias}.assigned_user_id = $${pUser} OR (${alias}.assigned_user_id IS NULL AND ${alias}.sector = ANY($${pSectors}::text[])))`;
 }
 
-function createApp({ pool }) {
+function createApp({ pool, mailer = createMailer() }) {
   const app = express();
   // Foto comprimida no celular pode chegar a ~400 KB em base64; o limite precisa cobrir isso
   app.set('trust proxy', 1); // o Render fica na frente do app: o endereço real vem no cabeçalho do proxy
@@ -134,7 +137,7 @@ function createApp({ pool }) {
     const token = header.startsWith('Bearer ') ? header.slice(7).trim() : '';
     if (!token) throw httpError(401, 'Não autenticado');
     const { rows } = await pool.query(
-      `SELECT u.id, u.company_id, u.username, u.name, u.role, u.sectors, u.can_buy, u.active, u.perms,
+      `SELECT u.id, u.company_id, u.username, u.name, u.role, u.sectors, u.can_buy, u.active, u.perms, u.email,
               c.name AS company_name, c.active AS company_active
          FROM sessions s
          JOIN users u ON u.id = s.user_id
@@ -155,6 +158,7 @@ function createApp({ pool }) {
       sectors: parseSectors(r.sectors),
       canBuy: r.role === 'admin' || !!r.can_buy,
       perms: parsePerms(r.perms),
+      email: r.email || '',
       companyName: r.company_name,
       token,
     };
@@ -185,7 +189,9 @@ function createApp({ pool }) {
   // Lista pública para a tela de entrada: só nome e código das empresas ativas
   app.get('/api/companies', async (req, res) => {
     const { rows } = await pool.query('SELECT name, slug FROM companies WHERE active ORDER BY name');
-    res.json({ companies: rows, version: APP_VERSION });
+    // passwordRecovery: a tela de entrada só oferece "Esqueci minha senha" com
+    // envio de e-mail configurado no servidor; sem isso, avisa honestamente
+    res.json({ companies: rows, version: APP_VERSION, passwordRecovery: !!mailer.configured });
   });
 
   app.post('/api/login', async (req, res) => {
@@ -772,6 +778,7 @@ function createApp({ pool }) {
     active: r.active,
     address: r.address || '',
     phone: r.phone || '',
+    email: r.email || '',
     shiftIn: r.shift_in || '',
     shiftOut: r.shift_out || '',
     hasPhoto: !!r.has_photo,
@@ -780,7 +787,7 @@ function createApp({ pool }) {
   // Supervisor pode ver a lista (para atribuir tarefas), mas só o administrador cria ou edita usuários
   app.get('/api/admin/users', auth, requireRole(...SEES_ALL), async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT id, username, name, role, sectors, can_buy, perms, active, address, phone, shift_in, shift_out, (photo <> '') AS has_photo
+      `SELECT id, username, name, role, sectors, can_buy, perms, active, address, phone, email, shift_in, shift_out, (photo <> '') AS has_photo
          FROM users WHERE company_id = $1 AND role IN ('admin','supervisor','user') ORDER BY name`,
       [req.user.companyId]
     );
@@ -793,6 +800,7 @@ function createApp({ pool }) {
     const sectors = Array.isArray(body.sectors) ? body.sectors.filter((s) => SECTOR_KEYS.includes(s)) : [];
     const canBuy = !!body.canBuy;
     const address = String(body.address || '').trim().slice(0, 200);
+    const email = cleanEmail(body.email); // e-mail de recuperação de senha (opcional)
     // Celular só com números (DDD + número). Vazio é permitido.
     const phone = String(body.phone || '').replace(/\D/g, '');
     if (!name) throw httpError(400, 'Informe o nome');
@@ -804,7 +812,7 @@ function createApp({ pool }) {
     const shiftOut = cleanTime(body.shiftOut);
     // Só supervisor tem permissões escolhidas; administrador tem tudo e funcionário nenhuma
     const perms = role === 'supervisor' ? cleanPerms(body.perms).join(',') : '';
-    const out = { name, role, sectors: sectors.join(','), canBuy, address, phone, shiftIn, shiftOut, photo, perms };
+    const out = { name, role, sectors: sectors.join(','), canBuy, address, phone, email, shiftIn, shiftOut, photo, perms };
     if (creating) {
       out.username = String(body.username || '').trim().toLowerCase();
       if (!USERNAME_RE.test(out.username)) {
@@ -824,14 +832,18 @@ function createApp({ pool }) {
     const v = validateUser(req.body, { creating: true });
     try {
       const { rows } = await pool.query(
-        `INSERT INTO users (id, company_id, username, name, password_hash, role, sectors, can_buy, address, phone, shift_in, shift_out, photo, photo_consent_at, perms)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, CASE WHEN $13 = '' THEN NULL ELSE now() END, $14) RETURNING id`,
-        [newId(), req.user.companyId, v.username, v.name, v.passwordHash, v.role, v.sectors, v.canBuy, v.address, v.phone, v.shiftIn, v.shiftOut, v.photo.photo, v.perms]
+        `INSERT INTO users (id, company_id, username, name, password_hash, role, sectors, can_buy, address, phone, shift_in, shift_out, photo, photo_consent_at, perms, email)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13, CASE WHEN $13 = '' THEN NULL ELSE now() END, $14, $15) RETURNING id`,
+        [newId(), req.user.companyId, v.username, v.name, v.passwordHash, v.role, v.sectors, v.canBuy, v.address, v.phone, v.shiftIn, v.shiftOut, v.photo.photo, v.perms, v.email]
       );
       await audit(req.user, 'usuario_criado', v.username);
       res.status(201).json({ id: rows[0].id });
     } catch (err) {
-      if (err.code === '23505') throw httpError(409, 'Já existe um usuário com esse nome nesta empresa');
+      if (err.code === '23505') {
+        throw httpError(409, err.constraint === 'users_company_email'
+          ? 'Este e-mail já está cadastrado para outra pessoa nesta empresa'
+          : 'Já existe um usuário com esse nome nesta empresa');
+      }
       throw err;
     }
   });
@@ -843,17 +855,23 @@ function createApp({ pool }) {
     if (isSelf && (!active || v.role !== 'admin')) {
       throw httpError(400, 'Você não pode desativar nem remover o próprio acesso de administrador');
     }
-    const { rowCount } = await pool.query(
-      `UPDATE users SET name=$1, role=$2, sectors=$3, can_buy=$4, active=$5,
-                        password_hash = COALESCE($6, password_hash),
-                        address = $9, phone = $10,
-                        shift_in = $13, shift_out = $14,
-                        photo = CASE WHEN $11 THEN $12 ELSE photo END,
-                        photo_consent_at = CASE WHEN $11 THEN (CASE WHEN $12 = '' THEN NULL ELSE now() END) ELSE photo_consent_at END,
-                        perms = $15
-        WHERE id=$7 AND company_id=$8 AND role IN ('admin','supervisor','user')`,
-      [v.name, v.role, v.sectors, v.canBuy, active, v.passwordHash || null, req.params.id, req.user.companyId, v.address, v.phone, v.photo.set, v.photo.photo, v.shiftIn, v.shiftOut, v.perms]
-    );
+    let rowCount;
+    try {
+      ({ rowCount } = await pool.query(
+        `UPDATE users SET name=$1, role=$2, sectors=$3, can_buy=$4, active=$5,
+                          password_hash = COALESCE($6, password_hash),
+                          address = $9, phone = $10,
+                          shift_in = $13, shift_out = $14,
+                          photo = CASE WHEN $11 THEN $12 ELSE photo END,
+                          photo_consent_at = CASE WHEN $11 THEN (CASE WHEN $12 = '' THEN NULL ELSE now() END) ELSE photo_consent_at END,
+                          perms = $15, email = $16
+          WHERE id=$7 AND company_id=$8 AND role IN ('admin','supervisor','user')`,
+        [v.name, v.role, v.sectors, v.canBuy, active, v.passwordHash || null, req.params.id, req.user.companyId, v.address, v.phone, v.photo.set, v.photo.photo, v.shiftIn, v.shiftOut, v.perms, v.email]
+      ));
+    } catch (err) {
+      if (err.code === '23505') throw httpError(409, 'Este e-mail já está cadastrado para outra pessoa nesta empresa');
+      throw err;
+    }
     if (!rowCount) throw httpError(404, 'Usuário não encontrado');
     if (v.passwordHash) {
       await pool.query('DELETE FROM sessions WHERE user_id = $1', [req.params.id]);
@@ -963,6 +981,9 @@ function createApp({ pool }) {
 
   // ---------- financeiro (somente administradores): contas a pagar e a receber ----------
   registerFinanceiroRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
+
+  // ---------- recuperação de senha por e-mail ("Esqueci minha senha") ----------
+  registerSenhaRoutes(app, { pool, auth, audit, mailer });
 
   // ---------- aba Sobre (administrador): versão e histórico de alterações ----------
   app.get('/api/about', auth, requireRole('admin'), (req, res) => {
