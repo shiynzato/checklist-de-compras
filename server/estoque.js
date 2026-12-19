@@ -303,7 +303,12 @@ async function priceHistory(pool, companyId, itemName, limit = 20) {
 // Não mexe no custo real: a ficha usa a estimativa só enquanto não houver compra,
 // e a compra real limpa a estimativa. Fonte e data são obrigatórias (nada de preço inventado).
 async function setMarketPrice(pool, { companyId, body }) {
-  const { item } = await ensureItem(pool, companyId, body, { create: false });
+  let { item } = await ensureItem(pool, companyId, body, { create: false });
+  const unidadePedida = UNITS.includes(body.unidade || body.unit) ? (body.unidade || body.unit) : item.unit;
+  if ((body.corrigirUnidade === true || body.unidadeNova) && unidadePedida !== item.unit) {
+    await updateItemUnit(pool, { companyId, body: { item: item.name, unidadeNova: body.unidadeNova || unidadePedida } });
+    item = (await ensureItem(pool, companyId, { item: item.name }, { create: false })).item;
+  }
   const preco = parseNum(body.precoMercado ?? body.precoUnitario ?? body.preco ?? body.valor);
   if (!(preco > 0)) throw httpErr(400, 'Informe o preço médio de mercado (maior que zero)');
   const fonte = String(body.fonte || body.source || '').trim().slice(0, 200);
@@ -334,4 +339,99 @@ async function setMarketPrice(pool, { companyId, body }) {
   };
 }
 
-module.exports = { parseNum, ensureItem, registerPurchase, adjustStock, listStock, priceHistory, priceStats, itemSummary, normalizeName, findByAlias, saveAlias, listAliases, setMarketPrice };
+
+// Corrige a unidade de medida de um item (ex.: cadastrado como "unidade" mas comprado por kg).
+// Só troca sem conversão quando estoque, mínimo e custos estão zerados; com saldo/custo,
+// converte dentro da mesma família e recusa troca entre famílias para não quebrar os números.
+async function updateItemUnit(pool, { companyId, body }) {
+  const { item } = await ensureItem(pool, companyId, body, { create: false });
+  const nova = body.unidadeNova || body.novaUnidade || body.unidade || body.unit;
+  if (!UNITS.includes(nova)) throw httpErr(400, `Unidade inválida: ${nova || '(vazia)'}`);
+  if (nova === item.unit) return { nome: item.name, unidade: item.unit, unidadeAnterior: item.unit, alterado: false, estoque: Number(item.stock_qty || 0) };
+  const fatorQtd = convert(1, item.unit, nova); // quantidade na unidade nova por 1 da antiga
+  const temNumeros = Number(item.stock_qty || 0) > 0 || Number(item.stock_min || 0) > 0
+    || Number(item.cost || 0) > 0 || Number(item.market_cost || 0) > 0;
+  if (fatorQtd == null && temNumeros) {
+    throw httpErr(400, `${item.name} tem estoque/custo em ${item.unit}; trocar para ${nova} sem conversão quebraria os números. Zere/ajuste antes ou corrija na tela do item.`);
+  }
+  const convQtd = (v) => (fatorQtd == null ? Number(v || 0) : round4(Number(v || 0) * fatorQtd));
+  const convCusto = (v) => (fatorQtd == null || !(Number(v) > 0) ? Number(v || 0) : round4(Number(v) / fatorQtd));
+  const { rows } = await pool.query(
+    `UPDATE items SET unit = $2, stock_qty = $3, stock_min = $4, cost = $5, market_cost = $6
+      WHERE id = $1 RETURNING *`,
+    [item.id, nova, convQtd(item.stock_qty), convQtd(item.stock_min), convCusto(item.cost), convCusto(item.market_cost)]
+  );
+  const u = rows[0];
+  return {
+    nome: u.name, unidade: u.unit, unidadeAnterior: item.unit, alterado: true,
+    estoque: Number(u.stock_qty || 0), estoqueMinimo: Number(u.stock_min || 0), custo: Number(u.cost || 0),
+  };
+}
+
+// Custo real de nota antiga: registra o preço que Elvis realmente pagou (data e fornecedor
+// da nota) como custo do item e no histórico, SEM fingir compra nova: não soma estoque,
+// não gera movimentação de entrada e não dá baixa em pedido. Limpa estimativa de mercado.
+async function setHistoricalCost(pool, { companyId, body }) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    let { item } = await ensureItem(client, companyId, body, { create: false });
+    const unidadePreco = UNITS.includes(body.unidade || body.unit) ? (body.unidade || body.unit) : item.unit;
+    // Correção de unidade aprovada junto do lançamento (item cadastrado como "unidade", preço por kg)
+    if ((body.corrigirUnidade === true || body.unidadeNova) && unidadePreco !== item.unit) {
+      await updateItemUnit(client, { companyId, body: { item: item.name, unidadeNova: body.unidadeNova || unidadePreco } });
+      item = (await ensureItem(client, companyId, { item: item.name }, { create: false })).item;
+    }
+    const preco = parseNum(body.precoUnitario ?? body.unitPrice ?? body.preco ?? body.valor);
+    if (!(preco > 0)) throw httpErr(400, 'Informe o preço unitário real pago (maior que zero)');
+    const data = /^\d{4}-\d{2}-\d{2}$/.test(body.data || '') ? body.data : null;
+    if (!data) throw httpErr(400, 'Informe a data da nota (AAAA-MM-DD)');
+    const fornecedor = String(body.fornecedor || body.supplier || '').trim().slice(0, 120);
+    if (!fornecedor) throw httpErr(400, 'Informe o fornecedor da nota');
+    const fator = convert(1, item.unit, unidadePreco);
+    if (fator == null) throw httpErr(400, `Unidade do preço (${unidadePreco}) não combina com a unidade do item (${item.unit}); corrija a unidade antes (corrigirUnidade: true)`);
+    const porUnidadeItem = round4(preco * fator);
+    const qty = parseNum(body.quantidade ?? body.qty) ?? 1;
+    if (!(qty > 0)) throw httpErr(400, 'Quantidade da nota inválida');
+    const total = parseNum(body.precoTotal ?? body.total) ?? round4(preco * qty);
+    const origem = `nota antiga ${data} · ${fornecedor} (custo real, sem entrada de estoque)`;
+    const { rows } = await client.query(
+      `UPDATE items SET cost = $2, cost_updated_at = now(), cost_source = $3,
+              market_cost = 0, market_cost_source = '', market_cost_updated_at = NULL
+        WHERE id = $1 RETURNING *`,
+      [item.id, porUnidadeItem, origem]
+    );
+    const updated = rows[0];
+    // Histórico idempotente: relançar a mesma nota não duplica o registro
+    const { rows: existe } = await client.query(
+      `SELECT id FROM price_history WHERE item_id = $1 AND bought_on = $2 AND unit_price = $3 AND supplier = $4 AND source = 'nota-antiga' LIMIT 1`,
+      [item.id, data, porUnidadeItem, fornecedor]
+    );
+    if (!existe[0]) {
+      await client.query(
+        `INSERT INTO price_history (id, company_id, item_id, bought_on, quantity, unit, unit_price, total_price, supplier, source)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'nota-antiga')`,
+        [crypto.randomUUID(), companyId, item.id, data, qty, unidadePreco, porUnidadeItem, round4(total), fornecedor]
+      );
+    }
+    const { rows: fichas } = await client.query(
+      `SELECT DISTINCT p.name FROM product_ingredients pi JOIN products p ON p.id = pi.product_id
+        WHERE pi.item_id = $1 AND p.company_id = $2 AND p.active ORDER BY p.name`,
+      [item.id, companyId]
+    );
+    await client.query('COMMIT');
+    return {
+      nome: updated.name, unidade: updated.unit, custo: Number(updated.cost || 0),
+      precoUnitario: preco, unidadePreco, data, fornecedor, origem,
+      estoque: Number(updated.stock_qty || 0), entradaEstoque: false,
+      fichasAfetadas: fichas.map((f) => f.name),
+    };
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = { parseNum, ensureItem, registerPurchase, adjustStock, listStock, priceHistory, priceStats, itemSummary, normalizeName, findByAlias, saveAlias, listAliases, setMarketPrice, updateItemUnit, setHistoricalCost };
