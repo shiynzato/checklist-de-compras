@@ -66,6 +66,11 @@ const ACTION_LABELS = {
   conta_baixa: 'Deu baixa em conta (pago/recebido)',
   conta_baixa_desfeita: 'Desfez baixa de conta',
   conta_excluida: 'Excluiu conta do Financeiro',
+  venda_registrada: 'Registrou venda/repasse',
+  venda_editada: 'Editou venda/repasse',
+  venda_excluida: 'Excluiu venda/repasse',
+  dia_fechado: 'Fechou o dia (vendas)',
+  dia_reaberto: 'Reabriu o dia (vendas)',
 };
 
 // ---------- estado ----------
@@ -119,7 +124,9 @@ const S = {
   freelancersAdmin: null,
   about: null, // administrador: versão e histórico
   financeiro: null, // administrador: contas a pagar e a receber
-  finView: 'contas', // dentro do Financeiro: contas | compras (compras por data)
+  finView: 'contas', // dentro do Financeiro: contas | compras (compras por data) | vendas (só PJ)
+  vendasDate: todayISO(), // dia aberto em Vendas e repasse (abre em hoje)
+  vendas: null, // administrador: vendas do dia por canal e turno (PJ)
   comprasDiaDate: todayISO(), // dia aberto em Compras por data (abre em hoje)
   comprasDia: null, // administrador: tudo que foi comprado no dia escolhido
   // Financeiro: cada aba (PJ, PF, Duvidoso) é um financeiro próprio e completo,
@@ -310,12 +317,14 @@ async function loadTab(tab = S.tab) {
     case 'financeiro': {
       // Somente administradores: a API recusa os demais papéis (contas e
       // compras por data, que fica dentro do Financeiro)
-      const [contas, comprasDia] = await Promise.all([
+      const [contas, comprasDia, vendas] = await Promise.all([
         api('GET', '/api/admin/financeiro?situacao=todos'),
         api('GET', `/api/admin/financeiro/compras-dia?data=${S.comprasDiaDate}`),
+        api('GET', `/api/admin/vendas?data=${S.vendasDate}`),
       ]);
       S.financeiro = contas;
       S.comprasDia = comprasDia;
+      S.vendas = vendas;
       break;
     }
     default:
@@ -1024,7 +1033,7 @@ const HOWTO = {
   presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela).',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
-  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. Contas a pagar, Contas a receber e Vencidos e atrasados (em vermelho) continuam mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia só da aba aberta (PJ ou PF), item por item, com fornecedor, quantidade, valor e o total do dia daquela aba, sem misturar com a outra.',
+  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. Contas a pagar, Contas a receber e Vencidos e atrasados (em vermelho) continuam mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia só da aba aberta (PJ ou PF), item por item, com fornecedor, quantidade, valor e o total do dia daquela aba, sem misturar com a outra. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
 };
 
@@ -4673,7 +4682,135 @@ function finBloco(titulo, list, vazio, classe = '', soma = finSoma) {
 // As duas telas são só de administradores; funcionário não vê nem os valores.
 function finViewSwitch() {
   const btn = (key, label) => `<button class="fin-view-btn ${S.finView === key ? 'on' : ''}" role="tab" aria-selected="${S.finView === key}" data-act="finView" data-key="${key}">${label}</button>`;
-  return `<div class="fin-view-switch" role="tablist" aria-label="Contas ou compras por data">${btn('contas', 'Contas')}${btn('compras', '🛒 Compras por data')}</div>`;
+  // Vendas são da loja: só existem na aba Pessoa Jurídica, nunca na PF.
+  const vendas = S.finFilter.titularidade === 'pj' ? btn('vendas', '📈 Vendas e repasse') : '';
+  return `<div class="fin-view-switch" role="tablist" aria-label="Contas, compras por data ou vendas">${btn('contas', 'Contas')}${btn('compras', '🛒 Compras por data')}${vendas}</div>`;
+}
+
+const VENDA_CANAL = { ifood: 'iFood', anotaai: 'Anota Aí', whatsapp: 'WhatsApp', balcao: 'Balcão' };
+const VENDA_TURNO = { almoco: 'Almoço', janta: 'Janta' };
+
+function vendaRow(v) {
+  const liq = v.liquido != null
+    ? `líquido ${finMoney(v.liquido)}${v.descontoRealPct != null ? ` (−${String(v.descontoRealPct).replace('.', ',')}%)` : ''}${v.dataRepasse ? ` · repasse ${fmtDate(v.dataRepasse)}` : ''}${v.contaReceberId ? ' · em Contas a receber' : ''}`
+    : v.liquidoEstimado != null
+      ? `<span class="estimativa">líquido estimado ${finMoney(v.liquidoEstimado)} (hipótese)</span> · repasse real não informado`
+      : 'repasse líquido não informado';
+  return `
+  <article class="item compact list-row fin-row">
+    <div class="name">${esc(v.canalRotulo)} · ${esc(v.turnoRotulo)}${v.pedidos != null ? ` <span class="tag">${v.pedidos} pedido(s)</span>` : ''}</div>
+    <div class="btns fin-btns">
+      <span class="fin-valor${finValorClass(finMoney(v.bruto))}">${finMoney(v.bruto)}</span>
+      <button class="btn icon-btn square-btn" data-act="vendaEdit" data-id="${v.id}" title="Editar venda" aria-label="Editar venda">✎</button>
+    </div>
+    <div class="who fin-meta">bruto ${finMoney(v.bruto)}${v.ticketMedio != null ? ` · ticket ${finMoney(v.ticketMedio)}` : ''} · ${liq}${v.observacoes ? ` · ${esc(v.observacoes)}` : ''}</div>
+  </article>`;
+}
+
+function viewVendas() {
+  const d = S.vendas;
+  const data = S.vendasDate;
+  const hoje = todayISO();
+  const nav = `
+  <div class="fin-compras-nav" aria-label="Escolher o dia das vendas">
+    <button class="btn fin-dia-btn" data-act="vendasDay" data-delta="-1" aria-label="Dia anterior">‹ Anterior</button>
+    <label class="fin-dia-campo">Data
+      <input id="vendasData" type="date" value="${esc(data)}" aria-label="Data das vendas">
+    </label>
+    <button class="btn fin-dia-btn" data-act="vendasDay" data-delta="1" aria-label="Dia seguinte">Seguinte ›</button>
+  </div>
+  ${data !== hoje ? '<button class="btn small fin-compras-hoje" data-act="vendasToday">Voltar para hoje</button>' : ''}`;
+  if (!d || d.data !== data) return `${nav}<p class="muted pad">Carregando vendas de ${fmtDate(data)}…</p>`;
+  const t = d.totais;
+  const grupoRows = (grupo) => Object.values(grupo).map((g) => `
+    <article class="item compact list-row fin-row">
+      <div class="name">${esc(g.rotulo)}</div>
+      <div class="btns fin-btns"><span class="fin-valor${finValorClass(finMoney(g.bruto))}">${finMoney(g.bruto)}</span></div>
+      <div class="who fin-meta">${g.lancamentos} lançamento(s)${g.pedidos != null ? ` · ${g.pedidos} pedido(s)` : ''} · líquido informado ${finMoney(g.liquidoInformado)}${g.liquidoEstimado ? ` · <span class="estimativa">estimado ${finMoney(g.liquidoEstimado)} (hipótese)</span>` : ''}</div>
+    </article>`).join('');
+  const fech = d.fechamento;
+  return `
+  ${nav}
+  <div class="row-between pad-top">
+    <h3>Vendas e repasse — PJ</h3>
+    <button class="btn primary small" data-act="vendaNew">+ Registrar venda</button>
+  </div>
+  <p class="muted fin-filtro-nota">Venda do dia por canal e turno, só da loja (PJ). Bruto separado do repasse líquido: repasse real do iFood informado entra em Contas a receber sem duplicar; sem informar, o líquido é estimativa marcada.</p>
+  ${d.avisoDesconto ? `<p class="muted fin-filtro-nota">⚠ ${esc(d.avisoDesconto)}</p>` : ''}
+  <div class="fin-totais">
+    ${finTotal('Venda bruta do dia', t.bruto, `${t.lancamentos} lançamento(s) · ${fmtDate(data)}`)}
+    ${finTotal('Pedidos', 0, t.pedidos != null ? `${t.pedidos} pedido(s)${t.ticketMedio != null ? ` · ticket ${finMoney(t.ticketMedio)}` : ''}` : 'pedidos não informados').replace(finMoney(0), t.pedidos != null ? String(t.pedidos) : '—')}
+    ${finTotal('Líquido informado', t.liquidoInformado, 'repasse real registrado')}
+    ${finTotal('Líquido estimado (hipótese)', t.liquidoEstimado, 'iFood sem repasse informado')}
+  </div>
+  <section class="group fin-bloco">
+    <h3 class="fin-bloco-titulo"><span>Por canal</span></h3>
+    ${grupoRows(d.porCanal)}
+  </section>
+  <section class="group fin-bloco">
+    <h3 class="fin-bloco-titulo"><span>Por turno</span></h3>
+    ${grupoRows(d.porTurno)}
+  </section>
+  <section class="group fin-bloco">
+    <h3 class="fin-bloco-titulo"><span>Lançamentos do dia <span class="fin-bloco-qtd">${d.vendas.length}</span></span><b>${finMoney(t.bruto)}</b></h3>
+    ${d.vendas.length ? d.vendas.map(vendaRow).join('') : '<div class="card pad center">Nenhuma venda registrada neste dia. Toque em Registrar venda e informe canal, turno e valor bruto.</div>'}
+  </section>
+  <div class="card pad">
+    ${fech.fechado
+      ? `<div class="name">✓ Dia fechado${fech.fechadoPor ? ` por ${esc(fech.fechadoPor)}` : ''}</div>
+         <div class="min">Fechamento simples: o dia foi conferido. Ainda dá para corrigir um lançamento; depois feche de novo.</div>
+         <button class="btn small" data-act="vendasReabrir">Reabrir o dia</button>`
+      : `<div class="name">Fechamento do dia</div>
+         <div class="min">Confira as vendas de ${fmtDate(data)} e feche o dia para a administração saber que já foi conferido.</div>
+         <button class="btn primary small" data-act="vendasFechar">Fechar o dia ✓</button>`}
+  </div>`;
+}
+
+function vendaForm(v) {
+  const x = v || { data: S.vendasDate, canal: 'ifood', turno: 'janta', bruto: '', pedidos: '', liquido: '', dataRepasse: '', observacoes: '' };
+  const opt = (val, label, sel) => `<option value="${val}" ${sel === val ? 'selected' : ''}>${label}</option>`;
+  return `
+    <label>Data da venda
+      <input name="data" type="date" required value="${esc(x.data)}">
+    </label>
+    <label>Canal
+      <select name="canal">${Object.entries(VENDA_CANAL).map(([k, l]) => opt(k, l, x.canal)).join('')}</select>
+    </label>
+    <label>Turno
+      <select name="turno">${Object.entries(VENDA_TURNO).map(([k, l]) => opt(k, l, x.turno)).join('')}</select>
+    </label>
+    <label>Venda bruta (R$)
+      <input name="bruto" inputmode="decimal" required value="${x.bruto === '' ? '' : esc(String(x.bruto).replace('.', ','))}" placeholder="ex.: 5.120,00">
+    </label>
+    <label>Pedidos (se souber)
+      <input name="pedidos" type="number" min="0" step="1" inputmode="numeric" value="${x.pedidos == null ? '' : esc(String(x.pedidos))}" placeholder="ex.: 74">
+    </label>
+    <label>Repasse líquido real (R$) — deixe vazio se ainda não souber
+      <input name="liquido" inputmode="decimal" value="${x.liquido == null || x.liquido === '' ? '' : esc(String(x.liquido).replace('.', ','))}" placeholder="ex.: 3.942,40">
+    </label>
+    <label>Data do repasse (quando cai na conta)
+      <input name="dataRepasse" type="date" value="${esc(x.dataRepasse || '')}">
+    </label>
+    <label>Observações
+      <input name="observacoes" maxlength="500" value="${esc(x.observacoes || '')}">
+    </label>
+    <p class="muted">Repasse real do iFood vira conta a receber PJ sem duplicar. Sem repasse informado, o líquido aparece como estimativa pela hipótese de desconto, marcada.</p>
+    ${v ? `<button type="button" class="btn danger small" data-act="vendaDelete" data-id="${v.id}">✕ Excluir este lançamento</button>` : ''}`;
+}
+
+function vendaBody(fd) {
+  return {
+    data: fd.get('data'), canal: fd.get('canal'), turno: fd.get('turno'),
+    bruto: fd.get('bruto'),
+    pedidos: fd.get('pedidos') === '' ? null : fd.get('pedidos'),
+    liquido: fd.get('liquido') === '' ? null : fd.get('liquido'),
+    dataRepasse: fd.get('dataRepasse') || null,
+    observacoes: fd.get('observacoes'),
+  };
+}
+
+async function vendasLoad() {
+  S.vendas = await api('GET', `/api/admin/vendas?data=${S.vendasDate}`);
 }
 
 const FIN_COMPRA_SIT = {
@@ -4790,7 +4927,7 @@ function viewFinanceiro() {
   </div>
   <div class="fin-painel" role="tabpanel" aria-label="Financeiro de ${rotuloAba}">
   ${finViewSwitch()}
-  ${S.finView === 'compras' ? viewComprasDia() : `
+  ${S.finView === 'vendas' && titularidade === 'pj' ? viewVendas() : S.finView === 'compras' ? viewComprasDia() : `
   <div class="fin-totais">
     ${finTotal('A pagar', finSoma(pendentes.filter((c) => c.tipo !== 'receber')), `${pendentes.filter((c) => c.tipo !== 'receber').length} conta(s) em aberto`)}
     ${finTotal('Vencido / atrasado', finSoma(vencidos), `${vencidos.length} conta(s)`, vencidos.length > 0)}
@@ -4889,12 +5026,14 @@ function finBody(fd) {
 }
 
 async function finReload() {
-  const [contas, comprasDia] = await Promise.all([
+  const [contas, comprasDia, vendas] = await Promise.all([
     api('GET', '/api/admin/financeiro?situacao=todos'),
     api('GET', `/api/admin/financeiro/compras-dia?data=${S.comprasDiaDate}`),
+    api('GET', `/api/admin/vendas?data=${S.vendasDate}`),
   ]);
   S.financeiro = contas;
   S.comprasDia = comprasDia;
+  S.vendas = vendas;
 }
 
 async function finComprasLoad() {
@@ -4904,12 +5043,66 @@ async function finComprasLoad() {
 Object.assign(VIEWS, { financeiro: viewFinanceiro });
 Object.assign(ACT, {
   finView: async (el) => {
-    S.finView = el.dataset.key === 'compras' ? 'compras' : 'contas';
+    S.finView = ['compras', 'vendas'].includes(el.dataset.key) ? el.dataset.key : 'contas';
     render();
     if (S.finView === 'compras' && S.comprasDia?.data !== S.comprasDiaDate) {
       await finComprasLoad();
       render();
     }
+    if (S.finView === 'vendas' && S.vendas?.data !== S.vendasDate) {
+      await vendasLoad();
+      render();
+    }
+  },
+  vendasDay: async (el) => {
+    S.vendasDate = shiftDate(S.vendasDate, Number(el.dataset.delta) || 0);
+    S.vendas = null;
+    render();
+    await vendasLoad();
+    render();
+  },
+  vendasToday: async () => {
+    S.vendasDate = todayISO();
+    S.vendas = null;
+    render();
+    await vendasLoad();
+    render();
+  },
+  vendaNew: () => {
+    openModal('Registrar venda do dia', vendaForm(null), async (fd) => {
+      const body = vendaBody(fd);
+      await api('POST', '/api/admin/vendas', body);
+      S.vendasDate = body.data;
+      await finReload();
+    }, 'Registrar venda');
+  },
+  vendaEdit: (el) => {
+    const v = (S.vendas?.vendas || []).find((x) => x.id === el.dataset.id);
+    if (!v) return;
+    openModal('Editar venda', vendaForm(v), async (fd) => {
+      const body = vendaBody(fd);
+      await api('PUT', `/api/admin/vendas/${v.id}`, body);
+      S.vendasDate = body.data;
+      await finReload();
+    });
+  },
+  vendaDelete: async (el) => {
+    if (!confirm('Excluir este lançamento de venda? A conta a receber do repasse ainda não recebida sai junto.')) return;
+    await api('DELETE', `/api/admin/vendas/${el.dataset.id}`);
+    closeModal();
+    await finReload();
+    toast('Venda excluída');
+    render();
+  },
+  vendasFechar: async () => {
+    S.vendas = await api('POST', '/api/admin/vendas/fechamento', { data: S.vendasDate });
+    toast('Dia fechado ✓');
+    render();
+  },
+  vendasReabrir: async () => {
+    S.vendas = await api('DELETE', `/api/admin/vendas/fechamento?data=${S.vendasDate}`);
+    toast('Dia reaberto');
+    render();
   },
   finComprasDay: async (el) => {
     S.comprasDiaDate = shiftDate(S.comprasDiaDate, Number(el.dataset.delta) || 0);
@@ -4925,7 +5118,11 @@ Object.assign(ACT, {
     await finComprasLoad();
     render();
   },
-  finFilter: (el) => { S.finFilter[el.dataset.group] = el.dataset.key; render(); },
+  finFilter: (el) => {
+    S.finFilter[el.dataset.group] = el.dataset.key;
+    if (S.finFilter.titularidade !== 'pj' && S.finView === 'vendas') S.finView = 'contas';
+    render();
+  },
   // Botão Filtrar: só aqui o período escolhido nas datas passa a valer
   finFiltrar: () => {
     const f = finFiltroAba();
@@ -5020,6 +5217,19 @@ document.addEventListener('input', (e) => {
 // Filtros do Financeiro: o mês das contas em aberto aplica na hora; as datas
 // inicial/final só guardam a escolha — o período só muda no botão Filtrar.
 document.addEventListener('change', async (e) => {
+  if (e.target.id === 'vendasData') {
+    if (!e.target.value) return;
+    S.vendasDate = e.target.value;
+    S.vendas = null;
+    render();
+    try {
+      await vendasLoad();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    render();
+    return;
+  }
   if (e.target.id === 'finComprasData') {
     if (!e.target.value) return;
     S.comprasDiaDate = e.target.value;
