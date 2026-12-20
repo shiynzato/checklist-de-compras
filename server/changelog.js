@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.41.0',
+    date: '2026-12-20',
+    time: '16:00',
+    changes: [
+      'Embalagem com contagem, teto semanal e trava de compra, em Itens → Embalagem, nas duas empresas separadas. A contagem física fica separada do estoque do sistema: contar o que tem na prateleira não muda o estoque, só registra a diferença para conferir consumo, perda ou lançamento. Ajustar o estoque do sistema para a contagem é ação separada, só de administrador.',
+      'Teto semanal de gasto com embalagem definido pelo administrador (semana de segunda a domingo), com gasto da semana, restante e percentual do teto na tela. Compra de embalagem que estourar o teto só registra com aprovação de um administrador antes; sem aprovação, a compra é recusada com o valor do teto, o já gasto e quanto a compra levaria.',
+      'Consumo por pedido: com venda e pedidos registrados na semana em Vendas e repasse, a tela mostra o gasto de embalagem por pedido. Sem venda registrada, nenhum número é inventado.',
+    ],
+  },
+  {
     version: '2.40.0',
     date: '2026-12-20',
     time: '15:45',
