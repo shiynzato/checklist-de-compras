@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.37.0',
+    date: '2026-12-20',
+    time: '15:10',
+    changes: [
+      'Todos os produtos do cardápio iFood da Caldos Caldin - R. Brilhante (leitura de 18–19/12/2026) entraram nas fichas técnicas das duas empresas, Brilhante e Carandá, separadas por empresa: caldos, sobás, yakisobas, moquecas e bobó, yakimeshi, casadinho, pururucas, combos, congelados, sobremesas e bebidas, para abastecer quantidades e rendimento. As 7 fichas que já existiam foram completadas, sem apagar nada.',
+      'Preço lançado na ficha é o preço de prateleira do iFood quando registrado; produto sem preço registrado entra marcado "a confirmar" e o preço do WhatsApp fica para confirmar, sem presumir igual ao iFood.',
+      'Embalagem calculando no CMV: cada ficha ganhou a embalagem por porção (pote/marmita do tamanho, tampa, sacola e talher/hashi quando aplicável). O custo da embalagem soma no custo de cada pote, no CMV e no preço ideal, e recalcula a cada compra registrada da embalagem. Sem compra registrada, a ficha mostra "embalagem sem custo", sem inventar valor; sacola, colher, garfo, hashi e guardanapo ganharam item "(unidade — ficha)" para registrar a compra em unidades.',
+      'Na edição da ficha, cada linha pode ser marcada como receita ou embalagem/porção; a aba Resultado e preços mostra o custo da embalagem por pote separado do custo da receita.',
+    ],
+  },
+  {
     version: '2.36.0',
     date: '2026-12-20',
     time: '14:55',
