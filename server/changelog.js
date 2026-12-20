@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.35.0',
+    date: '2026-12-20',
+    time: '14:50',
+    changes: [
+      'Empresa 002 criada: Caldos Caldin Carandá, separada da Brilhante como um banco de dados novo — usuários, itens, estoque, compras, financeiro, tarefas, presença, fichas e relatórios próprios, sem misturar com a empresa 1. Na entrada, selecione Caldos Caldin Carandá para trabalhar nela.',
+      'Administradores da Carandá: Gustavo, Elvis e Anney. Elvis e Anney entram com o mesmo usuário e senha da Brilhante, escolhendo a empresa na tela de entrada. Gustavo entra com senha provisória e o sistema obriga a criar a senha dele no primeiro acesso, antes de liberar as telas.',
+      'Cada empresa tem campo de CNPJ próprio, separado: o administrador preenche em Minha conta → Dados da empresa. A Carandá nasce com o CNPJ em branco para Elvis/Gustavo cadastrarem o número dela; financeiro, boletos e relatórios de cada empresa ficam identificados pelo CNPJ daquela empresa.',
+      'Senha provisória definida pela administração também passou a exigir troca no primeiro acesso. A mensagem de acesso dos usuários continua montando com a empresa certa de cada pessoa.',
+    ],
+  },
+  {
     version: '2.34.0',
     date: '2026-12-20',
     time: '14:44',
