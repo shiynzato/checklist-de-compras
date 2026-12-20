@@ -1076,7 +1076,8 @@ const HELP_SECTIONS = [
     'Freelancers são cadastrados à parte e entram na mesma marcação.',
   ]],
   ['Fichas técnicas', '', [
-    'Cada ficha é a receita de um produto: ingredientes com quantidade, rendimento, porção e preço de venda no WhatsApp e no iFood.',
+    'Cada ficha é a receita de um produto: ingredientes com quantidade, rendimento, porção e preço de venda no WhatsApp e no iFood. Os produtos do cardápio iFood já estão nas fichas das duas empresas, para abastecer quantidades e rendimento.',
+    'Embalagem entra por porção (pote, tampa, sacola, talher/hashi): o custo dela soma no custo de cada pote e no CMV. Sem compra registrada da embalagem, a ficha mostra "embalagem sem custo" — registre a compra em unidades para o custo entrar.',
     'O custo de cada ingrediente vem da última compra registrada: comprou, a ficha recalcula custo, CMV, preço ideal e margem sozinha, sem clique de confirmação.',
     'Ficha sem quantidade, sem custo, sem rendimento ou sem porção mostra o que falta e fica sem CMV e sem preço ideal: nenhum número é inventado.',
     'Na produção de amanhã, escolha os produtos e as quantidades: o sistema explode os ingredientes, cruza com o estoque e mostra o que falta comprar ou produzir.',
@@ -2828,7 +2829,7 @@ function viewPainelCmv() {
   ${d.products.length ? d.products.map((p) => `
     <div class="card pad">
       <div class="name">${esc(p.name)} ${p.completa ? '<span class="tag green">✓ completa</span>' : `<span class="tag orange">⚠ incompleta · ${p.faltas.length} falta(s)</span>`}${p.temEstimativa ? ' <span class="tag estimativa">custo com estimativa de mercado</span>' : ''}</div>
-      <div class="min">custo da receita ${p.economics ? (p.temEstimativa ? `<span class="estimativa">${money(p.economics.total)}</span>` : money(p.economics.total)) : '—'}${p.economics && !p.economics.custoCompleto ? ' (parcial conhecido)' : ''} · custo por pote ${p.economics && p.economics.costPerPortion != null ? (p.temEstimativa ? `<span class="estimativa">${money(p.economics.costPerPortion)}</span>` : money(p.economics.costPerPortion)) : '—'} · meta CMV ${p.cmvTarget}%</div>
+      <div class="min">custo da receita ${p.economics ? (p.temEstimativa ? `<span class="estimativa">${money(p.economics.total)}</span>` : money(p.economics.total)) : '—'}${p.economics && !p.economics.custoCompleto ? ' (parcial conhecido)' : ''} · embalagem por pote ${p.economics && p.economics.custoEmbalagemPorPorcao != null ? money(p.economics.custoEmbalagemPorPorcao) : 'sem custo'} · custo por pote ${p.economics && p.economics.costPerPortion != null ? (p.temEstimativa ? `<span class="estimativa">${money(p.economics.costPerPortion)}</span>` : money(p.economics.costPerPortion)) : '—'} · meta CMV ${p.cmvTarget}%</div>
       ${p.completa ? '' : `<div class="min">Sem margem inventada — falta: ${p.faltas.map(esc).join(' · ')}</div>`}
       ${p.temEstimativa ? `<div class="min">⚠ CMV/margem com preço médio de mercado (estimativa) em: ${p.ingredientesEstimados.map(esc).join(', ')}. A compra real substitui automaticamente.</div>` : ''}
       ${cmvComparativo(p)}
@@ -2983,7 +2984,7 @@ function ingOptions(filter) {
     .join('') || '<div class="ing-empty">Nenhum item encontrado</div>';
 }
 
-function ingRow(itemId, qtyNum, qtyUnit) {
+function ingRow(itemId, qtyNum, qtyUnit, perPortion) {
   const selected = (S.fichas.items || []).find((i) => i.id === itemId);
   return `
     <div class="ing-row ing-item-row">
@@ -2994,6 +2995,10 @@ function ingRow(itemId, qtyNum, qtyUnit) {
       </div>
       <input name="ingQtyNum" type="number" min="0" step="any" inputmode="decimal" value="${qtyNum || ''}" placeholder="qtd" aria-label="Quantidade">
       <select name="ingQtyUnit" aria-label="Unidade">${unitOptions(qtyUnit || 'g')}</select>
+      <select name="ingKind" aria-label="Receita ou embalagem por porção">
+        <option value="receita" ${perPortion ? '' : 'selected'}>receita</option>
+        <option value="embalagem" ${perPortion ? 'selected' : ''}>embalagem/porção</option>
+      </select>
     </div>`;
 }
 
@@ -3034,7 +3039,7 @@ document.addEventListener('click', (e) => {
 function fichaForm(f) {
   const v = f || { name: '', yieldText: '', notes: '', ingredients: [], yieldQty: '', yieldUnit: 'litro', portionQty: '', portionUnit: 'ml', cmvTarget: 30, salePrice: '', salePriceIfood: '' };
   const rows = v.ingredients.length
-    ? v.ingredients.map((x) => ingRow(x.itemId, x.qtyNum, x.qtyUnit)).join('')
+    ? v.ingredients.map((x) => ingRow(x.itemId, x.qtyNum, x.qtyUnit, x.perPortion)).join('')
     : ingRow('', '', 'g');
   return `
     <label>Nome do produto
@@ -3060,7 +3065,7 @@ function fichaForm(f) {
       <input name="notes" maxlength="500" value="${esc(v.notes)}">
     </label>
     <fieldset>
-      <legend>Ingredientes (itens do checklist, com a quantidade usada)</legend>
+      <legend>Ingredientes e embalagem (embalagem/porção = pote, tampa, sacola, talher de cada pote)</legend>
       <div id="ingList">${rows}</div>
       <button type="button" class="btn small" data-act="addIng">+ Ingrediente</button>
     </fieldset>
@@ -3072,6 +3077,7 @@ function fichaBody(fd) {
   const ids = fd.getAll('ingItem');
   const nums = fd.getAll('ingQtyNum');
   const units = fd.getAll('ingQtyUnit');
+  const kinds = fd.getAll('ingKind');
   return {
     name: fd.get('name'),
     notes: fd.get('notes') || '',
@@ -3082,7 +3088,7 @@ function fichaBody(fd) {
     cmvTarget: Number(fd.get('cmvTarget') || 30),
     salePrice: Number(fd.get('salePrice') || 0),
     salePriceIfood: Number(fd.get('salePriceIfood') || 0),
-    ingredients: ids.map((itemId, i) => ({ itemId, qtyNum: Number(nums[i] || 0), qtyUnit: units[i] || '' })).filter((x) => x.itemId),
+    ingredients: ids.map((itemId, i) => ({ itemId, qtyNum: Number(nums[i] || 0), qtyUnit: units[i] || '', perPortion: kinds[i] === 'embalagem' })).filter((x) => x.itemId),
   };
 }
 
@@ -3096,7 +3102,8 @@ function economicsPanel(p) {
   return `
   <div class="econ">
     <div class="econ-row"><span>Custo total da receita${e.custoCompleto ? '' : ' (parcial conhecido)'}${p.temEstimativa ? ' <span class="tag estimativa">com estimativa</span>' : ''}</span><b>${est(r(e.total))}</b></div>
-    <div class="econ-row"><span>Custo por pote (porção)</span><b>${est(r(e.costPerPortion))}</b></div>
+    <div class="econ-row"><span>Embalagem por pote (pote, tampa, sacola, talher)</span><b>${e.custoEmbalagemPorPorcao != null ? est(r(e.custoEmbalagemPorPorcao)) : 'sem custo registrado'}</b></div>
+    <div class="econ-row"><span>Custo por pote (receita + embalagem)</span><b>${est(r(e.costPerPortion))}</b></div>
     ${cmvComparativo(p)}
     <p class="min">Preço ideal = preço de prateleira para o CMV bater a meta de ${String(e.cmvTarget).replace('.', ',')}%; no iFood já desconta o desconto total${p.canais && p.canais.ifood && !p.canais.ifood.descontoConfirmado ? ' (hipótese, ainda não confirmado no repasse)' : ''}. Compra nova de qualquer ingrediente recalcula custo, CMV e preço ideal na hora.</p>
     ${e.custoCompleto ? '' : '<p class="min">⚠ Sem CMV nem preço ideal ainda: falta abastecer a ficha (veja acima). Nenhum número foi inventado.</p>'}
@@ -3113,7 +3120,7 @@ function openFicha(id) {
         return `
           <div class="row">
             <div>
-              <div class="name">${esc(x.name)} ${st ? `<span class="${st.cls}">${st.label}</span>` : '<span class="tag">sem marcação hoje</span>'}${x.semQuantidade ? ' <span class="tag orange">sem quantidade</span>' : ''}${x.semCusto ? ' <span class="tag red">sem custo</span>' : ''}${x.custoEstimado ? ' <span class="tag estimativa">preço de mercado (estimativa)</span>' : ''}</div>
+              <div class="name">${esc(x.name)} ${st ? `<span class="${st.cls}">${st.label}</span>` : '<span class="tag">sem marcação hoje</span>'}${x.perPortion ? ' <span class="tag">embalagem/porção</span>' : ''}${x.semQuantidade ? ' <span class="tag orange">sem quantidade</span>' : ''}${x.semCusto ? ' <span class="tag red">sem custo</span>' : ''}${x.custoEstimado ? ' <span class="tag estimativa">preço de mercado (estimativa)</span>' : ''}</div>
               <div class="min">${esc(x.quantity || 'quantidade não informada')}${x.cost != null ? ` · custo ${x.custoEstimado ? `<span class="estimativa">${money(x.cost)}</span>` : money(x.cost)}` : ''}${x.minimum ? ` · mínimo: ${esc(x.minimum)}` : ''} · ${esc(sectorLabel(x.sector))}</div>
               ${manager ? `<div class="min${x.custoEstimado ? ' estimativa' : ''}">${x.itemCost > 0 ? `custo atual ${money(x.itemCost)}/${esc(x.itemUnit)}` : 'sem custo registrado'}${x.custoEstimado ? ` · estimativa: ${esc(x.mercadoFonte || 'preço de mercado')} — a compra real substitui` : x.ultimaCompra ? ` · última compra ${fmtDate(x.ultimaCompra.data)}${x.ultimaCompra.fornecedor ? ` · ${esc(x.ultimaCompra.fornecedor)}` : ''} · ${money(x.ultimaCompra.precoUnitario)}/${esc(x.ultimaCompra.unidade)}` : ' · nenhuma compra registrada'}${!x.custoEstimado && x.custoOrigem ? ` · origem: ${esc(x.custoOrigem)}` : ''}</div>` : ''}
             </div>
@@ -3215,7 +3222,8 @@ Object.assign(ACT, {
       portionUnit: p.portionUnit,
       cmvTarget: p.cmvTarget,
       salePrice: p.salePrice,
-      ingredients: p.ingredients.map((x) => ({ itemId: x.itemId, qtyNum: x.qtyNum, qtyUnit: x.qtyUnit })),
+      salePriceIfood: p.salePriceIfood,
+      ingredients: p.ingredients.map((x) => ({ itemId: x.itemId, qtyNum: x.qtyNum, qtyUnit: x.qtyUnit, perPortion: x.perPortion })),
     };
     openModal('Editar ficha técnica', fichaForm(f), async (fd) => {
       await api('PUT', `/api/admin/fichas/${f.id}`, fichaBody(fd));
