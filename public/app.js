@@ -21,6 +21,14 @@ const fmtDate = (iso) => {
 };
 const fmtDateTime = (v) =>
   v ? new Date(v).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+const fmtCnpj = (value) => {
+  const d = String(value || '').replace(/\D/g, '');
+  return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : '';
+};
+const companyCnpjText = (company) => {
+  const cnpj = fmtCnpj(company?.cnpj || company?.companyCnpj || '');
+  return cnpj ? `CNPJ ${cnpj}` : 'CNPJ ainda não cadastrado';
+};
 const groupBy = (list, fn) => {
   const map = new Map();
   for (const x of list) {
@@ -50,6 +58,7 @@ const ACTION_LABELS = {
   empresa_criada: 'Criou empresa',
   empresa_ativada: 'Ativou empresa',
   empresa_desativada: 'Desativou empresa',
+  empresa_cnpj_alterado: 'Alterou o CNPJ da empresa',
   senha_redefinida_plataforma: 'Redefiniu senha (plataforma)',
   temperatura_ajustada: 'Ajustou temperatura de dia anterior',
   conta_criada: 'Lançou conta no Financeiro',
@@ -421,6 +430,28 @@ function viewReset() {
       </form>
       <p class="muted center">O link vale por 30 minutos e só pode ser usado uma vez.</p>
       <p class="center"><button type="button" class="link-btn" data-act="backToLogin">Voltar para entrar</button></p>
+    </div>
+  </div>`;
+}
+
+function viewMustChangePassword() {
+  const u = S.user;
+  return `
+  <div class="login">
+    <div class="card login-card">
+      <img class="logo-img" src="logo.svg" alt="Caldin Caldos">
+      <h1>Crie sua senha</h1>
+      <p class="muted">Olá, <b>${esc(u.name)}</b>. Você entrou em <b>${esc(u.companyName || 'sua empresa')}</b> com uma senha provisória. Para continuar, crie agora a sua senha. Ela vale só para esta empresa.</p>
+      <form id="passForm" class="form">
+        <label>Senha provisória
+          <input name="current" type="password" autocomplete="current-password" required>
+        </label>
+        <label>Sua nova senha (mín. 6)
+          <input name="new" type="password" autocomplete="new-password" minlength="6" required>
+        </label>
+        <button class="btn primary block" type="submit">Salvar e entrar</button>
+      </form>
+      <p class="center"><button type="button" class="link-btn" data-act="logout">Sair</button></p>
     </div>
   </div>`;
 }
@@ -801,9 +832,10 @@ function viewPlatform() {
     <div class="row ${c.active ? '' : 'off'}">
       <div>
         <div class="name">${esc(c.name)} <span class="tag">${esc(c.slug)}</span> ${c.active ? '' : '<span class="tag red">desativada</span>'}</div>
-        <div class="min">${c.users} usuários · ${c.items} itens ativos</div>
+        <div class="min">${c.users} usuários · ${c.items} itens ativos · ${esc(companyCnpjText(c))}</div>
       </div>
       <div class="btns">
+        <button class="btn small" data-act="companyCnpj" data-id="${c.id}">CNPJ</button>
         <button class="btn small" data-act="toggleCompany" data-id="${c.id}" data-active="${c.active ? '0' : '1'}">${c.active ? 'Desativar' : 'Ativar'}</button>
         <button class="btn small" data-act="resetPassword" data-id="${c.id}">Senha</button>
       </div>
@@ -837,6 +869,15 @@ function viewAccount() {
       <label>Senha atual (para confirmar) <input name="current" type="password" autocomplete="current-password" required></label>
       <button class="btn primary" type="submit">Salvar e-mail</button>
     </form>
+    ${u.role === 'admin' && u.companyName ? `
+    <form id="companyDataForm" class="card pad form">
+      <h3>Dados da empresa</h3>
+      <p class="muted"><b>${esc(u.companyName)}</b> · código ${esc(u.companySlug || '')}. O financeiro, os boletos e os relatórios desta empresa ficam neste CNPJ, separado das outras empresas.</p>
+      <label>CNPJ da empresa
+        <input name="cnpj" inputmode="numeric" autocomplete="off" maxlength="18" value="${esc(fmtCnpj(u.companyCnpj))}" placeholder="00.000.000/0000-00">
+      </label>
+      <button class="btn primary" type="submit">Salvar CNPJ</button>
+    </form>` : ''}
     ${u.role === 'admin' ? viewIntegrations() : ''}
     <button class="btn danger block" data-act="logout">Sair</button>
   </div>`;
@@ -975,7 +1016,7 @@ const HOWTO = {
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela).',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
   financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. Contas a pagar, Contas a receber e Vencidos e atrasados (em vermelho) continuam mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia, item por item, com fornecedor, quantidade, valor e o total do dia, separado PJ, PF e Duvidoso.',
-  account: 'Aqui você troca a sua senha e cadastra o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
+  account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
 };
 
 function howTo(tab) {
@@ -996,6 +1037,10 @@ function render() {
   const app = $('#app');
   if (!S.user) {
     app.innerHTML = S.authView === 'forgot' ? viewForgot() : S.authView === 'reset' ? viewReset() : viewLogin();
+    return;
+  }
+  if (S.user.mustChangePassword) {
+    app.innerHTML = viewMustChangePassword();
     return;
   }
   const tabs = tabsFor(S.user);
@@ -1226,6 +1271,7 @@ function companyForm() {
   return `
     <label>Nome da empresa <input name="name" required maxlength="100"></label>
     <label>Código de acesso (usado no login) <input name="slug" required pattern="[a-z0-9-]{2,40}" autocapitalize="off" placeholder="ex.: caldin"></label>
+    <label>CNPJ da empresa (opcional) <input name="cnpj" inputmode="numeric" maxlength="18" placeholder="00.000.000/0000-00"></label>
     <label>Usuário administrador <input name="adminUsername" required autocapitalize="off"></label>
     <label>Nome do administrador <input name="adminName" required></label>
     <label>Senha inicial do administrador (mín. 6) <input name="adminPassword" type="text" required minlength="6"></label>
@@ -1511,6 +1557,7 @@ const ACT = {
       await api('POST', '/api/platform/companies', {
         name: fd.get('name'),
         slug: fd.get('slug'),
+        cnpj: fd.get('cnpj') || '',
         adminUsername: fd.get('adminUsername'),
         adminName: fd.get('adminName'),
         adminPassword: fd.get('adminPassword'),
@@ -1523,6 +1570,18 @@ const ACT = {
     await api('PUT', `/api/platform/companies/${el.dataset.id}`, { active: el.dataset.active === '1' });
     S.companies = (await api('GET', '/api/platform/companies')).companies;
     render();
+  },
+  companyCnpj: (el) => {
+    const company = S.companies.find((c) => c.id === el.dataset.id);
+    openModal(
+      `CNPJ · ${company.name}`,
+      `<p class="muted">CNPJ próprio desta empresa. Financeiro, boletos e relatórios dela ficam neste CNPJ.</p>
+       <label>CNPJ <input name="cnpj" inputmode="numeric" maxlength="18" value="${esc(fmtCnpj(company.cnpj))}" placeholder="00.000.000/0000-00"></label>`,
+      async (fd) => {
+        await api('PUT', `/api/platform/companies/${company.id}`, { cnpj: fd.get('cnpj') || '' });
+        S.companies = (await api('GET', '/api/platform/companies')).companies;
+      }
+    );
   },
   resetPassword: (el) => {
     const company = S.companies.find((c) => c.id === el.dataset.id);
@@ -1655,8 +1714,11 @@ document.addEventListener('submit', async (e) => {
       S.user = data.user;
       S.sector = null;
       S.tab = defaultTab(data.user);
-      await goTo(S.tab);
-      checkNotices();
+      if (data.user.mustChangePassword) render();
+      else {
+        await goTo(S.tab);
+        checkNotices();
+      }
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -1665,8 +1727,27 @@ document.addEventListener('submit', async (e) => {
     const fd = new FormData(form);
     try {
       await api('POST', '/api/me/password', { current: fd.get('current'), new: fd.get('new') });
-      toast('Senha trocada com sucesso');
+      const wasProvisional = !!S.user.mustChangePassword;
+      S.user.mustChangePassword = false;
+      toast(wasProvisional ? 'Senha criada. Bem-vindo!' : 'Senha trocada com sucesso');
       form.reset();
+      if (wasProvisional) {
+        S.tab = defaultTab(S.user);
+        await goTo(S.tab);
+        checkNotices();
+      }
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  } else if (form.id === 'companyDataForm') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    try {
+      const data = await api('PUT', '/api/admin/company', { cnpj: fd.get('cnpj') || '' });
+      S.user.companyCnpj = data.company.cnpj || '';
+      S.user.companyCnpjFormatado = data.company.cnpjFormatado || '';
+      toast(data.company.cnpj ? 'CNPJ da empresa salvo' : 'CNPJ removido');
+      render();
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -2160,6 +2241,7 @@ function viewReports() {
   const form = `
   <form id="reportForm" class="card pad form pad-top">
     <h2>Relatórios</h2>
+    <p class="muted">${esc(S.user.companyName || '')} · ${esc(companyCnpjText(S.user))}</p>
     <label>De <input name="from" type="date" required value="${esc(range.from)}"></label>
     <label>Até <input name="to" type="date" required value="${esc(range.to)}"></label>
     <button class="btn primary block" type="submit">Gerar relatório</button>
@@ -4520,6 +4602,7 @@ function viewFinanceiro() {
     <h2>Financeiro</h2>
     <button class="btn primary small" data-act="finNew">+ Nova conta</button>
   </div>
+  <p class="muted">${esc(d.empresa?.nome || S.user.companyName || '')} · ${esc(companyCnpjText(d.empresa || S.user))}</p>
   ${finViewSwitch()}
   ${viewComprasDia()}`;
   }
@@ -4562,6 +4645,7 @@ function viewFinanceiro() {
     <h2>Financeiro</h2>
     <button class="btn primary small" data-act="finNew">+ Nova conta</button>
   </div>
+  <p class="muted">${esc(d.empresa?.nome || S.user.companyName || '')} · ${esc(companyCnpjText(d.empresa || S.user))}</p>
   ${finViewSwitch()}
   <div class="fin-abas" role="tablist" aria-label="Pessoa jurídica, pessoa física ou duvidoso">
     ${aba('pj', 'Pessoa Jurídica', 'PJ Caldos Caldin')}
@@ -4844,8 +4928,11 @@ async function start() {
       const { user } = await api('GET', '/api/me');
       S.user = user;
       S.tab = defaultTab(user);
-      await goTo(S.tab);
-      checkNotices();
+      if (user.mustChangePassword) render();
+      else {
+        await goTo(S.tab);
+        checkNotices();
+      }
       return;
     } catch {
       resetSession();
