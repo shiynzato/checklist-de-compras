@@ -580,3 +580,48 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .fin-row.fin-vencido { border-left: 4px solid var(--danger); }
 .fin-row.fin-pago { opacity: .65; }
 .fin-meta { margin-top: 0 !important; }
+
+/* Financeiro: abas PF/PJ em cima, blocos repetidos iguais e vencido em vermelho */
+.fin-abas { display: grid; grid-template-columns: 1fr 1fr .72fr; gap: 6px; margin: 12px 0 4px; }
+.fin-aba {
+  min-height: 56px; border-radius: var(--radius-sm); border: 1px solid var(--line);
+  background: var(--card); color: var(--text); font: inherit; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  padding: 8px 6px; box-shadow: var(--shadow); min-width: 0;
+}
+.fin-aba small { font-size: .72rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.fin-aba.on { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 4px 12px -4px rgba(234, 88, 12, .6); }
+.fin-aba.on small { color: rgba(255, 255, 255, .85); }
+.fin-aba-titulo { font-weight: 700; font-size: clamp(.78rem, 3.4vw, .95rem); line-height: 1.2; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.fin-aba-vencidas {
+  background: #dc2626; color: #fff; font-size: .7rem; font-weight: 800;
+  padding: 1px 7px; border-radius: 999px; line-height: 1.5;
+}
+.fin-aba.on .fin-aba-vencidas { background: #fff; color: #b91c1c; }
+.fin-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 12px 0 4px; align-items: end; }
+.fin-filtros label { display: flex; flex-direction: column; gap: 4px; font-size: .78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; min-width: 0; }
+.fin-filtros select, .fin-filtros input[type="date"] {
+  font: inherit; font-size: .92rem; font-weight: 500; text-transform: none; letter-spacing: normal;
+  min-height: 44px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text); width: 100%; min-width: 0;
+}
+.fin-filtros select:focus, .fin-filtros input[type="date"]:focus { outline: none; box-shadow: var(--focus); border-color: var(--primary); }
+.fin-limpar { min-height: 44px; }
+.fin-filtro-nota { font-size: .78rem; margin: 6px 0 0; }
+.fin-bloco-titulo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.fin-bloco-titulo b { font-size: clamp(.8rem, 3.6vw, .95rem); letter-spacing: -.02em; white-space: nowrap; }
+.fin-bloco-titulo b.fin-longo { font-size: clamp(.72rem, 3.2vw, .85rem); }
+.fin-bloco-titulo b.fin-muito-longo { font-size: clamp(.66rem, 2.9vw, .78rem); }
+.fin-bloco-qtd { color: var(--muted); font-size: .85em; font-weight: 600; }
+/* Vencido/atrasado: vermelho claro e impossível de confundir, nas abas PF e PJ */
+.fin-bloco-vencidos h3 { color: var(--danger); }
+.fin-bloco-vencidos .fin-bloco-qtd { color: var(--danger); }
+.fin-row.fin-vencido {
+  border-left: 5px solid #dc2626; background: var(--danger-soft);
+  border-radius: var(--radius-sm); padding-left: 10px; padding-right: 8px;
+}
+.fin-row.fin-vencido .name { color: var(--danger); }
+.fin-row.fin-vencido .fin-valor { color: var(--danger); }
+.fin-row.fin-vencido .fin-meta { color: var(--danger); }
+.fin-tag-vencido { background: #dc2626; color: #fff; font-weight: 800; }
+.fin-atraso { color: #dc2626; font-weight: 800; text-transform: uppercase; font-size: .92em; }
