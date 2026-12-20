@@ -155,7 +155,7 @@ function registerSenhaRoutes(app, { pool, auth, audit, mailer }) {
     );
     const u = users[0];
     if (!u || !u.active) throw httpErr(400, 'Conta desativada. Procure o administrador.');
-    await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hashPassword(next), userId]);
+    await pool.query('UPDATE users SET password_hash = $1, must_change_password = FALSE WHERE id = $2', [hashPassword(next), userId]);
     // Encerra todas as sessões abertas: quem estava dentro precisa entrar de novo
     await pool.query('DELETE FROM sessions WHERE user_id = $1', [userId]);
     await audit(
