@@ -356,8 +356,9 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     porcaoQtd: p.portionQty, porcaoUnidade: p.portionUnit,
     precoVenda: p.salePrice, precoWhatsApp: p.salePrice, precoIfood: p.salePriceIfood, cmvAlvo: p.cmvTarget,
     canais: p.canais,
-    custoTotal: p.economics.total, custoPorPorcao: p.economics.costPerPortion,
-    precoSugerido: p.economics.suggestedPrice, cmvAtual: p.economics.cmvNow,
+    custoTotal: p.economics.total, custoPorPorcao: p.economics.costPerPortion, custoCompleto: p.economics.custoCompleto,
+    precoSugerido: p.economics.suggestedPrice, precoIdeal: p.economics.precoIdeal, cmvAtual: p.economics.cmvNow,
+    precoIdealWhatsApp: p.canais.whatsapp.precoIdeal, precoIdealIfood: p.canais.ifood.precoIdeal,
     margemPorPorcao: p.economics.marginNow, situacaoCmv: p.economics.status,
     ingredientes: p.ingredients.map((i) => ({
       item: i.name, quantidade: i.qtyNum, unidade: i.qtyUnit, custo: i.cost, situacaoHoje: i.status,
@@ -386,7 +387,8 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
       resumo: data.resumo,
       pratos: data.products.map((p) => ({
         id: p.id, nome: p.name, completa: p.completa, faltas: p.faltas, temEstimativa: p.temEstimativa, ingredientesEstimados: p.ingredientesEstimados, cmvAlvo: p.cmvTarget,
-        custoPorPorcao: p.economics.costPerPortion,
+        custoTotal: p.economics.total, custoPorPorcao: p.economics.costPerPortion, custoCompleto: p.economics.custoCompleto,
+        precoIdealWhatsApp: p.canais.whatsapp.precoIdeal, precoIdealIfood: p.canais.ifood.precoIdeal,
         whatsapp: p.canais.whatsapp, ifood: p.canais.ifood,
       })),
     });
