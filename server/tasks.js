@@ -487,6 +487,11 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requirePerm, require
     const occ = (await loadOccurrences(pool, companyId, from, to)).filter((o) => !o.personal);
 
     res.json({
+      empresa: {
+        nome: req.user.companyName || '',
+        codigo: req.user.companySlug || '',
+        cnpj: req.user.companyCnpj || '',
+      },
       from,
       to,
       requested: requested.rows.map((r) => ({
@@ -524,6 +529,11 @@ function registerTaskRoutes(app, { pool, auth, requireRole, requirePerm, require
     tasks.sort((a, b) => (a.dueDate < b.dueDate ? 1 : a.dueDate > b.dueDate ? -1 : a.title.localeCompare(b.title)));
 
     res.json({
+      empresa: {
+        nome: req.user.companyName || '',
+        codigo: req.user.companySlug || '',
+        cnpj: req.user.companyCnpj || '',
+      },
       from,
       to,
       filter,
