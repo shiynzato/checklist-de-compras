@@ -2590,3 +2590,21 @@ test('fichas do cardápio iFood nas duas empresas, com embalagem por porção no
   assert.equal(depois.economics.custoCompleto, true);
   assert.ok(depois.canais.ifood.cmvPct > 0, 'CMV iFood inclui a embalagem');
 });
+
+test('financeiro: abre em PJ e compras por data só da aba aberta, sem misturar PF/PJ', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const appJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  // Abrir o Financeiro volta para Pessoa Jurídica, em primeiro plano, nas Contas
+  assert.match(appJs, /tab === 'financeiro' && S\.tab !== 'financeiro'/);
+  assert.match(appJs, /S\.finFilter\.titularidade = 'pj'/);
+  // Compras por data filtra pela titularidade da aba e não soma as outras
+  const compras = appJs.slice(appJs.indexOf('function viewComprasDia'), appJs.indexOf('function viewFinanceiro'));
+  assert.match(compras, /filter\(\(c\) => \(c\.titularidade \|\| 'pj'\) === key\)/);
+  assert.ok(!compras.includes("bloco('pf'"), 'compras não monta bloco PF dentro da aba PJ');
+  assert.ok(!compras.includes('d.totais?.total'), 'compras não mostra total somado PJ+PF');
+  // Abas PJ/PF ficam acima do painel; Contas/Compras dentro do painel da aba
+  const fin = appJs.slice(appJs.indexOf('function viewFinanceiro'), appJs.indexOf('function finForm'));
+  assert.ok(fin.indexOf('fin-abas') < fin.indexOf('finViewSwitch()'), 'abas PJ/PF no topo');
+  assert.ok(fin.indexOf('finViewSwitch()') < fin.indexOf('viewComprasDia()'), 'compras dentro da aba aberta');
+});
