@@ -60,6 +60,8 @@ function entryJson(r, today) {
     formaPagamento: r.payment_method || '',
     observacoes: r.notes || '',
     origem: r.source || 'manual',
+    compra: ['compra', 'compra-manual'].includes(r.source),
+    dataCompra: r.purchase_date || null,
     titularidade: OWNERS.includes(r.owner) ? r.owner : 'pj',
     titularidadeRotulo: OWNER_LABEL[OWNERS.includes(r.owner) ? r.owner : 'pj'],
     criadoEm: r.created_at,
@@ -84,6 +86,15 @@ function validateEntry(body, { partial = false } = {}) {
   if (paidAt && !isValidDate(paidAt)) throw httpErr(400, 'Data do pagamento inválida (use AAAA-MM-DD)');
   const paidAmount = parseMoney(body.valorPago ?? body.paidAmount);
   if (paidAmount != null && !(paidAmount > 0)) throw httpErr(400, 'Valor pago inválido');
+  // Compra lançada direto no Financeiro (ex.: compra PF da farmácia): marca
+  // própria para aparecer em "Compras por data" no dia da compra, sem depender
+  // do vencimento nem da baixa. Compra de item usa origem 'compra' (estoque.js).
+  const compraRaw = body.compra ?? body.ehCompra ?? body.isPurchase;
+  const ehCompra = compraRaw === true || compraRaw === 'true' || compraRaw === 'sim'
+    || String(body.origem || body.source || '').trim().toLowerCase() === 'compra-manual';
+  const compraDateRaw = body.dataCompra ?? body.compraEm ?? body.purchaseDate ?? body.purchase_date ?? null;
+  const purchaseDate = compraDateRaw ? String(compraDateRaw).slice(0, 10) : (ehCompra ? paidAt : null);
+  if (purchaseDate && !isValidDate(purchaseDate)) throw httpErr(400, 'Data da compra inválida (use AAAA-MM-DD)');
   return {
     kind,
     description: description || counterpart,
@@ -94,7 +105,9 @@ function validateEntry(body, { partial = false } = {}) {
     paidAmount: paidAt ? round2(paidAmount ?? amount) : null,
     paymentMethod: String(body.formaPagamento || body.paymentMethod || '').trim().slice(0, 60),
     notes: String(body.observacoes || body.notes || body.observacao || '').trim().slice(0, 500),
-    source: String(body.origem || body.source || 'manual').trim().slice(0, 40) || 'manual',
+    source: ehCompra ? 'compra-manual'
+      : (String(body.origem || body.source || 'manual').trim().slice(0, 40) || 'manual'),
+    purchaseDate,
     sourceRef: String(body.referencia || body.sourceRef || body.ref || '').trim().slice(0, 200),
     owner: parseOwner(body.titularidade ?? body.owner ?? body.titular),
   };
@@ -114,12 +127,13 @@ async function createEntry(db, { companyId, actorId, body }) {
   const { rows } = await db.query(
     `INSERT INTO financial_entries
        (id, company_id, kind, description, counterpart, amount, due_date, paid_at, paid_amount,
-        payment_method, notes, source, source_ref, created_by, owner)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
+        payment_method, notes, source, source_ref, created_by, owner, purchase_date)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
      ON CONFLICT (company_id, source_ref) WHERE source_ref <> '' DO NOTHING
      RETURNING *`,
     [crypto.randomUUID(), companyId, v.kind, v.description, v.counterpart, v.amount, v.dueDate,
-     v.paidAt, v.paidAmount, v.paymentMethod, v.notes, v.source, v.sourceRef, actorId || null, v.owner]
+     v.paidAt, v.paidAmount, v.paymentMethod, v.notes, v.source, v.sourceRef, actorId || null, v.owner,
+     v.purchaseDate]
   );
   if (rows[0]) return { entry: rows[0], jaExistia: false };
   const { rows: existe } = await db.query(
@@ -159,14 +173,29 @@ async function updateEntry(db, { companyId, id, body }) {
       ? (b.observacoes ?? b.notes ?? b.observacao) : (antes.notes || ''),
     titularidade: temCampo(b, ['titularidade', 'owner', 'titular'])
       ? (b.titularidade ?? b.owner ?? b.titular) : (antes.owner || 'pj'),
+    // Marca de compra só muda se vier no corpo; conta gerada por compra de item
+    // (origem 'compra') continua sendo ela mesma, para não duplicar no dia.
+    compra: antes.source === 'compra' ? false
+      : temCampo(b, ['compra', 'ehCompra', 'isPurchase'])
+        ? (b.compra ?? b.ehCompra ?? b.isPurchase)
+        : antes.source === 'compra-manual',
+    origem: antes.source === 'compra' ? 'compra' : undefined,
+    dataCompra: temCampo(b, ['dataCompra', 'compraEm', 'purchaseDate', 'purchase_date'])
+      ? (b.dataCompra ?? b.compraEm ?? b.purchaseDate ?? b.purchase_date)
+      : antes.purchase_date,
   };
   const v = validateEntry(merged);
+  const source = antes.source === 'compra' ? 'compra'
+    : v.source === 'compra-manual' ? 'compra-manual'
+      : temCampo(b, ['compra', 'ehCompra', 'isPurchase']) && antes.source === 'compra-manual' ? 'manual'
+        : antes.source;
   const { rows } = await db.query(
     `UPDATE financial_entries
         SET kind=$3, description=$4, counterpart=$5, amount=$6, due_date=$7,
-            notes=$8, owner=$9, updated_at=now()
+            notes=$8, owner=$9, source=$10, purchase_date=$11, updated_at=now()
       WHERE id=$1 AND company_id=$2 RETURNING *`,
-    [id, companyId, v.kind, v.description, v.counterpart, v.amount, v.dueDate, v.notes, v.owner]
+    [id, companyId, v.kind, v.description, v.counterpart, v.amount, v.dueDate, v.notes, v.owner,
+     source, source === 'compra-manual' ? v.purchaseDate : antes.purchase_date]
   );
   return { antes, entry: rows[0] };
 }
@@ -271,6 +300,119 @@ async function listEntries(db, companyId, { today, tipo, situacao, busca, mes, t
   return { contas: list, totais, hoje: today };
 }
 
+// Compras por data (dentro do Financeiro, só administradores): tudo que foi
+// comprado no dia, item por item, separado PJ/PF/Duvidoso, com total do dia.
+// Junta as duas fontes que já existem, sem apagar nem mudar valor de nada:
+// 1) compra de item registrada (price_history.bought_on = dia da compra);
+// 2) compra lançada direto no Financeiro (origem 'compra-manual', dia em
+//    purchase_date; sem data própria, vale o dia do lançamento).
+// A conta a prazo gerada pela compra de item (origem 'compra') NÃO entra de
+// novo: o item já está na lista pela fonte 1. Lançamentos antigos do
+// Financeiro sem a marca de compra (ex.: compras PF lançadas pela integração
+// antes desta tela) entram pelo dia do lançamento, menos o que claramente não
+// é compra (boleto, mensalidade, marketing, assinatura, imposto, saldo...).
+const NAO_COMPRA = [
+  'boleto', 'mensalidade', 'marketing', 'assinatura', 'streaming', 'aluguel',
+  'imposto', 'tributo', 'salario', 'salário', 'saldo restante', 'nota promissoria',
+  'nota promissória', 'divida', 'dívida', 'conta de gas', 'conta de gás',
+  'conta de energia', 'conta de agua', 'conta de água', 'consorcio', 'consórcio',
+];
+const normTxt = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+
+async function listPurchasesByDay(db, companyId, { date, today } = {}) {
+  const dia = date || today;
+  if (!isValidDate(dia)) throw httpErr(400, 'Data inválida (use AAAA-MM-DD)');
+  const { rows: itens } = await db.query(
+    `SELECT p.id, p.quantity, p.unit, p.unit_price, p.total_price, p.supplier,
+            p.source, p.owner, p.created_at, i.name AS item_name, i.sector
+       FROM price_history p JOIN items i ON i.id = p.item_id
+      WHERE p.company_id = $1 AND p.bought_on = $2
+      ORDER BY p.created_at, p.supplier, i.name`,
+    [companyId, dia]
+  );
+  const compras = itens.map((r) => ({
+    id: `item:${r.id}`,
+    item: r.item_name,
+    descricao: r.source === 'nota-antiga' ? 'Compra de nota antiga (custo real registrado)' : '',
+    fornecedor: r.supplier || '',
+    quantidade: Number(r.quantity),
+    unidade: r.unit || 'unidade',
+    precoUnitario: Number(r.unit_price),
+    valor: round2(Number(r.total_price)),
+    titularidade: OWNERS.includes(r.owner) ? r.owner : 'pj',
+    titularidadeRotulo: OWNER_LABEL[OWNERS.includes(r.owner) ? r.owner : 'pj'],
+    origem: r.source || 'compra',
+    situacao: 'registrada',
+    vencimento: null,
+    pagoEm: null,
+    criadoEm: r.created_at,
+  }));
+  const { rows: contas } = await db.query(
+    `SELECT *, (created_at AT TIME ZONE 'America/Campo_Grande')::date::text AS criado_dia
+       FROM financial_entries
+      WHERE company_id = $1 AND kind = 'pagar' AND source <> 'compra'
+        AND COALESCE(purchase_date,
+                     CASE WHEN source = 'compra-manual' AND paid_at IS NOT NULL THEN paid_at END,
+                     (created_at AT TIME ZONE 'America/Campo_Grande')::date) = $2::date
+      ORDER BY created_at`,
+    [companyId, dia]
+  );
+  for (const r of contas) {
+    const marcada = r.source === 'compra-manual';
+    if (!marcada) {
+      if (!['integracao', 'manual'].includes(r.source)) continue;
+      const texto = normTxt(`${r.description} ${r.counterpart}`);
+      if (NAO_COMPRA.some((k) => texto.includes(normTxt(k)))) continue;
+      // Mesma compra já listada como item (mesmo fornecedor, valor e
+      // titularidade no dia): não duplica.
+      const dup = compras.some((c) => c.titularidade === (r.owner || 'pj')
+        && Math.abs(c.valor - Number(r.amount)) < 0.005
+        && normTxt(c.fornecedor) && normTxt(c.fornecedor) === normTxt(r.counterpart));
+      if (dup) continue;
+    }
+    compras.push({
+      id: `conta:${r.id}`,
+      item: r.description || r.counterpart,
+      descricao: r.notes || '',
+      fornecedor: r.counterpart || '',
+      quantidade: null,
+      unidade: '',
+      precoUnitario: null,
+      valor: round2(Number(r.amount)),
+      titularidade: OWNERS.includes(r.owner) ? r.owner : 'pj',
+      titularidadeRotulo: OWNER_LABEL[OWNERS.includes(r.owner) ? r.owner : 'pj'],
+      origem: r.source || 'manual',
+      situacao: r.paid_at ? 'pago' : 'a_pagar',
+      vencimento: r.due_date || null,
+      pagoEm: r.paid_at || null,
+      formaPagamento: r.payment_method || '',
+      criadoEm: r.created_at,
+    });
+  }
+  const ordem = { pj: 0, pf: 1, duvidoso: 2 };
+  compras.sort((a, b) => (ordem[a.titularidade] - ordem[b.titularidade])
+    || String(a.criadoEm).localeCompare(String(b.criadoEm))
+    || a.item.localeCompare(b.item, 'pt-BR'));
+  const porTitularidade = Object.fromEntries(OWNERS.map((owner) => {
+    const doDono = compras.filter((c) => c.titularidade === owner);
+    return [owner, {
+      rotulo: OWNER_LABEL[owner],
+      total: round2(doDono.reduce((s, c) => s + c.valor, 0)),
+      qtd: doDono.length,
+    }];
+  }));
+  return {
+    data: dia,
+    hoje: today,
+    compras,
+    totais: {
+      total: round2(compras.reduce((s, c) => s + c.valor, 0)),
+      qtd: compras.length,
+      porTitularidade,
+    },
+  };
+}
+
 // Baixa: marca pago/recebido com data (padrão hoje), valor pago e forma de pagamento
 async function settleEntry(db, { companyId, id, body, today }) {
   const atual = await getEntry(db, companyId, id);
@@ -312,6 +454,14 @@ function registerFinanceiroRoutes(app, { pool, auth, requireRole, requireCompany
     res.json(await listEntries(pool, req.user.companyId, {
       today: todayISO(), tipo: req.query.tipo, situacao: req.query.situacao,
       busca: req.query.busca, mes: req.query.mes, titularidade: req.query.titularidade,
+    }));
+  });
+
+  // Compras por data, dentro do Financeiro: só administrador, igual ao resto.
+  app.get('/api/admin/financeiro/compras-dia', ...adminOnly, async (req, res) => {
+    requireCompany(req);
+    res.json(await listPurchasesByDay(pool, req.user.companyId, {
+      date: req.query.data || req.query.date, today: todayISO(),
     }));
   });
 
@@ -361,6 +511,6 @@ function registerFinanceiroRoutes(app, { pool, auth, requireRole, requireCompany
 }
 
 module.exports = {
-  registerFinanceiroRoutes, createEntry, updateEntry, editAuditText, listEntries, settleEntry, unsettleEntry,
+  registerFinanceiroRoutes, createEntry, updateEntry, editAuditText, listEntries, listPurchasesByDay, settleEntry, unsettleEntry,
   findPendingEntry, entryJson, validateEntry, parseMoney, parseOwner, OWNERS, OWNER_LABEL,
 };
