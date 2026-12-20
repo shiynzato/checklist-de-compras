@@ -549,6 +549,39 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS cnpj TEXT NOT NULL DEFAULT '';
 CREATE UNIQUE INDEX IF NOT EXISTS companies_cnpj_unique
   ON companies (cnpj) WHERE cnpj <> '';
+-- Vendas e repasse por canal/turno/empresa (somente administradores, PJ).
+-- Bruto separado do repasse líquido; repasse real do iFood vira conta a
+-- receber (financial_entry_id) sem duplicar. Sem líquido informado, a tela
+-- mostra estimativa pela hipótese de desconto, marcada.
+CREATE TABLE IF NOT EXISTS sales_entries (
+  id                 TEXT PRIMARY KEY,
+  company_id         TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  sale_date          DATE NOT NULL,
+  channel            TEXT NOT NULL CHECK (channel IN ('ifood','anotaai','whatsapp','balcao')),
+  shift              TEXT NOT NULL CHECK (shift IN ('almoco','janta')),
+  gross_amount       NUMERIC(12,2) NOT NULL CHECK (gross_amount >= 0),
+  orders             INTEGER CHECK (orders IS NULL OR orders >= 0),
+  net_amount         NUMERIC(12,2) CHECK (net_amount IS NULL OR net_amount >= 0),
+  payout_date        DATE,
+  notes              TEXT NOT NULL DEFAULT '',
+  financial_entry_id TEXT REFERENCES financial_entries(id) ON DELETE SET NULL,
+  created_by         TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS sales_entries_company_day
+  ON sales_entries (company_id, sale_date DESC, channel, shift);
+
+-- Fechamento do dia simples (administradores): marca o dia conferido.
+CREATE TABLE IF NOT EXISTS day_closures (
+  company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  close_date DATE NOT NULL,
+  closed_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  closed_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  notes      TEXT NOT NULL DEFAULT '',
+  PRIMARY KEY (company_id, close_date)
+);
+
 `;
 
 function createPool(connectionString, { max = 10 } = {}) {
