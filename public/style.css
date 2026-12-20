@@ -303,6 +303,18 @@ input, select, textarea, button { font-family: var(--font); }
 .sheet header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
 .sheet header h2 { margin: 0; }
 
+/* Mensagem de acesso (Usuários): texto pronto + botões, cabendo no celular */
+.row .btns.user-btns { flex-wrap: wrap; justify-content: flex-start; margin-left: 0; margin-top: 8px; }
+.access-msg-label { display: block; font-size: .9rem; font-weight: 600; margin-top: 10px; }
+.access-msg {
+  display: block; width: 100%; box-sizing: border-box; margin-top: 6px;
+  font: inherit; font-size: .88rem; line-height: 1.45; padding: 10px;
+  border-radius: 10px; border: 1px solid var(--line);
+  background: var(--bg); color: var(--text); resize: vertical;
+}
+.access-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.access-actions .btn { flex: 1 1 150px; white-space: normal; }
+
 .toast {
   position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(88px + env(safe-area-inset-bottom));
   z-index: 100; background: #2b1607; color: #fff; padding: 11px 18px; border-radius: 999px;
