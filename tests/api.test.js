@@ -2528,3 +2528,65 @@ test('ajuda escondida: botão discreto abre abas de explicação fechadas por pa
   const help = appJs.slice(appJs.indexOf('const HELP_SECTIONS'), appJs.indexOf('function viewHelp'));
   assert.ok(!/R\$/.test(help), 'ajuda não mostra valores');
 });
+
+test('fichas do cardápio iFood nas duas empresas, com embalagem por porção no CMV', async () => {
+  const { seedCardapioFichas, PRODUTOS } = require('../server/cardapio-fichas');
+  const elvisBrilhante = (await call('POST', '/api/login', null, {
+    company: 'admin', username: 'elvis', password: 'elvis123',
+  })).data.token;
+  const elvisCaranda = (await call('POST', '/api/login', null, {
+    company: 'caranda', username: 'elvis', password: 'elvis123',
+  })).data.token;
+
+  const seeded = await seedCardapioFichas(pool);
+  assert.equal(seeded.applied, true);
+  assert.equal(seeded.resultados.length, 2, 'Brilhante e Carandá');
+  assert.equal((await seedCardapioFichas(pool)).applied, false, 'migração única');
+
+  for (const token of [elvisBrilhante, elvisCaranda]) {
+    const data = (await call('GET', '/api/fichas', token)).data;
+    // 59 produtos do cardápio + a ficha base que já existia em cada empresa
+    assert.equal(data.products.length, PRODUTOS.length + 1);
+    const costela = data.products.find((p) => p.name === 'Caldo de Costela');
+    assert.ok(costela, 'produto do cardápio virou ficha');
+    assert.equal(costela.salePriceIfood, 34.9, 'preço iFood registrado lançado');
+    assert.equal(costela.salePrice, 0, 'WhatsApp não presumido igual ao iFood');
+    assert.equal(costela.portionQty, 500);
+    const embalagens = costela.ingredients.filter((i) => i.perPortion);
+    assert.ok(embalagens.length >= 5, 'pote, tampa, sacola, colher e guardanapo por porção');
+    assert.ok(costela.faltas.some((f) => f.includes('embalagem sem custo')), 'sem compra registrada, falta custo da embalagem');
+    assert.equal(costela.economics.custoCompleto, false, 'sem abastecer, sem CMV inventado');
+    const canja = data.products.find((p) => p.name === 'Caldo Canja de Galinha');
+    assert.equal(canja.salePriceIfood, 0, 'preço não registrado entra a confirmar, sem inventar');
+    assert.match(canja.notes, /a confirmar/);
+  }
+
+  // Abastecer uma ficha: receita rende 10 L, porção 500 ml, embalagem com
+  // custo de compra -> custo por pote = receita/20 + embalagem da porção
+  const data = (await call('GET', '/api/fichas', elvisBrilhante)).data;
+  const costela = data.products.find((p) => p.name === 'Caldo de Costela');
+  const insumo = data.items.find((i) => i.name === 'Insumo Base Carandá');
+  await pool.query(
+    `INSERT INTO product_ingredients (id, product_id, item_id, quantity, sort_order, qty_num, qty_unit, per_portion)
+     VALUES ('ing-costela-teste',$1,$2,'2 kg',99,2,'kg',FALSE)`,
+    [costela.id, insumo.id]
+  );
+  await pool.query(
+    'UPDATE products SET yield_qty = 10, yield_unit = $2, sale_price = 34.9 WHERE id = $1',
+    [costela.id, 'litro']
+  );
+  for (const emb of costela.ingredients.filter((i) => i.perPortion)) {
+    await pool.query('UPDATE items SET cost = 0.10, cost_source = $2 WHERE id = $1',
+      [emb.itemId, 'compra teste']);
+  }
+  const depois = (await call('GET', '/api/fichas', elvisBrilhante)).data
+    .products.find((p) => p.name === 'Caldo de Costela');
+  const qtdEmbalagem = depois.ingredients.filter((i) => i.perPortion)
+    .reduce((s, i) => s + i.qtyNum, 0);
+  assert.equal(depois.economics.custoEmbalagemPorPorcao, Math.round(qtdEmbalagem * 0.10 * 100) / 100);
+  // Receita: 2 kg x R$ 99 = R$ 198 em 20 porções = R$ 9,90 + embalagem
+  assert.equal(depois.economics.costPerPortion,
+    Math.round((9.9 + depois.economics.custoEmbalagemPorPorcao) * 100) / 100);
+  assert.equal(depois.economics.custoCompleto, true);
+  assert.ok(depois.canais.ifood.cmvPct > 0, 'CMV iFood inclui a embalagem');
+});
