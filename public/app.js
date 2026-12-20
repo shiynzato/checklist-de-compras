@@ -324,6 +324,12 @@ async function loadTab(tab = S.tab) {
 }
 
 async function goTo(tab) {
+  // Abrir o Financeiro é sempre na Pessoa Jurídica, em primeiro plano, nas
+  // Contas. Pessoa Física só aparece quando a pessoa clica na abinha dela.
+  if (tab === 'financeiro' && S.tab !== 'financeiro') {
+    S.finFilter.titularidade = 'pj';
+    S.finView = 'contas';
+  }
   S.tab = tab;
   render();
   try {
@@ -1018,7 +1024,7 @@ const HOWTO = {
   presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela).',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
-  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. Contas a pagar, Contas a receber e Vencidos e atrasados (em vermelho) continuam mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia, item por item, com fornecedor, quantidade, valor e o total do dia, separado PJ, PF e Duvidoso.',
+  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. Contas a pagar, Contas a receber e Vencidos e atrasados (em vermelho) continuam mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia só da aba aberta (PJ ou PF), item por item, com fornecedor, quantidade, valor e o total do dia daquela aba, sem misturar com a outra.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
 };
 
@@ -4700,6 +4706,11 @@ function viewComprasDia() {
   const d = S.comprasDia;
   const data = S.comprasDiaDate;
   const hoje = todayISO();
+  // Compras por data vive dentro da aba aberta: na aba PJ só compras PJ, na
+  // aba PF só compras PF, em Duvidoso só duvidosas. Nada da outra
+  // titularidade aparece aqui, nem no total.
+  const key = S.finFilter.titularidade;
+  const rotulo = { pj: 'Pessoa Jurídica — PJ Caldos Caldin', pf: 'Pessoa Física — PF Elvis', duvidoso: 'Duvidoso — classificar' }[key];
   const nav = `
   <div class="fin-compras-nav" aria-label="Escolher o dia das compras">
     <button class="btn fin-dia-btn" data-act="finComprasDay" data-delta="-1" aria-label="Dia anterior">‹ Anterior</button>
@@ -4712,44 +4723,24 @@ function viewComprasDia() {
   if (!d || d.data !== data) {
     return `${nav}<p class="muted pad">Carregando compras de ${fmtDate(data)}…</p>`;
   }
-  const compras = d.compras || [];
-  const bloco = (key, titulo) => {
-    const list = compras.filter((c) => c.titularidade === key);
-    const total = d.totais?.porTitularidade?.[key]?.total ?? list.reduce((s, c) => s + Number(c.valor || 0), 0);
-    return `
-    <section class="group fin-bloco">
-      <h3 class="fin-bloco-titulo"><span>${titulo} <span class="fin-bloco-qtd">${list.length}</span></span><b class="${finValorClass(finMoney(total)).trim()}">${finMoney(total)}</b></h3>
-      ${list.length ? list.map(finCompraRow).join('') : `<div class="card pad center">Nenhuma compra ${key === 'pj' ? 'da loja (PJ)' : key === 'pf' ? 'pessoal (PF)' : 'duvidosa'} neste dia.</div>`}
-    </section>`;
-  };
+  const list = (d.compras || []).filter((c) => (c.titularidade || 'pj') === key);
+  const total = d.totais?.porTitularidade?.[key]?.total ?? list.reduce((sum, c) => sum + Number(c.valor || 0), 0);
   return `
   ${nav}
   <div class="fin-totais fin-compras-totais">
-    ${finTotal(`Total comprado ${data === hoje ? 'hoje' : 'no dia'}`, d.totais?.total || 0, `${compras.length} compra(s) · ${fmtDate(data)}`)}
-    ${finTotal('PJ Caldos Caldin', d.totais?.porTitularidade?.pj?.total || 0, `${d.totais?.porTitularidade?.pj?.qtd || 0} compra(s)`)}
-    ${finTotal('PF Elvis', d.totais?.porTitularidade?.pf?.total || 0, `${d.totais?.porTitularidade?.pf?.qtd || 0} compra(s)`)}
-    ${finTotal('Duvidoso', d.totais?.porTitularidade?.duvidoso?.total || 0, `${d.totais?.porTitularidade?.duvidoso?.qtd || 0} compra(s)`)}
+    ${finTotal(`Total comprado ${data === hoje ? 'hoje' : 'no dia'} — ${rotulo}`, total, `${list.length} compra(s) · ${fmtDate(data)}`)}
   </div>
-  <p class="muted fin-filtro-nota">Tudo que foi comprado em <b>${fmtDate(data)}</b>, item por item. Compra a prazo aparece no dia da compra, sem duplicar quando a conta vencer ou for paga.</p>
-  ${bloco('pj', 'Pessoa Jurídica — PJ Caldos Caldin')}
-  ${bloco('pf', 'Pessoa Física — PF Elvis')}
-  ${bloco('duvidoso', 'Duvidoso — classificar')}`;
+  <p class="muted fin-filtro-nota">Tudo que foi comprado em <b>${fmtDate(data)}</b> em <b>${rotulo}</b>, item por item. Compra a prazo aparece no dia da compra, sem duplicar quando a conta vencer ou for paga.</p>
+  <section class="group fin-bloco">
+    <h3 class="fin-bloco-titulo"><span>${rotulo} <span class="fin-bloco-qtd">${list.length}</span></span><b class="${finValorClass(finMoney(total)).trim()}">${finMoney(total)}</b></h3>
+    ${list.length ? list.map(finCompraRow).join('') : `<div class="card pad center">Nenhuma compra ${key === 'pj' ? 'da loja (PJ)' : key === 'pf' ? 'pessoal (PF)' : 'duvidosa'} neste dia.</div>`}
+  </section>`;
 }
 
 function viewFinanceiro() {
   if (S.user.role !== 'admin') return '<div class="card pad center">Financeiro só para administradores.</div>';
   const d = S.financeiro;
   if (!d) return '<p class="muted pad">Carregando financeiro…</p>';
-  if (S.finView === 'compras') {
-    return `
-  <div class="row-between pad-top">
-    <h2>Financeiro</h2>
-    <button class="btn primary small" data-act="finNew">+ Nova conta</button>
-  </div>
-  <p class="muted">${esc(d.empresa?.nome || S.user.companyName || '')} · ${esc(companyCnpjText(d.empresa || S.user))}</p>
-  ${finViewSwitch()}
-  ${viewComprasDia()}`;
-  }
   const f = finFiltroAba();
   const titularidade = S.finFilter.titularidade;
   const todas = d.contas || [];
@@ -4765,7 +4756,9 @@ function viewFinanceiro() {
   // Física e Duvidoso ao lado. O selo vermelho, dentro da própria aba, mostra
   // quantas contas vencidas há nela, mesmo sem abrir.
   const aba = (key, titulo, sub) => {
-    const vencidas = todas.filter((c) => (c.titularidade || 'pj') === key && c.situacao === 'vencido' && !c.pagoEm).length;
+    const vencidas = titularidade === key
+      ? todas.filter((c) => (c.titularidade || 'pj') === key && c.situacao === 'vencido' && !c.pagoEm).length
+      : 0;
     return `<button class="fin-aba ${titularidade === key ? 'on' : ''}" role="tab" aria-selected="${titularidade === key}" data-act="finFilter" data-group="titularidade" data-key="${key}" aria-label="${titulo}${vencidas ? `, ${vencidas} conta(s) vencida(s)` : ''}">
       ${vencidas ? `<span class="fin-aba-vencidas" title="${vencidas} conta(s) vencida(s)">⚠ ${vencidas}</span>` : ''}
       <span class="fin-aba-titulo">${titulo}</span>
@@ -4790,13 +4783,14 @@ function viewFinanceiro() {
     <button class="btn primary small" data-act="finNew">+ Nova conta</button>
   </div>
   <p class="muted">${esc(d.empresa?.nome || S.user.companyName || '')} · ${esc(companyCnpjText(d.empresa || S.user))}</p>
-  ${finViewSwitch()}
   <div class="fin-abas" role="tablist" aria-label="Pessoa jurídica, pessoa física ou duvidoso">
     ${aba('pj', 'Pessoa Jurídica', 'PJ Caldos Caldin')}
     ${aba('pf', 'Pessoa Física', 'PF Elvis')}
     ${aba('duvidoso', 'Duvidoso', 'classificar')}
   </div>
   <div class="fin-painel" role="tabpanel" aria-label="Financeiro de ${rotuloAba}">
+  ${finViewSwitch()}
+  ${S.finView === 'compras' ? viewComprasDia() : `
   <div class="fin-totais">
     ${finTotal('A pagar', finSoma(pendentes.filter((c) => c.tipo !== 'receber')), `${pendentes.filter((c) => c.tipo !== 'receber').length} conta(s) em aberto`)}
     ${finTotal('Vencido / atrasado', finSoma(vencidos), `${vencidos.length} conta(s)`, vencidos.length > 0)}
@@ -4838,6 +4832,7 @@ function viewFinanceiro() {
   ${finBloco('⚠ Vencidos e atrasados', vencidos, `Nenhuma conta vencida de ${rotuloAba}. 🎉`, 'fin-bloco-vencidos')}
   ${finBloco('Pagamentos efetuados', pagamentos, `Nenhum pagamento efetuado de ${rotuloAba} em ${periodoTxt}.`, '', finSomaPago)}
   ${finBloco('Recebimentos', recebimentos, `Nenhum recebimento de ${rotuloAba} em ${periodoTxt}.`, '', finSomaPago)}
+  `}
   </div>`;
 }
 
