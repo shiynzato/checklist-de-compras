@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.36.0',
+    date: '2026-12-20',
+    time: '14:55',
+    changes: [
+      'Ajuda do sistema, escondida: no topo da tela ficou um botão discreto "❓ Ajuda". Ele não ocupa a tela e as explicações só aparecem quando a pessoa toca para abrir; no uso normal, nada muda.',
+      'Dentro da Ajuda, cada assunto é uma aba que abre e fecha, uma por vez e fechada por padrão: entrar e selecionar a empresa (Brilhante/Carandá), Meu dia e tarefas, checklist do dia, lista de compras e baixa, estoque e preços, câmara fria, presença, fichas técnicas, Resultado e preços (CMV e preço ideal), Financeiro PF/PJ e boletos, Compras por data, usuários e mensagem de acesso, o que cada perfil vê e Minha conta.',
+      'A Ajuda é visível para todos os usuários logados, em linguagem simples. Assunto de administrador vem marcado como "só administradores" e a explicação não mostra valor nem dado de nenhuma empresa.',
+    ],
+  },
+  {
     version: '2.35.1',
     date: '2026-12-20',
     time: '14:52',
