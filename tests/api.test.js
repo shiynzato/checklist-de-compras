@@ -2495,3 +2495,36 @@ test('empresa 2 Carandá: isolada, Gustavo/Elvis/Anney admins, CNPJ próprio em 
 
   await call('DELETE', `/api/admin/financeiro/${contaBrilhante.data.conta.id}`, elvisBrilhante);
 });
+
+test('ajuda escondida: botão discreto abre abas de explicação fechadas por padrão', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const appJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  const css = fs.readFileSync(path.join(__dirname, '..', 'public', 'style.css'), 'utf8');
+  // Botão discreto no topo, para todos os usuários logados; ajuda só abre ao tocar
+  assert.match(appJs, /class="help-btn[^"]*" data-act="help"/);
+  assert.match(appJs, /❓ Ajuda/);
+  assert.match(appJs, /ajuda: viewHelp/);
+  assert.match(appJs, /helpBack/);
+  // Abas que abrem e fecham (accordion), uma por vez, fechadas por padrão
+  assert.match(appJs, /<details class="help-acc" name="ajuda"/);
+  assert.match(appJs, /S\.helpOpen = null/);
+  assert.ok(!/helpOpen: 0/.test(appJs), 'nenhum assunto nasce aberto');
+  assert.match(css, /\.help-acc summary/);
+  assert.match(css, /\.help-btn/);
+  // Assuntos pedidos: entrada/empresa, compras, financeiro, estoque, fichas/CMV,
+  // presença, tarefas, câmara, usuários e perfis
+  for (const titulo of [
+    'Entrar e selecionar a empresa', 'Meu dia e tarefas', 'Checklist do dia',
+    'Lista de compras e baixa', 'Estoque e preços dos itens', 'Câmara fria: temperatura',
+    'Presença da equipe', 'Fichas técnicas', 'Resultado e preços: CMV e preço ideal',
+    'Financeiro: PF, PJ e boletos', 'Compras por data',
+    'Usuários e mensagem de acesso', 'O que cada perfil vê',
+  ]) {
+    assert.ok(appJs.includes(titulo), `ajuda tem o assunto: ${titulo}`);
+  }
+  // Parte de administrador marcada, sem valor nem dado de empresa na ajuda
+  assert.match(appJs, /só administradores/);
+  const help = appJs.slice(appJs.indexOf('const HELP_SECTIONS'), appJs.indexOf('function viewHelp'));
+  assert.ok(!/R\$/.test(help), 'ajuda não mostra valores');
+});
