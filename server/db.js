@@ -494,6 +494,14 @@ ALTER TABLE financial_entries ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAU
 ALTER TABLE price_history ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT 'pj'
   CHECK (owner IN ('pj', 'pf', 'duvidoso'));
 
+-- Compras por data dentro do Financeiro (somente administradores): compra lançada
+-- direto no Financeiro (ex.: compra PF) guarda o dia em que foi comprada, que pode
+-- ser diferente do vencimento e do dia da baixa. Compra de item já tem bought_on
+-- no price_history; a conta a prazo gerada por ela não entra de novo na lista.
+ALTER TABLE financial_entries ADD COLUMN IF NOT EXISTS purchase_date DATE;
+CREATE INDEX IF NOT EXISTS price_history_company_day
+  ON price_history (company_id, bought_on DESC, created_at DESC);
+
 -- Migrações únicas já aplicadas (para não repetir ajuste manual a cada reinício)
 CREATE TABLE IF NOT EXISTS app_migrations (
   name       TEXT PRIMARY KEY,
