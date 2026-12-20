@@ -705,10 +705,68 @@ function viewUsers() {
         <div class="name">${esc(u.name)} <span class="tag">${u.role === 'admin' ? 'administrador' : u.role === 'supervisor' ? 'supervisor' : 'funcionário'}</span> ${u.canBuy ? '<span class="tag green">baixa compras</span>' : ''} ${u.active ? '' : '<span class="tag red">inativo</span>'}</div>
         <div class="min">@${esc(u.username)} · ${u.sectors.map((s) => sectorLabel(s)).join(', ') || 'sem setor'}</div>
         ${u.address ? `<div class="min">📍 ${esc(u.address)}</div>` : ''}
-        ${u.phone ? `<div class="min">📱 ${esc(u.phone)}</div><div class="btns"><button class="btn small" data-act="whatsUser" data-phone="${esc(u.phone)}">💬 WhatsApp</button></div>` : ''}
+        ${u.phone ? `<div class="min">📱 ${esc(u.phone)}</div>` : ''}
+        <div class="btns user-btns">
+          <button class="btn small" data-act="accessMsg" data-id="${u.id}">📩 Mensagem de acesso</button>
+          ${u.phone ? `<button class="btn small" data-act="whatsUser" data-phone="${esc(u.phone)}">💬 WhatsApp</button>` : ''}
+        </div>
       </div>
     </div>`).join('')}
   `;
+}
+
+// Mensagem pronta de como entrar no Checklist, para o administrador mandar ao
+// usuário (WhatsApp/copiar/compartilhar). Nunca leva a senha da pessoa.
+function accessMessage(u) {
+  const first = String(u.name || '').trim().split(/\s+/)[0] || '';
+  const company = S.user?.companyName || 'a empresa';
+  const forgot = S.passwordRecovery === false
+    ? 'Esqueceu a senha? A recuperação por e-mail ainda não está ativada: peça ao administrador para redefinir a sua senha. Depois de entrar, cadastre seu e-mail em Minha conta.'
+    : 'Esqueceu a senha? Na tela de entrada, toque em "Esqueci minha senha" e siga o link que chega no seu e-mail cadastrado. Se não tiver e-mail cadastrado ou o link não chegar, peça ao administrador para redefinir a sua senha. Depois de entrar, confira seu e-mail em Minha conta.';
+  return [
+    `Olá${first ? `, ${first}` : ''}! Segue como entrar no sistema Checklist de Compras:`,
+    '',
+    'https://checklist-compras.onrender.com',
+    '',
+    'Passo a passo:',
+    `1. Abra o link acima no celular.`,
+    `2. Em Empresa, selecione: ${company}`,
+    `3. Em Usuário, digite: ${u.username}`,
+    '4. Digite a sua senha (a que a administração te passou — ela não vai nesta mensagem) e toque em Entrar.',
+    '',
+    'Para deixar o ícone na tela de início do celular:',
+    '• iPhone: abra o link no Safari, toque no botão Compartilhar e depois em "Adicionar à Tela de Início".',
+    '• Android: abra o link no Chrome, toque no menu (⋮) e depois em "Instalar app" ou "Adicionar à tela inicial".',
+    '',
+    forgot,
+  ].join('\n');
+}
+
+function openAccessModal(u) {
+  const text = accessMessage(u);
+  S.accessMsg = { text, phone: u.phone || '', name: u.name || '' };
+  closeModal();
+  const m = document.createElement('div');
+  m.className = 'modal';
+  m.innerHTML = `
+    <div class="sheet" role="dialog" aria-modal="true" aria-label="Mensagem de acesso de ${esc(u.name)}">
+      <header><h2>Mensagem de acesso · ${esc(u.name)}</h2><button class="btn icon" data-act="closeModal" aria-label="Fechar">✕</button></header>
+      <p class="muted">Mensagem pronta de como entrar no Checklist. A senha da pessoa não vai na mensagem. O envio é você quem faz, tocando em um dos botões.</p>
+      <label class="access-msg-label">Mensagem
+        <textarea class="access-msg" readonly rows="14">${esc(text)}</textarea>
+      </label>
+      ${u.phone ? '' : '<p class="muted">Sem celular cadastrado: copie ou compartilhe a mensagem. Cadastre o celular no usuário para abrir direto no WhatsApp dele.</p>'}
+      <div class="actions access-actions">
+        <button type="button" class="btn" data-act="copyAccessMsg">📋 Copiar mensagem</button>
+        ${u.phone ? '<button type="button" class="btn primary" data-act="whatsAccessMsg">💬 Enviar no WhatsApp</button>' : ''}
+        <button type="button" class="btn" data-act="shareAccessMsg">Compartilhar</button>
+        <button type="button" class="btn" data-act="closeModal">Fechar</button>
+      </div>
+    </div>`;
+  document.body.appendChild(m);
+  m.addEventListener('click', (e) => {
+    if (e.target === m) closeModal();
+  });
 }
 
 function viewLogs() {
@@ -914,7 +972,7 @@ const HOWTO = {
   reports: 'Escolha o período (de / até) e toque em “Gerar relatório”. Em Tarefas, use o filtro Feitas ou Pendentes. Dá para compartilhar ou imprimir o relatório.',
   camara: 'Registre a temperatura da câmara fria duas vezes ao dia (almoço e noite). Se estiver fora da faixa, aparece em vermelho. Lotes, contagem e manutenção também ficam aqui.',
   presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
-  users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas.',
+  users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela).',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
   financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. Contas a pagar, Contas a receber e Vencidos e atrasados (em vermelho) continuam mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia, item por item, com fornecedor, quantidade, valor e o total do dia, separado PJ, PF e Duvidoso.',
   account: 'Aqui você troca a sua senha e cadastra o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
@@ -1397,6 +1455,50 @@ const ACT = {
     const digits = String(el.dataset.phone || '').replace(/\D/g, '');
     const full = digits.length <= 11 ? `55${digits}` : digits;
     window.open(`https://wa.me/${full}`, '_blank');
+  },
+
+  // Mensagem de acesso: monta o texto pronto de como entrar no Checklist
+  accessMsg: (el) => {
+    const u = (S.users || []).find((x) => x.id === el.dataset.id);
+    if (u) openAccessModal(u);
+  },
+  copyAccessMsg: async () => {
+    const text = S.accessMsg?.text || '';
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Mensagem copiada. Pode colar no WhatsApp.');
+    } catch {
+      const ta = document.querySelector('.access-msg');
+      if (ta) {
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        toast('Mensagem copiada. Pode colar no WhatsApp.');
+      }
+    }
+  },
+  whatsAccessMsg: () => {
+    const digits = String(S.accessMsg?.phone || '').replace(/\D/g, '');
+    if (!digits) return;
+    const full = digits.length <= 11 ? `55${digits}` : digits;
+    window.open(`https://wa.me/${full}?text=${encodeURIComponent(S.accessMsg.text)}`, '_blank');
+  },
+  shareAccessMsg: async () => {
+    const text = S.accessMsg?.text || '';
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: 'Como entrar no Checklist de Compras', text });
+        return;
+      } catch {
+        /* cancelou o compartilhamento: cai para copiar */
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      toast('Mensagem copiada. Pode colar onde quiser.');
+    } catch {
+      window.prompt('Copie a mensagem:', text);
+    }
   },
 
   refreshLogs: async () => {
