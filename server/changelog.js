@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.34.0',
+    date: '2026-12-20',
+    time: '14:44',
+    changes: [
+      'Usuários ganhou o botão Mensagem de acesso em cada pessoa (só administradores veem a aba Usuários): monta a mensagem pronta de como entrar no Checklist — link do sistema, empresa que a pessoa deve selecionar, nome de usuário dela, passo a passo para entrar, como deixar o ícone na tela de início (iPhone pelo Safari e Android pelo Chrome) e o que fazer se esquecer a senha. A senha da pessoa nunca vai na mensagem.',
+      'Na mensagem pronta dá para copiar, compartilhar ou abrir direto no WhatsApp da pessoa com o texto já preenchido (quando o celular está cadastrado; sem celular, copiar/compartilhar). O sistema não dispara mensagem sozinho: o envio é o administrador quem faz, tocando no botão.',
+    ],
+  },
+  {
     version: '2.33.0',
     date: '2026-12-20',
     time: '14:16',
