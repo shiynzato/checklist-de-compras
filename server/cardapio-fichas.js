@@ -343,4 +343,75 @@ async function seedCardapioFichas(pool) {
   }
 }
 
-module.exports = { MIGRATION_NAME, PRODUTOS, EMBALAGENS, EMB, seedCardapioFichas };
+// Ficha própria do caldo 1 L (um dos 5 pratos principais do abastecimento
+// guiado): o cardápio vende 500 ml e 1 L como tamanhos do mesmo caldo, mas
+// porção, embalagem e preço são outros, então a ficha é separada. Nasce
+// copiando os ingredientes de receita da ficha "Nossos Caldos (sabor à
+// escolha)" sem quantidades inventadas, com embalagem de 1 L por porção e
+// preço iFood de prateleira registrado (R$ 46,90); WhatsApp a confirmar.
+const MIGRATION_CALDO_1L = 'ficha-caldo-1l-guiado-v1';
+async function seedCaldo1L(pool) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows: marker } = await client.query(
+      'SELECT 1 FROM app_migrations WHERE name = $1 LIMIT 1', [MIGRATION_CALDO_1L]
+    );
+    if (marker.length) { await client.query('COMMIT'); return { applied: false }; }
+    const { rows: companies } = await client.query(
+      "SELECT id, name, slug FROM companies WHERE slug IN ('admin','caranda') AND active ORDER BY slug"
+    );
+    if (!companies.some((c) => c.slug === 'admin')) {
+      await client.query('COMMIT'); return { applied: false, reason: 'company-not-found' };
+    }
+    for (const company of companies) {
+      const { rows: produtos } = await client.query(
+        'SELECT * FROM products WHERE company_id = $1 AND active', [company.id]
+      );
+      if (produtos.some((x) => norm(x.name) === norm('Nossos Caldos 1 L (sabor à escolha)'))) continue;
+      const base = produtos.find((x) => norm(x.name) === norm('Nossos Caldos (sabor à escolha)'));
+      const id = newId();
+      await client.query(
+        `INSERT INTO products (id, company_id, name, yield_text, notes, active,
+           yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price, sale_price_ifood)
+         VALUES ($1,$2,$3,'',$4,TRUE,0,'',1000,'ml',30,0,46.90)`,
+        [id, company.id, 'Nossos Caldos 1 L (sabor à escolha)',
+         'Tamanho 1 L do caldo (preço iFood de prateleira R$ 46,90 registrado; piso da janta R$ 48,90). Preço WhatsApp a confirmar. Abastecer quantidades e rendimento; embalagem de 1 L já entra por porção no CMV.']
+      );
+      let order = 0;
+      if (base) {
+        const { rows: ings } = await client.query(
+          `SELECT item_id, quantity, qty_num, qty_unit FROM product_ingredients
+            WHERE product_id = $1 AND NOT per_portion ORDER BY sort_order`, [base.id]
+        );
+        for (const ing of ings) {
+          await client.query(
+            `INSERT INTO product_ingredients (id, product_id, item_id, quantity, sort_order, qty_num, qty_unit, per_portion)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,FALSE)`,
+            [newId(), id, ing.item_id, ing.quantity, order++, ing.qty_num, ing.qty_unit]
+          );
+        }
+      }
+      for (const chave of ['pote1l', 'tampa1l', 'sacolaM', 'colher', 'guardanapo']) {
+        const emb = await ensurePackagingItem(client, company.id, chave);
+        await client.query(
+          `INSERT INTO product_ingredients (id, product_id, item_id, quantity, sort_order, qty_num, qty_unit, per_portion)
+           VALUES ($1,$2,$3,'1 unidade',$4,1,'unidade',TRUE)`,
+          [newId(), id, emb.id, order++]
+        );
+      }
+    }
+    await client.query(
+      'INSERT INTO app_migrations (name) VALUES ($1) ON CONFLICT DO NOTHING', [MIGRATION_CALDO_1L]
+    );
+    await client.query('COMMIT');
+    return { applied: true };
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
+}
+
+module.exports = { MIGRATION_NAME, PRODUTOS, EMBALAGENS, EMB, seedCardapioFichas, seedCaldo1L };
