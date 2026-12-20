@@ -73,6 +73,35 @@ function isValidDate(s) {
   return DATE_RE.test(String(s || '')) && !Number.isNaN(new Date(`${s}T12:00:00`).getTime());
 }
 
+// CNPJ da empresa: guarda só os 14 dígitos; vazio significa ainda não
+// cadastrado. Valida os dígitos verificadores para não gravar número errado.
+function cleanCnpj(value) {
+  const digits = String(value || '').replace(/\D/g, '');
+  if (!digits) return '';
+  if (digits.length !== 14 || /^(\d)\1{13}$/.test(digits)) {
+    throw httpError(400, 'CNPJ inválido: confira os 14 números');
+  }
+  const check = (length) => {
+    let sum = 0;
+    let weight = length - 7;
+    for (let i = 0; i < length; i++) {
+      sum += Number(digits[i]) * weight--;
+      if (weight < 2) weight = 9;
+    }
+    const rest = sum % 11;
+    return rest < 2 ? 0 : 11 - rest;
+  };
+  if (check(12) !== Number(digits[12]) || check(13) !== Number(digits[13])) {
+    throw httpError(400, 'CNPJ inválido: confira os números digitados');
+  }
+  return digits;
+}
+
+function formatCnpj(value) {
+  const d = String(value || '').replace(/\D/g, '');
+  return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : '';
+}
+
 // "Hoje" no fuso de Brasília (o servidor na nuvem roda em UTC)
 function todayISO() {
   return todayBrasilia();
@@ -94,10 +123,13 @@ function publicUser(u) {
     companyId: u.company_id ?? u.companyId ?? null,
     companyName: u.company_name ?? u.companyName ?? null,
     companySlug: u.company_slug ?? u.companySlug ?? null,
+    companyCnpj: u.company_cnpj ?? u.companyCnpj ?? '',
+    companyCnpjFormatado: formatCnpj(u.company_cnpj ?? u.companyCnpj ?? ''),
     sectors: Array.isArray(u.sectors) ? u.sectors : parseSectors(u.sectors),
     canBuy: u.role === 'admin' || !!(u.can_buy ?? u.canBuy),
     perms: Array.isArray(u.perms) ? u.perms : parsePerms(u.perms),
     email: u.email || '',
+    mustChangePassword: !!(u.must_change_password ?? u.mustChangePassword),
   };
 }
 
@@ -138,7 +170,7 @@ function createApp({ pool, mailer = createMailer() }) {
     if (!token) throw httpError(401, 'Não autenticado');
     const { rows } = await pool.query(
       `SELECT u.id, u.company_id, u.username, u.name, u.role, u.sectors, u.can_buy, u.active, u.perms, u.email,
-              c.name AS company_name, c.active AS company_active
+              u.must_change_password, c.name AS company_name, c.slug AS company_slug, c.cnpj AS company_cnpj, c.active AS company_active
          FROM sessions s
          JOIN users u ON u.id = s.user_id
          LEFT JOIN companies c ON c.id = u.company_id
@@ -159,9 +191,18 @@ function createApp({ pool, mailer = createMailer() }) {
       canBuy: r.role === 'admin' || !!r.can_buy,
       perms: parsePerms(r.perms),
       email: r.email || '',
+      mustChangePassword: !!r.must_change_password,
       companyName: r.company_name,
+      companySlug: r.company_slug,
+      companyCnpj: r.company_cnpj || '',
       token,
     };
+    // Senha provisória: só libera ver a própria conta, trocar a senha e sair.
+    // Todo o resto (checklist, financeiro, usuários, relatórios) fica bloqueado
+    // até a pessoa criar a senha dela.
+    if (req.user.mustChangePassword && !['/api/me', '/api/me/password', '/api/logout'].includes(req.path)) {
+      throw httpError(403, 'Troque a senha provisória para continuar');
+    }
     next();
   }
 
@@ -205,7 +246,7 @@ function createApp({ pool, mailer = createMailer() }) {
     }
 
     const { rows } = await pool.query(
-      `SELECT u.*, c.active AS company_active, c.name AS company_name, c.slug AS company_slug
+      `SELECT u.*, c.active AS company_active, c.name AS company_name, c.slug AS company_slug, c.cnpj AS company_cnpj
          FROM users u
          LEFT JOIN companies c ON c.id = u.company_id
         WHERE u.username = $1${company ? ' AND c.slug = $2' : ''}`,
@@ -260,9 +301,15 @@ function createApp({ pool, mailer = createMailer() }) {
     const current = String(req.body.current || '');
     const next = String(req.body.new || '');
     if (next.length < 6) throw httpError(400, 'A nova senha precisa ter pelo menos 6 caracteres');
-    const { rows } = await pool.query('SELECT password_hash FROM users WHERE id = $1', [req.user.id]);
+    const { rows } = await pool.query('SELECT password_hash, must_change_password FROM users WHERE id = $1', [req.user.id]);
     if (!verifyPassword(current, rows[0].password_hash)) throw httpError(400, 'Senha atual incorreta');
-    await pool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [hashPassword(next), req.user.id]);
+    if (rows[0].must_change_password && next === current) {
+      throw httpError(400, 'Crie uma senha diferente da provisória');
+    }
+    await pool.query(
+      'UPDATE users SET password_hash = $1, must_change_password = FALSE WHERE id = $2',
+      [hashPassword(next), req.user.id]
+    );
     await audit(req.user, 'senha_alterada');
     res.json({ ok: true });
   });
@@ -860,6 +907,7 @@ function createApp({ pool, mailer = createMailer() }) {
       ({ rowCount } = await pool.query(
         `UPDATE users SET name=$1, role=$2, sectors=$3, can_buy=$4, active=$5,
                           password_hash = COALESCE($6, password_hash),
+                          must_change_password = CASE WHEN $6 IS NULL THEN must_change_password ELSE TRUE END,
                           address = $9, phone = $10,
                           shift_in = $13, shift_out = $14,
                           photo = CASE WHEN $11 THEN $12 ELSE photo END,
@@ -891,15 +939,46 @@ function createApp({ pool, mailer = createMailer() }) {
     res.json({ logs: rows.map((r) => ({ id: r.id, username: r.username, action: r.action, detail: r.detail, at: r.created_at })) });
   });
 
+  // Dados da própria empresa (administrador): nome, código e CNPJ próprio.
+  // É este CNPJ que identifica financeiro, boletos e relatórios desta empresa;
+  // ele nunca é copiado de outra empresa.
+  app.get('/api/admin/company', auth, requireRole('admin'), async (req, res) => {
+    requireCompany(req);
+    const { rows } = await pool.query(
+      'SELECT id, name, slug, cnpj, active FROM companies WHERE id = $1',
+      [req.user.companyId]
+    );
+    if (!rows[0]) throw httpError(404, 'Empresa não encontrada');
+    res.json({ company: { ...rows[0], cnpjFormatado: formatCnpj(rows[0].cnpj) } });
+  });
+
+  app.put('/api/admin/company', auth, requireRole('admin'), async (req, res) => {
+    requireCompany(req);
+    const cnpj = cleanCnpj(req.body.cnpj);
+    let rows;
+    try {
+      ({ rows } = await pool.query(
+        'UPDATE companies SET cnpj = $2 WHERE id = $1 RETURNING id, name, slug, cnpj, active',
+        [req.user.companyId, cnpj]
+      ));
+    } catch (err) {
+      if (err.code === '23505') throw httpError(409, 'Este CNPJ já está cadastrado em outra empresa');
+      throw err;
+    }
+    if (!rows[0]) throw httpError(404, 'Empresa não encontrada');
+    await audit(req.user, 'empresa_cnpj_alterado', cnpj ? `CNPJ ${formatCnpj(cnpj)}` : 'CNPJ removido');
+    res.json({ ok: true, company: { ...rows[0], cnpjFormatado: formatCnpj(rows[0].cnpj) } });
+  });
+
   // ---------- administração da plataforma (superadmin) ----------
   app.get('/api/platform/companies', auth, requireRole('superadmin'), async (req, res) => {
     const { rows } = await pool.query(
-      `SELECT c.id, c.name, c.slug, c.active,
+      `SELECT c.id, c.name, c.slug, c.cnpj, c.active,
               (SELECT COUNT(*) FROM users u WHERE u.company_id = c.id)::int AS users,
               (SELECT COUNT(*) FROM items i WHERE i.company_id = c.id AND i.active)::int AS items
          FROM companies c ORDER BY c.name`
     );
-    res.json({ companies: rows });
+    res.json({ companies: rows.map((c) => ({ ...c, cnpjFormatado: formatCnpj(c.cnpj) })) });
   });
 
   app.post('/api/platform/companies', auth, requireRole('superadmin'), async (req, res) => {
@@ -909,6 +988,7 @@ function createApp({ pool, mailer = createMailer() }) {
     const adminName = String(req.body.adminName || '').trim().slice(0, 100);
     const adminPassword = String(req.body.adminPassword || '');
     const useTemplate = req.body.useTemplate !== false;
+    const cnpj = cleanCnpj(req.body.cnpj);
     if (!name) throw httpError(400, 'Informe o nome da empresa');
     if (!/^[a-z0-9-]{2,40}$/.test(slug)) throw httpError(400, 'Código da empresa: use de 2 a 40 letras minúsculas, números ou hífen (ex.: caldin)');
     if (!USERNAME_RE.test(adminUsername)) throw httpError(400, 'Usuário do administrador inválido');
@@ -919,7 +999,7 @@ function createApp({ pool, mailer = createMailer() }) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
-      await client.query('INSERT INTO companies (id, name, slug) VALUES ($1,$2,$3)', [companyId, name, slug]);
+      await client.query('INSERT INTO companies (id, name, slug, cnpj) VALUES ($1,$2,$3,$4)', [companyId, name, slug, cnpj]);
       await client.query(
         `INSERT INTO users (id, company_id, username, name, password_hash, role, sectors, can_buy)
          VALUES ($1,$2,$3,$4,$5,'admin','cozinha,recepcao',TRUE)`,
@@ -929,7 +1009,7 @@ function createApp({ pool, mailer = createMailer() }) {
       await client.query('COMMIT');
     } catch (err) {
       await client.query('ROLLBACK').catch(() => {});
-      if (err.code === '23505') throw httpError(409, 'Já existe uma empresa com esse código');
+      if (err.code === '23505') throw httpError(409, err.constraint === 'companies_cnpj_unique' ? 'Este CNPJ já está cadastrado em outra empresa' : 'Já existe uma empresa com esse código');
       throw err;
     } finally {
       client.release(); // libera antes do log, para não segurar a conexão
@@ -939,13 +1019,28 @@ function createApp({ pool, mailer = createMailer() }) {
   });
 
   app.put('/api/platform/companies/:id', auth, requireRole('superadmin'), async (req, res) => {
-    const { rowCount } = await pool.query('UPDATE companies SET active = $1 WHERE id = $2', [
-      req.body.active !== false,
-      req.params.id,
-    ]);
-    if (!rowCount) throw httpError(404, 'Empresa não encontrada');
-    await audit(req.user, req.body.active === false ? 'empresa_desativada' : 'empresa_ativada', req.params.id);
-    res.json({ ok: true });
+    const hasCnpj = Object.prototype.hasOwnProperty.call(req.body || {}, 'cnpj');
+    const cnpj = hasCnpj ? cleanCnpj(req.body.cnpj) : null;
+    let rows;
+    try {
+      ({ rows } = await pool.query(
+        `UPDATE companies
+            SET active = CASE WHEN $2::boolean IS NULL THEN active ELSE $2 END,
+                cnpj = CASE WHEN $3::text IS NULL THEN cnpj ELSE $3 END
+          WHERE id = $1
+          RETURNING id, name, slug, cnpj, active`,
+        [req.params.id, typeof req.body.active === 'boolean' ? req.body.active : null, cnpj]
+      ));
+    } catch (err) {
+      if (err.code === '23505') throw httpError(409, 'Este CNPJ já está cadastrado em outra empresa');
+      throw err;
+    }
+    if (!rows[0]) throw httpError(404, 'Empresa não encontrada');
+    if (hasCnpj) await audit(req.user, 'empresa_cnpj_alterado', `${rows[0].name}: ${cnpj ? formatCnpj(cnpj) : 'CNPJ removido'}`);
+    if (typeof req.body.active === 'boolean') {
+      await audit(req.user, req.body.active === false ? 'empresa_desativada' : 'empresa_ativada', req.params.id);
+    }
+    res.json({ ok: true, company: { ...rows[0], cnpjFormatado: formatCnpj(rows[0].cnpj) } });
   });
 
   // Redefine a senha de um usuário de uma empresa (ex.: admin que esqueceu a senha)
@@ -954,7 +1049,7 @@ function createApp({ pool, mailer = createMailer() }) {
     const password = String(req.body.password || '');
     if (password.length < 6) throw httpError(400, 'A senha precisa ter pelo menos 6 caracteres');
     const { rowCount } = await pool.query(
-      `UPDATE users SET password_hash = $1 WHERE company_id = $2 AND username = $3`,
+      `UPDATE users SET password_hash = $1, must_change_password = TRUE WHERE company_id = $2 AND username = $3`,
       [hashPassword(password), req.params.id, username]
     );
     if (!rowCount) throw httpError(404, 'Usuário não encontrado nesta empresa');
