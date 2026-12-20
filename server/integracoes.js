@@ -13,7 +13,7 @@ const { loadProduction, upsertProduction, generateActions } = require('./produca
 const { addDays } = require('./tasks');
 const { createEntry, updateEntry, editAuditText, listEntries, settleEntry, unsettleEntry, findPendingEntry, entryJson } = require('./financeiro');
 
-// compras e checklist: lançar e dar baixa. presenca: só leitura. tarefas: criar tarefa.
+// compras e checklist: lançar e dar baixa. presenca: ler e marcar presença. tarefas: criar tarefa.
 const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -603,7 +603,12 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
   app.put('/api/v1/financeiro/:id', apiKeyAuth, needFinanceiro, editarConta);
   app.patch('/api/v1/financeiro/:id', apiKeyAuth, needFinanceiro, editarConta);
 
-  // ----- presença (somente leitura): quem está e quem faltou, em um dia ou em um período -----
+  // ----- presença: ler quem está e quem faltou, e marcar presença pelo nome -----
+  // Marcar: { data?, nomes: ["kaua", ...] (ou nome), situacao?: "presente"|"ausente"|"falta",
+  //           observacao? } — sem horário inventado: entrada/saída ficam vazias (ou as já
+  // registradas). Quem já está marcado na mesma situação não é alterado. Nome que não
+  // existe no cadastro (funcionários e freelancers ativos) derruba o pedido inteiro,
+  // sem marcar ninguém pela metade.
   app.get('/api/v1/presenca', apiKeyAuth, needScope('presenca'), async (req, res) => {
     const companyId = req.integration.actor.companyId;
     const hoje = todayISO();
@@ -631,6 +636,78 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
         entrada: r.time_in || '', saida: r.time_out || '',
       })),
     });
+  });
+
+  app.post('/api/v1/presenca', apiKeyAuth, needScope('presenca'), async (req, res) => {
+    const actor = req.integration.actor;
+    const companyId = actor.companyId;
+    const data = req.body.data === undefined ? todayISO() : String(req.body.data || '');
+    if (!DATE_RE.test(data) || !isValidDate(data)) throw httpErr(400, 'Data inválida');
+    if (data > todayISO()) throw httpErr(400, 'Não dá para marcar presença em data futura');
+    const situacao = String(req.body.situacao || 'presente');
+    if (!['presente', 'ausente', 'falta'].includes(situacao)) throw httpErr(400, 'Situação inválida: presente, ausente ou falta');
+    const observacao = String(req.body.observacao || '').trim().slice(0, 300);
+    // Horário só quando informado (entrada/saída "HH:MM"); sem informar, fica vazio
+    const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+    const cleanTime = (v, rotulo) => {
+      if (v === undefined || v === null || v === '') return undefined;
+      const t = String(v).trim();
+      if (!TIME_RE.test(t)) throw httpErr(400, `Horário de ${rotulo} inválido: use o formato 10:30`);
+      return t;
+    };
+    const entrada = cleanTime(req.body.entrada, 'entrada');
+    const saida = cleanTime(req.body.saida, 'saída');
+    const nomes = (Array.isArray(req.body.nomes) ? req.body.nomes : [req.body.nome])
+      .map((n) => String(n || '').trim()).filter(Boolean);
+    if (!nomes.length) throw httpErr(400, 'Informe quem veio: nomes: ["..."]');
+
+    const { rows: users } = await pool.query(
+      `SELECT id, name, role FROM users WHERE company_id = $1 AND active AND role IN ('admin','supervisor','user')`,
+      [companyId]
+    );
+    const { rows: free } = await pool.query(
+      'SELECT id, name, default_amount FROM freelancers WHERE company_id = $1 AND active',
+      [companyId]
+    );
+    const cadastro = [
+      ...users.map((u) => ({ id: u.id, nome: u.name, tipo: 'funcionario', cargo: u.role, valorPadrao: 0 })),
+      ...free.map((f) => ({ id: f.id, nome: f.name, tipo: 'freelancer', cargo: 'freelancer', valorPadrao: Number(f.default_amount) || 0 })),
+    ];
+    const pessoas = nomes.map((nome) => {
+      const achados = cadastro.filter((p) => normalizeName(p.nome) === normalizeName(nome));
+      if (!achados.length) throw httpErr(404, `Não achei "${nome}" no cadastro de funcionários e freelancers`);
+      if (achados.length > 1) throw httpErr(409, `Mais de uma pessoa chamada "${nome}" no cadastro; marque pela tela do app`);
+      return achados[0];
+    });
+
+    const marcados = [];
+    for (const p of pessoas) {
+      const { rows: atual } = await pool.query(
+        'SELECT status, amount, note, time_in, time_out FROM attendance WHERE company_id = $1 AND check_date = $2 AND person_type = $3 AND person_id = $4',
+        [companyId, data, p.tipo, p.id]
+      );
+      const antes = atual[0] || null;
+      if (antes && antes.status === situacao && entrada === undefined && saida === undefined) {
+        marcados.push({ nome: p.nome, tipo: p.tipo, cargo: p.cargo, situacao, jaMarcado: true, observacao: antes.note || '', entrada: antes.time_in || '', saida: antes.time_out || '' });
+        continue;
+      }
+      const valor = antes ? Number(antes.amount) || 0 : p.valorPadrao;
+      const nota = observacao || (antes ? antes.note || '' : '');
+      await pool.query(
+        `INSERT INTO attendance (id, company_id, check_date, person_type, person_id, status, amount, note, time_in, time_out, marked_by, marked_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,now())
+         ON CONFLICT (company_id, check_date, person_type, person_id) DO UPDATE SET
+           status = EXCLUDED.status, amount = EXCLUDED.amount, note = EXCLUDED.note,
+           time_in = EXCLUDED.time_in, time_out = EXCLUDED.time_out,
+           marked_by = EXCLUDED.marked_by, marked_at = now()`,
+        [crypto.randomUUID(), companyId, data, p.tipo, p.id, situacao, valor, nota,
+         entrada !== undefined ? entrada : antes ? antes.time_in || '' : '',
+         saida !== undefined ? saida : antes ? antes.time_out || '' : '', actor.id]
+      );
+      await audit(actor, 'presenca_marcada', `${p.nome} ${data}: ${situacao}${nota ? ` (${nota})` : ''} (via integração)`);
+      marcados.push({ nome: p.nome, tipo: p.tipo, cargo: p.cargo, situacao, jaMarcado: !!(antes && antes.status === situacao), observacao: nota, entrada: entrada !== undefined ? entrada : antes ? antes.time_in || '' : '', saida: saida !== undefined ? saida : antes ? antes.time_out || '' : '' });
+    }
+    res.status(201).json({ ok: true, data, marcados });
   });
 
   // ----- tarefas: criar uma tarefa (responsável pelo nome, ou setor) -----
