@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.30.1',
+    date: '2026-12-19',
+    time: '23:59',
+    changes: [
+      'Financeiro com separação total entre as abas: a primeira aba é Pessoa Jurídica (PJ Caldos Caldin, a que abre) e mostra somente as coisas da loja; a aba Pessoa Física (PF Elvis) abre outro financeiro, totalmente diferente, só com as coisas pessoais; Duvidoso fica na aba dele, sem misturar nas duas. Cada aba é um financeiro próprio e completo: totais, filtro por mês e por data, busca, Contas a pagar, Contas a receber, Vencidos e atrasados em vermelho e Pagos e recebidos são só daquela titularidade — inclusive os meses do filtro e a busca, que não vazam de uma aba para a outra.',
+      'Correção visual das abas no celular: Pessoa Jurídica, Pessoa Física e Duvidoso cabem na tela sem cortar nem sobrepor, com fonte menor e o selo vermelho de vencidas dentro da própria aba, no canto. Cartões de totais em grade 2×2 igual e filtros no padrão: mês em cima, Data de e Data até lado a lado.',
+    ],
+  },
+  {
     version: '2.30.0',
     date: '2026-12-19',
     time: '23:52',
