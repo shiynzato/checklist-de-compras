@@ -581,6 +581,30 @@ CREATE TABLE IF NOT EXISTS day_closures (
   notes      TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (company_id, close_date)
 );
+-- Embalagem: teto semanal de gasto definido pelo administrador e contagem
+-- física separada do estoque do sistema (contar não muda o estoque; a
+-- diferença fica registrada para conferir consumo, perda ou lançamento).
+CREATE TABLE IF NOT EXISTS packaging_settings (
+  company_id TEXT PRIMARY KEY REFERENCES companies(id) ON DELETE CASCADE,
+  weekly_cap NUMERIC(12,2) CHECK (weekly_cap IS NULL OR weekly_cap >= 0),
+  updated_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS packaging_counts (
+  id           TEXT PRIMARY KEY,
+  company_id   TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  count_date   DATE NOT NULL,
+  item_id      TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  physical_qty NUMERIC(12,3) NOT NULL CHECK (physical_qty >= 0),
+  system_qty   NUMERIC(12,3) NOT NULL DEFAULT 0,
+  notes        TEXT NOT NULL DEFAULT '',
+  counted_by   TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (company_id, count_date, item_id)
+);
+CREATE INDEX IF NOT EXISTS packaging_counts_company_day
+  ON packaging_counts (company_id, count_date DESC);
+
 
 `;
 
