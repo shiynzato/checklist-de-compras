@@ -7,6 +7,7 @@ types.setTypeParser(1082, (v) => v);
 
 const { seedVersiculos } = require('./versiculos');
 const { seedCarandaCompany, seedCarandaCatalog } = require('./empresa-caranda');
+const { seedCardapioFichas } = require('./cardapio-fichas');
 
 const SCHEMA = `
 -- Banco da mensagem de bom dia: um versículo e uma mensagem de incentivo por dia (gravado ao iniciar)
@@ -376,6 +377,9 @@ ALTER TABLE items ADD COLUMN IF NOT EXISTS frequency TEXT NOT NULL DEFAULT 'diar
 ALTER TABLE items ADD COLUMN IF NOT EXISTS month_day INTEGER;
 ALTER TABLE product_ingredients ADD COLUMN IF NOT EXISTS qty_num NUMERIC(12,4) NOT NULL DEFAULT 0;
 ALTER TABLE product_ingredients ADD COLUMN IF NOT EXISTS qty_unit TEXT NOT NULL DEFAULT '';
+-- Embalagem por porção: pote/tampa/sacola/talher entram no custo de cada pote,
+-- fora do rendimento da receita (a receita rende várias porções).
+ALTER TABLE product_ingredients ADD COLUMN IF NOT EXISTS per_portion BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS yield_qty NUMERIC(12,4) NOT NULL DEFAULT 0;
 ALTER TABLE products ADD COLUMN IF NOT EXISTS yield_unit TEXT NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS portion_qty NUMERIC(12,4) NOT NULL DEFAULT 0;
@@ -577,6 +581,9 @@ async function migrate(pool) {
   // (ex.: instalação nova/teste), nada é criado.
   await seedCarandaCompany(pool);
   await seedCarandaCatalog(pool);
+  // Produtos do cardápio iFood nas fichas técnicas das duas empresas, com
+  // embalagem por porção no CMV (migração única, sem apagar ficha existente).
+  await seedCardapioFichas(pool);
   await seedVersiculos(pool);
 }
 
