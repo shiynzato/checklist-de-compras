@@ -863,7 +863,7 @@ test('integração: chave com escopo lança pedido, dá baixa e é revogável', 
   assert.equal(itens.find((i) => i.nome === 'Açúcar teste integração').marcacao, 'tem');
 });
 
-test('integração: presença só leitura e criação de tarefa, cada uma pela sua área', async () => {
+test('integração: presença leitura e marcação pelo nome, e criação de tarefa, cada uma pela sua área', async () => {
   const hoje = todayISO();
   const criada = await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse presença', scopes: ['presenca', 'tarefas'] });
   const chave = criada.data.token;
@@ -874,6 +874,20 @@ test('integração: presença só leitura e criação de tarefa, cada uma pela s
   assert.equal((await req(`/api/v1/presenca?de=${hoje}&ate=${hoje}`)).status, 200);
   assert.equal((await req(`/api/v1/presenca?de=${hoje}&ate=2020-01-01`)).status, 400, 'período invertido');
   assert.equal((await req(`/api/v1/presenca?de=2020-01-01&ate=2020-03-01`)).status, 400, 'período longo demais');
+  // Marcar presença pelo nome (sem acento/caixa), sem inventar horário
+  const marcou = await req('/api/v1/presenca', { method: 'POST', body: JSON.stringify({ data: hoje, nomes: ['joao cozinha'], observacao: 'Elvis informou que veio trabalhar' }) });
+  assert.equal(marcou.status, 201, await marcou.text());
+  const deNovo = await (await req('/api/v1/presenca', { method: 'POST', body: JSON.stringify({ data: hoje, nomes: ['João Cozinha'] }) })).json();
+  assert.equal(deNovo.marcados[0].jaMarcado, true, 'quem já está presente não é alterado');
+  const comHorario = await (await req('/api/v1/presenca', { method: 'POST', body: JSON.stringify({ data: hoje, nomes: ['João Cozinha'], entrada: '10:30', saida: '15:00' }) })).json();
+  assert.equal(comHorario.marcados[0].entrada, '10:30');
+  assert.equal(comHorario.marcados[0].saida, '15:00');
+  const leitura = await (await req(`/api/v1/presenca?de=${hoje}&ate=${hoje}`)).json();
+  const linhaJoao = leitura.registros.find((r) => r.nome === 'João Cozinha');
+  assert.equal(linhaJoao.situacao, 'presente');
+  assert.equal(linhaJoao.entrada, '10:30');
+  assert.equal((await req('/api/v1/presenca', { method: 'POST', body: JSON.stringify({ data: hoje, nomes: ['Ninguém Aqui'] }) })).status, 404, 'nome fora do cadastro não marca');
+  assert.equal((await req('/api/v1/presenca', { method: 'POST', body: JSON.stringify({ data: '2999-01-01', nomes: ['João Cozinha'] }) })).status, 400, 'data futura não marca');
   assert.equal((await req('/api/v1/compras')).status, 403, 'sem escopo de compras');
   assert.equal((await req('/api/v1/checklist')).status, 403, 'sem escopo de checklist');
 
