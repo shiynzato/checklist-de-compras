@@ -1772,9 +1772,19 @@ test('ficha abastecida pela compra: custo recalcula, incompleta sinalizada, apel
   assert.equal(prato.ifood.receitaLiquida, 30.72, '39,90 x (1 - 23%)');
   assert.equal(prato.ifood.cmvPct, 19.5, '6 / 30,72');
   assert.equal(prato.ifood.margem, 24.72);
+  // Preço ideal na meta de 30%: WhatsApp 6/0,30 = 20; iFood já com o desconto hipótese de 23%
+  assert.equal(prato.whatsapp.precoIdeal, 20);
+  assert.equal(prato.ifood.precoIdeal, 25.97, '6 / 0,30 / 0,77');
+  assert.equal(prato.whatsapp.diferencaParaIdeal, 14.9, 'folga sobre o ideal');
+  assert.equal(prato.precoIdealWhatsApp, 20);
+  assert.equal(prato.precoIdealIfood, 25.97);
   // Ficha incompleta no painel: sem margem inventada
-  const incompleta = painel.pratos.find((x) => !x.completa);
-  if (incompleta) assert.equal(incompleta.whatsapp.margem, null);
+  const incompleta = painel.pratos.find((x) => !x.completa && !x.custoCompleto);
+  if (incompleta) {
+    assert.equal(incompleta.whatsapp.margem, null);
+    assert.equal(incompleta.whatsapp.cmvPct, null, 'sem custo confiável não ganha CMV inventado');
+    assert.equal(incompleta.whatsapp.precoIdeal, null, 'sem custo confiável não ganha preço ideal inventado');
+  }
   // Confirmar o desconto real ditando pela integração
   const cfg = await post('/api/v1/fichas/config', { descontoIfoodPct: 27, confirmado: true }, 'PUT');
   assert.equal(cfg.status, 200, JSON.stringify(cfg.data));
@@ -1785,6 +1795,21 @@ test('ficha abastecida pela compra: custo recalcula, incompleta sinalizada, apel
   prato = painel.pratos.find((x) => x.nome === 'Caldo abastecido (teste)');
   assert.equal(prato.ifood.receitaLiquida, 29.13, '39,90 x (1 - 27%)');
   assert.equal(prato.ifood.cmvPct, 20.6);
+
+  // Compra nova do insumo (R$ 60 -> R$ 70/kg) recalcula custo, CMV e preço ideal na hora,
+  // sem clique de confirmação, em todas as fichas que usam o insumo
+  const compra3 = await post('/api/v1/compras/registro', {
+    item: 'Pacuzinho (teste ficha)', quantidade: 10, precoTotal: 700,
+    fornecedor: 'Mister Junior (teste)', unidade: 'kg', data: todayISO(),
+  });
+  assert.equal(compra3.data.custo, 70);
+  assert.ok(compra3.data.fichasAfetadas.includes('Caldo abastecido (teste)'));
+  painel = await (await req('/api/v1/fichas/painel-cmv')).json();
+  prato = painel.pratos.find((x) => x.nome === 'Caldo abastecido (teste)');
+  assert.equal(prato.custoPorPorcao, 7, '2 kg x R$ 70 / 20 porções');
+  assert.equal(prato.whatsapp.cmvPct, 20.1, '7 / 34,90 — CMV subiu com a compra');
+  assert.equal(prato.whatsapp.precoIdeal, 23.33, '7 / 0,30');
+  assert.equal(prato.ifood.precoIdeal, 31.96, '7 / 0,30 / 0,73 (desconto confirmado de 27%)');
 
   // atualizarSeExistir não duplica ficha de mesmo nome
   const deNovo = await post('/api/v1/fichas', {
