@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.40.0',
+    date: '2026-12-20',
+    time: '15:45',
+    changes: [
+      'Abastecer ficha guiado dos 5 pratos principais, em Fichas técnicas → Abastecer 5 principais: Yakisoba Tradicional, Sobá Tradicional, caldo 500 ml, caldo 1 L e dobradinha, nas duas empresas separadas. Cada prato mostra o que falta — quantidade dos ingredientes, rendimento, porção, preço WhatsApp, custo de embalagem — e o botão Abastecer abre o preenchimento guiado, salvando sem apagar o resto da ficha e sem inventar número.',
+      'O caldo 1 L ganhou ficha própria, separada do 500 ml, com porção de 1.000 ml, embalagem de 1 L por porção e preço iFood de prateleira registrado; preço WhatsApp continua a confirmar.',
+      'Custo das embalagens na mesma tela: informe o custo por unidade de cada embalagem usada nas fichas (pote, tampa, sacola, talher/hashi). O que ficar vazio continua marcado sem custo; registrando a compra em unidades, o custo real substitui o valor informado.',
+      'Alerta de CMV acima da meta de 30%: quando o CMV calculado passa da meta, aparece selo vermelho no prato guiado e na aba Resultado e preços, por canal (WhatsApp/iFood). É relatório para enxergar; nenhum preço foi mudado.',
+    ],
+  },
+  {
     version: '2.39.0',
     date: '2026-12-20',
     time: '15:30',
