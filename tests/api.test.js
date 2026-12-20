@@ -2697,3 +2697,56 @@ test('abastecer ficha guiado dos 5 principais, custo de embalagem e alerta de CM
   const semPrecos = await call('GET', '/api/fichas/guiado', supervisorToken);
   assert.ok([200, 403].includes(semPrecos.status));
 });
+
+test('embalagem: contagem física separada, teto semanal e trava de compra acima do teto', async () => {
+  const admin = (await call('POST', '/api/login', null, {
+    company: 'admin', username: 'elvis', password: 'elvis123',
+  })).data.token;
+  const hoje = todayISO();
+  const antes = (await call('GET', `/api/embalagem?data=${hoje}`, admin)).data;
+  assert.ok(antes.itens.length >= 1, 'itens de embalagem listados');
+  const item = antes.itens[0];
+  // Teto baixo: compra acima trava antes de registrar
+  const teto = await call('PUT', '/api/admin/embalagem/teto', admin, { tetoSemanal: 10 });
+  assert.equal(teto.status, 200, JSON.stringify(teto.data));
+  assert.equal(teto.data.tetoSemanal, 10);
+  const travada = await call('POST', `/api/admin/items/${item.itemId}/compra`, admin, {
+    quantidade: 10, precoTotal: 50, fornecedor: 'Teste teto',
+  });
+  assert.equal(travada.status, 409, JSON.stringify(travada.data));
+  assert.match(travada.data.error, /acima do teto semanal/);
+  assert.match(travada.data.error, /aprovação de um administrador/);
+  // Com aprovação de administrador, registra
+  const aprovada = await call('POST', `/api/admin/items/${item.itemId}/compra`, admin, {
+    quantidade: 10, precoTotal: 50, fornecedor: 'Teste teto', aprovadoAdmin: true,
+  });
+  assert.equal(aprovada.status, 201, JSON.stringify(aprovada.data));
+  assert.equal(aprovada.data.embalagemTrava.acimaDoTeto, true);
+  // Supervisor não define teto
+  assert.equal((await call('PUT', '/api/admin/embalagem/teto', supervisorToken, { tetoSemanal: 999 })).status, 403);
+  // Contagem física separada: contar não muda o estoque do sistema
+  const meio = (await call('GET', `/api/embalagem?data=${hoje}`, admin)).data;
+  const sistemaAntes = meio.itens.find((i) => i.itemId === item.itemId).estoqueSistema;
+  const contagem = await call('POST', '/api/embalagem/contagem', admin, {
+    data: hoje, contagens: [{ itemId: item.itemId, quantidadeFisica: sistemaAntes + 3 }],
+  });
+  assert.equal(contagem.status, 201, JSON.stringify(contagem.data));
+  assert.equal(contagem.data.contagens[0].diferenca, 3);
+  const depois = (await call('GET', `/api/embalagem?data=${hoje}`, admin)).data;
+  const itemDepois = depois.itens.find((i) => i.itemId === item.itemId);
+  assert.equal(itemDepois.estoqueSistema, sistemaAntes, 'contagem não muda estoque do sistema');
+  assert.equal(itemDepois.contagemFisica, sistemaAntes + 3);
+  assert.equal(itemDepois.diferenca, 3);
+  assert.ok(depois.gastoSemana >= 50, 'gasto da semana soma a compra aprovada');
+  // Ajuste do estoque para a contagem só com administrador pedindo
+  const ajuste = await call('POST', '/api/embalagem/contagem', admin, {
+    data: hoje, ajustarEstoque: true,
+    contagens: [{ itemId: item.itemId, quantidadeFisica: sistemaAntes + 3 }],
+  });
+  assert.equal(ajuste.status, 201);
+  const final = (await call('GET', `/api/embalagem?data=${hoje}`, admin)).data;
+  assert.equal(final.itens.find((i) => i.itemId === item.itemId).estoqueSistema, sistemaAntes + 3);
+  // Remove o teto para não travar compras futuras de outros testes/uso
+  const semTeto = await call('PUT', '/api/admin/embalagem/teto', admin, { tetoSemanal: null });
+  assert.equal(semTeto.data.tetoSemanal, null);
+});
