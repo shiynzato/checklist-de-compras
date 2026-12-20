@@ -110,7 +110,16 @@ const S = {
   freelancersAdmin: null,
   about: null, // administrador: versão e histórico
   financeiro: null, // administrador: contas a pagar e a receber
-  finFilter: { titularidade: 'pj', busca: '', mes: '', de: '', ate: '' },
+  // Financeiro: cada aba (PJ, PF, Duvidoso) é um financeiro próprio e completo,
+  // com busca/mês/data só dela — nada de uma aba aparece nem filtra a outra.
+  finFilter: {
+    titularidade: 'pj',
+    porAba: {
+      pj: { busca: '', mes: '', de: '', ate: '' },
+      pf: { busca: '', mes: '', de: '', ate: '' },
+      duvidoso: { busca: '', mes: '', de: '', ate: '' },
+    },
+  },
   version: null, // versão mostrada na tela de entrada
   passwordRecovery: null, // envio de e-mail configurado no servidor? (null = ainda não sabe)
   authView: 'login', // login | forgot | reset (telas antes de entrar)
@@ -894,7 +903,7 @@ const HOWTO = {
   presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas.',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
-  financeiro: 'Duas abas em cima: Pessoa Física (PF Elvis) e Pessoa Jurídica (PJ Caldos Caldin); o que ainda não foi classificado fica na aba Duvidoso. Dentro de cada aba a tela se repete igual: filtro por mês e por data, Contas a pagar, Contas a receber e, abaixo, Vencidos e atrasados (em vermelho, com quantos dias de atraso) e Pagos e recebidos. Só administradores veem esta aba. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar.',
+  financeiro: 'Separação total: a primeira aba é Pessoa Jurídica (PJ Caldos Caldin) e mostra só as coisas da loja; a aba Pessoa Física (PF Elvis) abre outro financeiro, totalmente diferente, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. Cada aba é um financeiro próprio e completo, com os seus totais, filtro por mês e por data, busca, Contas a pagar, Contas a receber e, abaixo, Vencidos e atrasados (em vermelho, com quantos dias de atraso) e Pagos e recebidos — só daquela aba. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar.',
   account: 'Aqui você troca a sua senha e cadastra o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
 };
 
@@ -4202,12 +4211,22 @@ const FIN_SIT = {
 const finDataRef = (c) => c.pagoEm || c.vencimento || '';
 const finSoma = (list) => list.reduce((acc, c) => acc + Number(c.valor || 0), 0);
 
-// Contas da aba aberta (PF, PJ ou Duvidoso) já com busca, mês e data aplicados.
+// Filtros (busca, mês, data) da aba aberta — cada aba tem os seus, sem misturar.
+function finFiltroAba() {
+  const f = S.finFilter;
+  if (!FIN_TIT[f.titularidade]) f.titularidade = 'pj';
+  if (!f.porAba[f.titularidade]) f.porAba[f.titularidade] = { busca: '', mes: '', de: '', ate: '' };
+  return f.porAba[f.titularidade];
+}
+
+// Contas só da aba aberta (PJ, PF ou Duvidoso), já com busca, mês e data daquela
+// aba aplicados. Nada da outra titularidade entra aqui: totais, blocos, vencidos
+// e pagos da tela nascem todos desta lista.
 function finFiltered() {
   const d = S.financeiro;
   if (!d) return [];
-  const f = S.finFilter;
-  let list = (d.contas || []).filter((c) => (c.titularidade || 'pj') === f.titularidade);
+  const f = finFiltroAba();
+  let list = (d.contas || []).filter((c) => (c.titularidade || 'pj') === S.finFilter.titularidade);
   if (f.mes) list = list.filter((c) => finDataRef(c).slice(0, 7) === f.mes);
   if (f.de) list = list.filter((c) => finDataRef(c) && finDataRef(c) >= f.de);
   if (f.ate) list = list.filter((c) => finDataRef(c) && finDataRef(c) <= f.ate);
@@ -4260,19 +4279,25 @@ function viewFinanceiro() {
   if (S.user.role !== 'admin') return '<div class="card pad center">Financeiro só para administradores.</div>';
   const d = S.financeiro;
   if (!d) return '<p class="muted pad">Carregando financeiro…</p>';
-  const f = S.finFilter;
-  if (!FIN_TIT[f.titularidade]) f.titularidade = 'pj';
+  const f = finFiltroAba();
+  const titularidade = S.finFilter.titularidade;
   const todas = d.contas || [];
+  // Separação total: tudo abaixo (totais, filtros, blocos, vencidos, pagos)
+  // nasce só das contas desta aba; nada da outra titularidade aparece aqui.
+  const daAba = todas.filter((c) => (c.titularidade || 'pj') === titularidade);
   const list = finFiltered();
-  // Meses existentes nas contas + mês atual, para o filtro por mês
-  const meses = [...new Set([todayISO().slice(0, 7), ...todas.map((c) => finDataRef(c).slice(0, 7)).filter(Boolean)])].sort().reverse();
+  // Meses só das contas desta aba + mês atual, para o filtro por mês
+  const meses = [...new Set([todayISO().slice(0, 7), ...daAba.map((c) => finDataRef(c).slice(0, 7)).filter(Boolean)])].sort().reverse();
   const mesLabel = (m) => { const [y, mm] = m.split('-'); return `${mm}/${y}`; };
-  // Abas de cima: Pessoa Física e Pessoa Jurídica (Duvidoso continua acessível ao lado).
-  // O selo vermelho mostra quantas contas vencidas há naquela aba, mesmo sem abrir.
+  const rotuloAba = { pj: 'Pessoa Jurídica', pf: 'Pessoa Física', duvidoso: 'Duvidoso' }[titularidade];
+  // Abas de cima, nesta ordem: Pessoa Jurídica (a que abre), Pessoa Física e
+  // Duvidoso ao lado. O selo vermelho, dentro da própria aba, mostra quantas
+  // contas vencidas há nela, mesmo sem abrir.
   const aba = (key, titulo, sub) => {
     const vencidas = todas.filter((c) => (c.titularidade || 'pj') === key && c.situacao === 'vencido' && !c.pagoEm).length;
-    return `<button class="fin-aba ${f.titularidade === key ? 'on' : ''}" data-act="finFilter" data-group="titularidade" data-key="${key}" aria-pressed="${f.titularidade === key}">
-      <span class="fin-aba-titulo">${titulo}${vencidas ? `<span class="fin-aba-vencidas" title="${vencidas} conta(s) vencida(s)">⚠ ${vencidas}</span>` : ''}</span>
+    return `<button class="fin-aba ${titularidade === key ? 'on' : ''}" data-act="finFilter" data-group="titularidade" data-key="${key}" aria-pressed="${titularidade === key}" aria-label="${titulo}${vencidas ? `, ${vencidas} conta(s) vencida(s)` : ''}">
+      ${vencidas ? `<span class="fin-aba-vencidas" title="${vencidas} conta(s) vencida(s)">⚠ ${vencidas}</span>` : ''}
+      <span class="fin-aba-titulo">${titulo}</span>
       <small>${sub}</small></button>`;
   };
   const pendentes = list.filter((c) => !c.pagoEm);
@@ -4286,9 +4311,9 @@ function viewFinanceiro() {
     <h2>Financeiro</h2>
     <button class="btn primary small" data-act="finNew">+ Nova conta</button>
   </div>
-  <div class="fin-abas" role="tablist" aria-label="Pessoa física ou jurídica">
-    ${aba('pf', 'Pessoa Física', 'PF Elvis')}
+  <div class="fin-abas" role="tablist" aria-label="Pessoa jurídica, pessoa física ou duvidoso">
     ${aba('pj', 'Pessoa Jurídica', 'PJ Caldos Caldin')}
+    ${aba('pf', 'Pessoa Física', 'PF Elvis')}
     ${aba('duvidoso', 'Duvidoso', 'classificar')}
   </div>
   <div class="fin-totais">
@@ -4314,10 +4339,10 @@ function viewFinanceiro() {
   </div>
   <p class="muted fin-filtro-nota">Filtro por mês/data vale pelo vencimento, ou pela data do pagamento nas contas já baixadas. Conta sem vencimento só aparece sem filtro de data.</p>
   <div class="search-box"><input id="finSearch" type="search" placeholder="Buscar fornecedor, cliente ou descrição…" value="${esc(f.busca || '')}"></div>
-  ${finBloco('Contas a pagar', aPagar, 'Nenhuma conta a pagar neste filtro.')}
-  ${finBloco('Contas a receber', aReceber, 'Nenhuma conta a receber neste filtro.')}
-  ${finBloco('⚠ Vencidos e atrasados', vencidos, 'Nenhuma conta vencida. 🎉', 'fin-bloco-vencidos')}
-  ${finBloco('Pagos e recebidos', pagos, 'Nenhuma conta paga ou recebida neste filtro.')}`;
+  ${finBloco('Contas a pagar', aPagar, `Nenhuma conta a pagar de ${rotuloAba} neste filtro.`)}
+  ${finBloco('Contas a receber', aReceber, `Nenhuma conta a receber de ${rotuloAba} neste filtro.`)}
+  ${finBloco('⚠ Vencidos e atrasados', vencidos, `Nenhuma conta vencida de ${rotuloAba}. 🎉`, 'fin-bloco-vencidos')}
+  ${finBloco('Pagos e recebidos', pagos, `Nenhuma conta paga ou recebida de ${rotuloAba} neste filtro.`)}`;
 }
 
 function finForm(c, titularidadePadrao) {
@@ -4373,7 +4398,7 @@ async function finReload() {
 Object.assign(VIEWS, { financeiro: viewFinanceiro });
 Object.assign(ACT, {
   finFilter: (el) => { S.finFilter[el.dataset.group] = el.dataset.key; render(); },
-  finClearFilters: () => { S.finFilter.busca = ''; S.finFilter.mes = ''; S.finFilter.de = ''; S.finFilter.ate = ''; render(); },
+  finClearFilters: () => { const f = finFiltroAba(); f.busca = ''; f.mes = ''; f.de = ''; f.ate = ''; render(); },
   finNew: () => {
     openModal('Nova conta', finForm(null, S.finFilter.titularidade), async (fd) => {
       await api('POST', '/api/admin/financeiro', finBody(fd));
@@ -4435,7 +4460,7 @@ Object.assign(ACT, {
 // Busca do Financeiro: filtra sem recarregar a tela inteira a cada letra
 document.addEventListener('input', (e) => {
   if (e.target.id !== 'finSearch') return;
-  S.finFilter.busca = e.target.value;
+  finFiltroAba().busca = e.target.value;
   const pos = e.target.selectionStart;
   render();
   const input = document.querySelector('#finSearch');
@@ -4445,7 +4470,7 @@ document.addEventListener('input', (e) => {
 document.addEventListener('change', (e) => {
   const field = e.target.dataset && e.target.dataset.finField;
   if (!field) return;
-  S.finFilter[field] = e.target.value || '';
+  finFiltroAba()[field] = e.target.value || '';
   render();
 });
 
