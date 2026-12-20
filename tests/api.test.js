@@ -9,6 +9,8 @@ const { PGLiteSocketServer } = require('@electric-sql/pglite-socket');
 const { createPool, migrate } = require('../server/db');
 const { createApp } = require('../server/app');
 const { bootstrapSuperadmin } = require('../server/index');
+const { seedCarandaCompany } = require('../server/empresa-caranda');
+const { hashPassword } = require('../server/auth');
 
 // PGlite = PostgreSQL de verdade compilado para WASM (sem instalar nada). Só para testes.
 let db;
@@ -333,9 +335,17 @@ test('logout invalida a sessão; API protegida sem token', async () => {
 
 test('superadmin redefine senha de admin de empresa', async () => {
   const r = await call('POST', `/api/platform/companies/${caldinId}/reset-password`, superToken, {
-    username: 'maria', password: 'nova-maria1',
+    username: 'maria', password: 'provisoria-maria',
   });
   assert.equal(r.status, 200);
+  const login = await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'provisoria-maria' });
+  assert.equal(login.status, 200);
+  assert.equal(login.data.user.mustChangePassword, true, 'senha provisória obriga troca');
+  assert.equal((await call('GET', '/api/checklist', login.data.token)).status, 403, 'não libera tela antes da troca');
+  const changed = await call('POST', '/api/me/password', login.data.token, {
+    current: 'provisoria-maria', new: 'nova-maria1',
+  });
+  assert.equal(changed.status, 200);
   assert.equal((await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'nova-maria1' })).status, 200);
 });
 
@@ -2307,4 +2317,109 @@ test('mensagem de acesso: botão nos usuários monta texto pronto sem senha, com
   assert.match(appJs, /shareAccessMsg/);
   assert.match(appJs, /wa\.me\/\$\{full\}\?text=\$\{encodeURIComponent\(S\.accessMsg\.text\)\}/);
   assert.match(appJs, /Sem celular cadastrado: copie ou compartilhe/);
+});
+
+
+test('empresa 2 Carandá: isolada, Gustavo/Elvis/Anney admins, CNPJ próprio em branco', async () => {
+  // Empresa 1 igual à produção: Caldos Caldin - Brilhante, código "admin"
+  const source = await call('POST', '/api/platform/companies', superToken, {
+    name: 'Caldos Caldin - Brilhante', slug: 'admin',
+    adminUsername: 'elvis', adminName: 'Elvis', adminPassword: 'elvis123', useTemplate: false,
+  });
+  assert.equal(source.status, 201, JSON.stringify(source.data));
+  const elvisBrilhante = (await call('POST', '/api/login', null, {
+    company: 'admin', username: 'elvis', password: 'elvis123',
+  })).data.token;
+  const anney = await call('POST', '/api/admin/users', elvisBrilhante, {
+    username: 'anney', name: 'Anney Hozana', password: 'anney123', role: 'admin', sectors: ['cozinha', 'recepcao'],
+  });
+  assert.equal(anney.status, 201, JSON.stringify(anney.data));
+
+  // Lançamento só da Brilhante, para provar que não vaza para a Carandá
+  const contaBrilhante = await call('POST', '/api/admin/financeiro', elvisBrilhante, {
+    tipo: 'pagar', fornecedor: 'Fornecedor Só Brilhante', descricao: 'Conta só da Brilhante', valor: 123.45,
+  });
+  assert.equal(contaBrilhante.status, 201, JSON.stringify(contaBrilhante.data));
+
+  const seeded = await seedCarandaCompany(pool, { gustavoPasswordHash: hashPassword('provisoria-gustavo') });
+  assert.equal(seeded.applied, true);
+  assert.equal(seeded.company.name, 'Caldos Caldin Carandá');
+  assert.equal(seeded.company.slug, 'caranda');
+  assert.equal(seeded.company.cnpj, '', 'CNPJ da Carandá nasce em branco, sem copiar o da Brilhante');
+  assert.equal(seeded.templateItems, 191);
+  assert.deepEqual(seeded.admins.map((a) => a.username).sort(), ['anney', 'elvis', 'gustavo']);
+  const again = await seedCarandaCompany(pool, { gustavoPasswordHash: hashPassword('outra-provisoria') });
+  assert.equal(again.applied, false, 'migração única não recria nem troca senha depois');
+
+  const publicCompanies = (await call('GET', '/api/companies', null)).data.companies;
+  assert.ok(publicCompanies.some((c) => c.name === 'Caldos Caldin Carandá' && c.slug === 'caranda'));
+  assert.ok(publicCompanies.every((c) => !('cnpj' in c)), 'lista pública de login não expõe CNPJ');
+
+  // Elvis entra na Carandá com o mesmo usuário/senha da Brilhante, escolhendo a empresa
+  const elvisCarandaLogin = await call('POST', '/api/login', null, {
+    company: 'caranda', username: 'elvis', password: 'elvis123',
+  });
+  assert.equal(elvisCarandaLogin.status, 200, JSON.stringify(elvisCarandaLogin.data));
+  assert.equal(elvisCarandaLogin.data.user.companyName, 'Caldos Caldin Carandá');
+  assert.equal(elvisCarandaLogin.data.user.companyCnpj, '');
+  const elvisCaranda = elvisCarandaLogin.data.token;
+  const users = (await call('GET', '/api/admin/users', elvisCaranda)).data.users;
+  assert.deepEqual(users.map((u) => [u.username, u.role]).sort(), [
+    ['anney', 'admin'], ['elvis', 'admin'], ['gustavo', 'admin'],
+  ]);
+  const items = (await call('GET', '/api/admin/items', elvisCaranda)).data.items;
+  assert.equal(items.length, 191, 'modelo padrão próprio da Carandá');
+  assert.ok(items.every((i) => Number(i.stockQty || 0) === 0), 'estoque da Carandá nasce zerado');
+
+  const finCaranda = (await call('GET', '/api/admin/financeiro?situacao=todos', elvisCaranda)).data;
+  assert.equal(finCaranda.empresa.nome, 'Caldos Caldin Carandá');
+  assert.equal(finCaranda.empresa.cnpj, '');
+  assert.equal(finCaranda.contas.length, 0, 'financeiro da Brilhante não vaza para a Carandá');
+  const reports = (await call('GET', '/api/reports', elvisCaranda)).data;
+  assert.equal(reports.empresa.nome, 'Caldos Caldin Carandá');
+  assert.equal(reports.empresa.cnpj, '');
+  assert.equal(reports.requested.length, 0);
+
+  // Gustavo: senha provisória obriga troca antes de qualquer tela
+  const gustavoLogin = await call('POST', '/api/login', null, {
+    company: 'caranda', username: 'gustavo', password: 'provisoria-gustavo',
+  });
+  assert.equal(gustavoLogin.status, 200);
+  assert.equal(gustavoLogin.data.user.role, 'admin');
+  assert.equal(gustavoLogin.data.user.mustChangePassword, true);
+  assert.equal((await call('GET', '/api/admin/financeiro', gustavoLogin.data.token)).status, 403);
+  assert.equal((await call('POST', '/api/me/password', gustavoLogin.data.token, {
+    current: 'provisoria-gustavo', new: 'provisoria-gustavo',
+  })).status, 400, 'não aceita manter a provisória');
+  assert.equal((await call('POST', '/api/me/password', gustavoLogin.data.token, {
+    current: 'provisoria-gustavo', new: 'gustavo123',
+  })).status, 200);
+  const gustavo = gustavoLogin.data.token;
+  assert.equal((await call('GET', '/api/admin/users', gustavo)).status, 200);
+
+  // Lançamento de teste só na Carandá: não aparece na Brilhante e é apagado
+  const contaTeste = await call('POST', '/api/admin/financeiro', gustavo, {
+    tipo: 'pagar', fornecedor: 'Teste Isolamento Carandá', descricao: 'TESTE ISOLAMENTO EMPRESA 2 APAGAR', valor: 0.01,
+  });
+  assert.equal(contaTeste.status, 201, JSON.stringify(contaTeste.data));
+  const finBrilhante = (await call('GET', '/api/admin/financeiro?situacao=todos&busca=TESTE%20ISOLAMENTO', elvisBrilhante)).data;
+  assert.equal(finBrilhante.contas.length, 0, 'lançamento da Carandá não aparece na Brilhante');
+  assert.equal((await call('DELETE', `/api/admin/financeiro/${contaTeste.data.conta.id}`, gustavo)).status, 200);
+
+  // CNPJ próprio por empresa: inválido recusa, repetido recusa, cada uma guarda o seu
+  assert.equal((await call('PUT', '/api/admin/company', gustavo, { cnpj: '11.111.111/1111-11' })).status, 400);
+  const cnpjBrilhante = await call('PUT', '/api/admin/company', elvisBrilhante, { cnpj: '11.222.333/0001-81' });
+  assert.equal(cnpjBrilhante.status, 200, JSON.stringify(cnpjBrilhante.data));
+  assert.equal((await call('PUT', '/api/admin/company', gustavo, { cnpj: '11222333000181' })).status, 409);
+  const cnpjCaranda = await call('PUT', '/api/admin/company', gustavo, { cnpj: '04.252.011/0001-10' });
+  assert.equal(cnpjCaranda.status, 200, JSON.stringify(cnpjCaranda.data));
+  assert.equal(cnpjCaranda.data.company.cnpjFormatado, '04.252.011/0001-10');
+  const companyCaranda = (await call('GET', '/api/admin/company', gustavo)).data.company;
+  const companyBrilhante = (await call('GET', '/api/admin/company', elvisBrilhante)).data.company;
+  assert.equal(companyCaranda.cnpj, '04252011000110');
+  assert.equal(companyBrilhante.cnpj, '11222333000181');
+  const finComCnpj = (await call('GET', '/api/admin/financeiro', gustavo)).data;
+  assert.equal(finComCnpj.empresa.cnpjFormatado, '04.252.011/0001-10');
+
+  await call('DELETE', `/api/admin/financeiro/${contaBrilhante.data.conta.id}`, elvisBrilhante);
 });
