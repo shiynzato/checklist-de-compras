@@ -114,10 +114,13 @@ const S = {
   // com busca/mês/data só dela — nada de uma aba aparece nem filtra a outra.
   finFilter: {
     titularidade: 'pj',
+    // Período de pagamentos/recebimentos: já abre em hoje (inicial e final) e
+    // só muda ao tocar em Filtrar (de/ate = datas escolhidas nos campos;
+    // deAplicado/ateAplicado = período que está valendo na lista).
     porAba: {
-      pj: { busca: '', mes: '', de: '', ate: '' },
-      pf: { busca: '', mes: '', de: '', ate: '' },
-      duvidoso: { busca: '', mes: '', de: '', ate: '' },
+      pj: { busca: '', mes: '', de: todayISO(), ate: todayISO(), deAplicado: todayISO(), ateAplicado: todayISO() },
+      pf: { busca: '', mes: '', de: todayISO(), ate: todayISO(), deAplicado: todayISO(), ateAplicado: todayISO() },
+      duvidoso: { busca: '', mes: '', de: todayISO(), ate: todayISO(), deAplicado: todayISO(), ateAplicado: todayISO() },
     },
   },
   version: null, // versão mostrada na tela de entrada
@@ -903,7 +906,7 @@ const HOWTO = {
   presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas.',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
-  financeiro: 'Separação total: a primeira aba é Pessoa Jurídica (PJ Caldos Caldin) e mostra só as coisas da loja; a aba Pessoa Física (PF Elvis) abre outro financeiro, totalmente diferente, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. Cada aba é um financeiro próprio e completo, com os seus totais, filtro por mês e por data, busca, Contas a pagar, Contas a receber e, abaixo, Vencidos e atrasados (em vermelho, com quantos dias de atraso) e Pagos e recebidos — só daquela aba. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar.',
+  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. Contas a pagar, Contas a receber e Vencidos e atrasados (em vermelho) continuam mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar.',
   account: 'Aqui você troca a sua senha e cadastra o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
 };
 
@@ -4206,33 +4209,59 @@ const FIN_SIT = {
   recebido: ['recebido', 'green'],
 };
 
-// Data que vale para os filtros de mês/data: a do pagamento, se já baixou;
-// senão a do vencimento. Conta sem nenhuma data só aparece sem filtro de data/mês.
-const finDataRef = (c) => c.pagoEm || c.vencimento || '';
+// Data que vale para o filtro por mês das contas em aberto: o vencimento.
+const finDataRef = (c) => c.vencimento || '';
 const finSoma = (list) => list.reduce((acc, c) => acc + Number(c.valor || 0), 0);
+// Total gasto/recebido no período: o valor que realmente foi pago/recebido.
+const finSomaPago = (list) => list.reduce((acc, c) => acc + Number(c.valorPago != null ? c.valorPago : c.valor || 0), 0);
 
-// Filtros (busca, mês, data) da aba aberta — cada aba tem os seus, sem misturar.
+// Filtros da aba aberta — cada aba tem os seus, sem misturar. As datas inicial
+// e final já vêm como hoje e o período já abre aplicado em hoje; trocar as
+// datas nos campos não muda a lista até tocar no botão Filtrar.
 function finFiltroAba() {
   const f = S.finFilter;
   if (!FIN_TIT[f.titularidade]) f.titularidade = 'pj';
-  if (!f.porAba[f.titularidade]) f.porAba[f.titularidade] = { busca: '', mes: '', de: '', ate: '' };
-  return f.porAba[f.titularidade];
+  const hoje = todayISO();
+  if (!f.porAba[f.titularidade]) {
+    f.porAba[f.titularidade] = { busca: '', mes: '', de: hoje, ate: hoje, deAplicado: hoje, ateAplicado: hoje };
+  }
+  const aba = f.porAba[f.titularidade];
+  if (!aba.de) aba.de = hoje;
+  if (!aba.ate) aba.ate = hoje;
+  if (!aba.deAplicado) aba.deAplicado = aba.de;
+  if (!aba.ateAplicado) aba.ateAplicado = aba.ate;
+  return aba;
 }
 
-// Contas só da aba aberta (PJ, PF ou Duvidoso), já com busca, mês e data daquela
-// aba aplicados. Nada da outra titularidade entra aqui: totais, blocos, vencidos
-// e pagos da tela nascem todos desta lista.
-function finFiltered() {
+// Contas só da aba aberta (PJ, PF ou Duvidoso). Nada da outra titularidade
+// entra aqui: totais, blocos, vencidos e pagos da tela nascem todos daqui.
+function finContasDaAba() {
   const d = S.financeiro;
   if (!d) return [];
+  return (d.contas || []).filter((c) => (c.titularidade || 'pj') === S.finFilter.titularidade);
+}
+
+function finComBusca(list) {
+  const q = normText(finFiltroAba().busca || '');
+  if (!q) return list;
+  return list.filter((c) => normText(`${c.descricao} ${c.contraparte}`).includes(q));
+}
+
+// Contas em aberto da aba (a pagar, a receber e vencidas): filtro por mês do
+// vencimento e busca. O período de datas NÃO esconde conta em aberto.
+function finPendentes() {
   const f = finFiltroAba();
-  let list = (d.contas || []).filter((c) => (c.titularidade || 'pj') === S.finFilter.titularidade);
+  let list = finContasDaAba().filter((c) => !c.pagoEm);
   if (f.mes) list = list.filter((c) => finDataRef(c).slice(0, 7) === f.mes);
-  if (f.de) list = list.filter((c) => finDataRef(c) && finDataRef(c) >= f.de);
-  if (f.ate) list = list.filter((c) => finDataRef(c) && finDataRef(c) <= f.ate);
-  const q = normText(f.busca || '');
-  if (q) list = list.filter((c) => normText(`${c.descricao} ${c.contraparte}`).includes(q));
-  return list;
+  return finComBusca(list);
+}
+
+// Pagamentos efetuados e recebimentos da aba no período aplicado (data da
+// baixa entre a data inicial e a data final), do mais recente para o mais antigo.
+function finPagosPeriodo() {
+  const f = finFiltroAba();
+  const list = finContasDaAba().filter((c) => c.pagoEm && c.pagoEm >= f.deAplicado && c.pagoEm <= f.ateAplicado);
+  return finComBusca(list).sort((a, b) => (a.pagoEm < b.pagoEm ? 1 : a.pagoEm > b.pagoEm ? -1 : 0));
 }
 
 // Dias de atraso de uma conta vencida (para o aviso em vermelho ficar claro).
@@ -4266,11 +4295,11 @@ function finRow(c) {
   </article>`;
 }
 
-// Bloco repetido igual nas duas abas: título, quantidade e total sempre no mesmo lugar.
-function finBloco(titulo, list, vazio, classe = '') {
+// Bloco repetido igual nas abas: título, quantidade e total sempre no mesmo lugar.
+function finBloco(titulo, list, vazio, classe = '', soma = finSoma) {
   return `
   <section class="group fin-bloco ${classe}">
-    <h3 class="fin-bloco-titulo"><span>${titulo} <span class="fin-bloco-qtd">${list.length}</span></span><b class="${finValorClass(finMoney(finSoma(list))).trim()}">${finMoney(finSoma(list))}</b></h3>
+    <h3 class="fin-bloco-titulo"><span>${titulo} <span class="fin-bloco-qtd">${list.length}</span></span><b class="${finValorClass(finMoney(soma(list))).trim()}">${finMoney(soma(list))}</b></h3>
     ${list.length ? list.map(finRow).join('') : `<div class="card pad center">${vazio}</div>`}
   </section>`;
 }
@@ -4282,30 +4311,37 @@ function viewFinanceiro() {
   const f = finFiltroAba();
   const titularidade = S.finFilter.titularidade;
   const todas = d.contas || [];
-  // Separação total: tudo abaixo (totais, filtros, blocos, vencidos, pagos)
-  // nasce só das contas desta aba; nada da outra titularidade aparece aqui.
-  const daAba = todas.filter((c) => (c.titularidade || 'pj') === titularidade);
-  const list = finFiltered();
-  // Meses só das contas desta aba + mês atual, para o filtro por mês
-  const meses = [...new Set([todayISO().slice(0, 7), ...daAba.map((c) => finDataRef(c).slice(0, 7)).filter(Boolean)])].sort().reverse();
+  // Abas de formulário com separação total: na aba PJ a visualização é somente
+  // coisas da PJ; mudando de aba muda tudo, com o mesmo estilo. Nada da outra
+  // titularidade aparece nem filtra aqui.
+  const daAba = finContasDaAba();
+  // Meses só das contas em aberto desta aba + mês atual, para o filtro por mês
+  const meses = [...new Set([todayISO().slice(0, 7), ...daAba.filter((c) => !c.pagoEm).map((c) => finDataRef(c).slice(0, 7)).filter(Boolean)])].sort().reverse();
   const mesLabel = (m) => { const [y, mm] = m.split('-'); return `${mm}/${y}`; };
   const rotuloAba = { pj: 'Pessoa Jurídica', pf: 'Pessoa Física', duvidoso: 'Duvidoso' }[titularidade];
-  // Abas de cima, nesta ordem: Pessoa Jurídica (a que abre), Pessoa Física e
-  // Duvidoso ao lado. O selo vermelho, dentro da própria aba, mostra quantas
-  // contas vencidas há nela, mesmo sem abrir.
+  // Abas de formulário, nesta ordem: Pessoa Jurídica (a que abre), Pessoa
+  // Física e Duvidoso ao lado. O selo vermelho, dentro da própria aba, mostra
+  // quantas contas vencidas há nela, mesmo sem abrir.
   const aba = (key, titulo, sub) => {
     const vencidas = todas.filter((c) => (c.titularidade || 'pj') === key && c.situacao === 'vencido' && !c.pagoEm).length;
-    return `<button class="fin-aba ${titularidade === key ? 'on' : ''}" data-act="finFilter" data-group="titularidade" data-key="${key}" aria-pressed="${titularidade === key}" aria-label="${titulo}${vencidas ? `, ${vencidas} conta(s) vencida(s)` : ''}">
+    return `<button class="fin-aba ${titularidade === key ? 'on' : ''}" role="tab" aria-selected="${titularidade === key}" data-act="finFilter" data-group="titularidade" data-key="${key}" aria-label="${titulo}${vencidas ? `, ${vencidas} conta(s) vencida(s)` : ''}">
       ${vencidas ? `<span class="fin-aba-vencidas" title="${vencidas} conta(s) vencida(s)">⚠ ${vencidas}</span>` : ''}
       <span class="fin-aba-titulo">${titulo}</span>
       <small>${sub}</small></button>`;
   };
-  const pendentes = list.filter((c) => !c.pagoEm);
+  const pendentes = finPendentes();
   const aPagar = pendentes.filter((c) => c.tipo !== 'receber' && c.situacao !== 'vencido');
   const aReceber = pendentes.filter((c) => c.tipo === 'receber' && c.situacao !== 'vencido');
   const vencidos = pendentes.filter((c) => c.situacao === 'vencido');
-  const pagos = list.filter((c) => !!c.pagoEm);
-  const temFiltro = !!(f.busca || f.mes || f.de || f.ate);
+  // Pagamentos efetuados e recebimentos do período aplicado (abre em hoje)
+  const baixados = finPagosPeriodo();
+  const pagamentos = baixados.filter((c) => c.tipo !== 'receber');
+  const recebimentos = baixados.filter((c) => c.tipo === 'receber');
+  const periodoTxt = f.deAplicado === f.ateAplicado
+    ? (f.deAplicado === todayISO() ? `hoje, ${fmtDate(f.deAplicado)}` : fmtDate(f.deAplicado))
+    : `${fmtDate(f.deAplicado)} a ${fmtDate(f.ateAplicado)}`;
+  const datasPendentes = f.de !== f.deAplicado || f.ate !== f.ateAplicado;
+  const temFiltro = !!(f.busca || f.mes || f.deAplicado !== todayISO() || f.ateAplicado !== todayISO());
   return `
   <div class="row-between pad-top">
     <h2>Financeiro</h2>
@@ -4316,33 +4352,49 @@ function viewFinanceiro() {
     ${aba('pf', 'Pessoa Física', 'PF Elvis')}
     ${aba('duvidoso', 'Duvidoso', 'classificar')}
   </div>
+  <div class="fin-painel" role="tabpanel" aria-label="Financeiro de ${rotuloAba}">
   <div class="fin-totais">
     ${finTotal('A pagar', finSoma(pendentes.filter((c) => c.tipo !== 'receber')), `${pendentes.filter((c) => c.tipo !== 'receber').length} conta(s) em aberto`)}
     ${finTotal('Vencido / atrasado', finSoma(vencidos), `${vencidos.length} conta(s)`, vencidos.length > 0)}
     ${finTotal('A receber', finSoma(pendentes.filter((c) => c.tipo === 'receber')), `${pendentes.filter((c) => c.tipo === 'receber').length} conta(s) em aberto`)}
-    ${finTotal('Pagos e recebidos', finSoma(pagos), `${pagos.length} conta(s)${f.mes ? ` em ${mesLabel(f.mes)}` : ''}`)}
+    ${finTotal('Pagos e recebidos', finSomaPago(baixados), `${baixados.length} conta(s) · ${periodoTxt}`)}
   </div>
+  <section class="fin-periodo" aria-label="Período de pagamentos e recebimentos">
+    <h3 class="fin-periodo-titulo">Pagamentos e recebimentos do período</h3>
+    <div class="fin-periodo-campos">
+      <label>Data inicial
+        <input id="finDe" data-fin-field="de" type="date" value="${esc(f.de)}">
+      </label>
+      <label>Data final
+        <input id="finAte" data-fin-field="ate" type="date" value="${esc(f.ate)}">
+      </label>
+      <button class="btn primary fin-filtrar" data-act="finFiltrar">Filtrar</button>
+      <button class="btn fin-hoje" data-act="finHoje">Hoje</button>
+    </div>
+    <p class="muted fin-filtro-nota" id="finPeriodoNota">${datasPendentes
+      ? 'Datas alteradas: toque em <b>Filtrar</b> para listar os pagamentos e recebimentos desse período.'
+      : `Mostrando pagamentos efetuados e recebimentos de <b>${periodoTxt}</b>, só de ${rotuloAba}.`}</p>
+    <div class="fin-totais fin-totais-periodo">
+      ${finTotal('Total gasto no período', finSomaPago(pagamentos), `${pagamentos.length} pagamento(s) efetuado(s)`)}
+      ${finTotal('Total recebido no período', finSomaPago(recebimentos), `${recebimentos.length} recebimento(s)`)}
+    </div>
+  </section>
   <div class="fin-filtros">
-    <label>Mês
+    <label>Mês (contas em aberto)
       <select id="finMes" data-fin-field="mes">
         <option value="">Todos os meses</option>
         ${meses.map((m) => `<option value="${m}" ${f.mes === m ? 'selected' : ''}>${mesLabel(m)}</option>`).join('')}
       </select>
     </label>
-    <label>Data de
-      <input id="finDe" data-fin-field="de" type="date" value="${esc(f.de || '')}">
-    </label>
-    <label>Data até
-      <input id="finAte" data-fin-field="ate" type="date" value="${esc(f.ate || '')}">
-    </label>
     ${temFiltro ? '<button class="btn small fin-limpar" data-act="finClearFilters">Limpar filtros</button>' : ''}
   </div>
-  <p class="muted fin-filtro-nota">Filtro por mês/data vale pelo vencimento, ou pela data do pagamento nas contas já baixadas. Conta sem vencimento só aparece sem filtro de data.</p>
   <div class="search-box"><input id="finSearch" type="search" placeholder="Buscar fornecedor, cliente ou descrição…" value="${esc(f.busca || '')}"></div>
   ${finBloco('Contas a pagar', aPagar, `Nenhuma conta a pagar de ${rotuloAba} neste filtro.`)}
   ${finBloco('Contas a receber', aReceber, `Nenhuma conta a receber de ${rotuloAba} neste filtro.`)}
   ${finBloco('⚠ Vencidos e atrasados', vencidos, `Nenhuma conta vencida de ${rotuloAba}. 🎉`, 'fin-bloco-vencidos')}
-  ${finBloco('Pagos e recebidos', pagos, `Nenhuma conta paga ou recebida de ${rotuloAba} neste filtro.`)}`;
+  ${finBloco('Pagamentos efetuados', pagamentos, `Nenhum pagamento efetuado de ${rotuloAba} em ${periodoTxt}.`, '', finSomaPago)}
+  ${finBloco('Recebimentos', recebimentos, `Nenhum recebimento de ${rotuloAba} em ${periodoTxt}.`, '', finSomaPago)}
+  </div>`;
 }
 
 function finForm(c, titularidadePadrao) {
@@ -4398,7 +4450,30 @@ async function finReload() {
 Object.assign(VIEWS, { financeiro: viewFinanceiro });
 Object.assign(ACT, {
   finFilter: (el) => { S.finFilter[el.dataset.group] = el.dataset.key; render(); },
-  finClearFilters: () => { const f = finFiltroAba(); f.busca = ''; f.mes = ''; f.de = ''; f.ate = ''; render(); },
+  // Botão Filtrar: só aqui o período escolhido nas datas passa a valer
+  finFiltrar: () => {
+    const f = finFiltroAba();
+    const de = document.querySelector('#finDe')?.value || f.de;
+    const ate = document.querySelector('#finAte')?.value || f.ate;
+    if (!de || !ate) { toast('Preencha a data inicial e a data final.', 'error'); return; }
+    if (de > ate) { toast('A data inicial está maior que a data final. Confira as datas.', 'error'); return; }
+    f.de = de; f.ate = ate; f.deAplicado = de; f.ateAplicado = ate;
+    render();
+  },
+  // Volta o período para hoje (data inicial e final de hoje), já filtrado
+  finHoje: () => {
+    const f = finFiltroAba();
+    const hoje = todayISO();
+    f.de = hoje; f.ate = hoje; f.deAplicado = hoje; f.ateAplicado = hoje;
+    render();
+  },
+  finClearFilters: () => {
+    const f = finFiltroAba();
+    const hoje = todayISO();
+    f.busca = ''; f.mes = '';
+    f.de = hoje; f.ate = hoje; f.deAplicado = hoje; f.ateAplicado = hoje;
+    render();
+  },
   finNew: () => {
     openModal('Nova conta', finForm(null, S.finFilter.titularidade), async (fd) => {
       await api('POST', '/api/admin/financeiro', finBody(fd));
@@ -4466,12 +4541,18 @@ document.addEventListener('input', (e) => {
   const input = document.querySelector('#finSearch');
   if (input) { input.focus(); input.setSelectionRange(pos, pos); }
 });
-// Filtros por mês e por data do Financeiro
+// Filtros do Financeiro: o mês das contas em aberto aplica na hora; as datas
+// inicial/final só guardam a escolha — o período só muda no botão Filtrar.
 document.addEventListener('change', (e) => {
   const field = e.target.dataset && e.target.dataset.finField;
   if (!field) return;
-  finFiltroAba()[field] = e.target.value || '';
-  render();
+  const f = finFiltroAba();
+  f[field] = e.target.value || '';
+  if (field === 'mes') { render(); return; }
+  const nota = document.querySelector('#finPeriodoNota');
+  if (nota && (f.de !== f.deAplicado || f.ate !== f.ateAplicado)) {
+    nota.innerHTML = 'Datas alteradas: toque em <b>Filtrar</b> para listar os pagamentos e recebimentos desse período.';
+  }
 });
 
 // ---------- início ----------
