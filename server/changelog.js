@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.38.0',
+    date: '2026-12-20',
+    time: '15:20',
+    changes: [
+      'Financeiro do jeito que o Elvis reexplicou: ao abrir, duas abas de escolha no topo, Pessoa Jurídica e Pessoa Física (e Duvidoso ao lado), sempre a Pessoa Jurídica em primeiro plano. Clicando na abinha Pessoa Física, tudo abaixo troca para só dados de pessoa física, sem misturar em nenhum momento com pessoa jurídica — e o inverso na aba jurídica.',
+      'Compras por data entrou para dentro da aba aberta: na aba PJ só aparecem as compras da loja e o total delas; na aba PF só as compras pessoais e o total delas. Antes a tela de compras mostrava PJ, PF e Duvidoso juntos, com total somado.',
+      'O selo de contas vencidas só aparece na aba aberta, para nada da outra titularidade aparecer na tela. Vale nas duas empresas, Brilhante e Carandá, e o Financeiro continua só para administradores.',
+    ],
+  },
+  {
     version: '2.37.0',
     date: '2026-12-20',
     time: '15:10',
