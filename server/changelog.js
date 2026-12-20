@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.32.0',
+    date: '2026-12-20',
+    time: '14:14',
+    changes: [
+      'Nova tela Compras por data dentro do Financeiro (botão ao lado de Contas), somente para administradores (Elvis e Anney): funcionário comum não vê nem a tela nem os valores, igual ao resto do Financeiro.',
+      'Escolha a data — hoje já vem selecionado — e veja tudo que foi comprado naquele dia, item por item, com fornecedor, quantidade, valor e o total do dia, separado em PJ Caldos Caldin, PF Elvis e Duvidoso. Botões Anterior e Seguinte navegam dia a dia, e Voltar para hoje retorna ao dia atual.',
+      'A lista junta as compras já registradas (compra de item com preço e compra lançada no Financeiro, como as compras PF) sem duplicar: compra a prazo aparece no dia da compra e a conta a pagar dela não entra de novo. Nenhum valor foi alterado.',
+      'Conta nova no Financeiro ganhou a marca "É compra" com a data da compra, para a compra lançada direto no Financeiro cair no dia certo em Compras por data.',
+    ],
+  },
+  {
     version: '2.31.0',
     date: '2026-12-20',
     time: '00:46',
