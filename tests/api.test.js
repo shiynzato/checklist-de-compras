@@ -2608,3 +2608,53 @@ test('financeiro: abre em PJ e compras por data só da aba aberta, sem misturar 
   assert.ok(fin.indexOf('fin-abas') < fin.indexOf('finViewSwitch()'), 'abas PJ/PF no topo');
   assert.ok(fin.indexOf('finViewSwitch()') < fin.indexOf('viewComprasDia()'), 'compras dentro da aba aberta');
 });
+
+test('vendas e repasse por canal/turno: só admin PJ, repasse iFood vira a receber sem duplicar, hipótese marcada', async () => {
+  const hoje = todayISO();
+  await call('PUT', '/api/admin/fichas/config', caldinAdmin, { descontoIfoodPct: 23, confirmado: false });
+  assert.equal((await call('GET', `/api/admin/vendas?data=${hoje}`, supervisorToken)).status, 403, 'supervisor não vê vendas');
+  // iFood com repasse real: bruto separado do líquido, conta a receber PJ criada uma vez
+  const v1 = await call('POST', '/api/admin/vendas', caldinAdmin, {
+    data: hoje, canal: 'ifood', turno: 'janta', bruto: 1000, pedidos: 20, liquido: 770, dataRepasse: hoje,
+  });
+  assert.equal(v1.status, 201, JSON.stringify(v1.data));
+  assert.equal(v1.data.venda.descontoRealPct, 23);
+  assert.ok(v1.data.venda.contaReceberId, 'repasse real gera conta a receber');
+  const fin1 = (await call('GET', '/api/admin/financeiro?situacao=todos&titularidade=pj&busca=Repasse%20iFood', caldinAdmin)).data;
+  const contasRepasse = fin1.contas.filter((c) => c.id === v1.data.venda.contaReceberId);
+  assert.equal(contasRepasse.length, 1);
+  assert.equal(contasRepasse[0].valor, 770);
+  assert.equal(contasRepasse[0].titularidade, 'pj');
+  // Editar o líquido atualiza a mesma conta, sem duplicar
+  const edit = await call('PUT', `/api/admin/vendas/${v1.data.venda.id}`, caldinAdmin, { liquido: 760 });
+  assert.equal(edit.status, 200, JSON.stringify(edit.data));
+  assert.equal(edit.data.venda.contaReceberId, v1.data.venda.contaReceberId);
+  const fin2 = (await call('GET', '/api/admin/financeiro?situacao=todos&titularidade=pj', caldinAdmin)).data;
+  assert.equal(fin2.contas.filter((c) => c.id === v1.data.venda.contaReceberId)[0].valor, 760);
+  // iFood sem repasse: líquido é estimativa pela hipótese, sem conta a receber
+  const v2 = await call('POST', '/api/admin/vendas', caldinAdmin, {
+    data: hoje, canal: 'ifood', turno: 'almoco', bruto: 500, pedidos: 10,
+  });
+  assert.equal(v2.status, 201);
+  assert.equal(v2.data.venda.liquido, null);
+  assert.equal(v2.data.venda.liquidoEstimado, 385);
+  assert.equal(v2.data.venda.contaReceberId, null);
+  // WhatsApp/balcão entram no bruto por canal e turno, sem repasse inventado
+  await call('POST', '/api/admin/vendas', caldinAdmin, { data: hoje, canal: 'whatsapp', turno: 'janta', bruto: 300, pedidos: 6, liquido: 300 });
+  const dia = (await call('GET', `/api/admin/vendas?data=${hoje}`, caldinAdmin)).data;
+  assert.equal(dia.totais.bruto, 1800);
+  assert.equal(dia.totais.pedidos, 36);
+  assert.equal(dia.porCanal.ifood.bruto, 1500);
+  assert.equal(dia.porTurno.janta.bruto, 1300);
+  assert.equal(dia.porTurno.almoco.bruto, 500);
+  assert.ok(dia.avisoDesconto.includes('hipótese'), 'hipótese de desconto marcada');
+  // Fechamento do dia simples
+  const fech = await call('POST', '/api/admin/vendas/fechamento', caldinAdmin, { data: hoje });
+  assert.equal(fech.data.fechamento.fechado, true);
+  const reab = await call('DELETE', `/api/admin/vendas/fechamento?data=${hoje}`, caldinAdmin);
+  assert.equal(reab.data.fechamento.fechado, false);
+  // Limpeza: excluir vendas remove a conta a receber ainda não recebida
+  for (const v of dia.vendas) await call('DELETE', `/api/admin/vendas/${v.id}`, caldinAdmin);
+  const fin3 = (await call('GET', '/api/admin/financeiro?situacao=todos&titularidade=pj', caldinAdmin)).data;
+  assert.ok(!fin3.contas.some((c) => c.id === v1.data.venda.contaReceberId), 'conta do repasse sai junto');
+});
