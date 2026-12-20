@@ -9,7 +9,7 @@ const { PGLiteSocketServer } = require('@electric-sql/pglite-socket');
 const { createPool, migrate } = require('../server/db');
 const { createApp } = require('../server/app');
 const { bootstrapSuperadmin } = require('../server/index');
-const { seedCarandaCompany } = require('../server/empresa-caranda');
+const { seedCarandaCompany, seedCarandaCatalog } = require('../server/empresa-caranda');
 const { hashPassword } = require('../server/auth');
 
 // PGlite = PostgreSQL de verdade compilado para WASM (sem instalar nada). Só para testes.
@@ -2341,12 +2341,63 @@ test('empresa 2 Carandá: isolada, Gustavo/Elvis/Anney admins, CNPJ próprio em 
   });
   assert.equal(contaBrilhante.status, 201, JSON.stringify(contaBrilhante.data));
 
+  // Base atual da Brilhante: item com estoque/custo/histórico e ficha abastecida.
+  // Para a Carandá deve ir só o cadastro, sem nenhum desses valores/lançamentos.
+  const sourceCompanyId = source.data.id;
+  const sourceItemId = 'item-base-brilhante-teste';
+  await pool.query(
+    `INSERT INTO items
+       (id, company_id, sector, group_name, kind, name, minimum, days, sort_order, active,
+        unit, cost, category, frequency, stock_qty, stock_min, market_cost)
+     VALUES ($1,$2,'cozinha','Teste base','estoque','Insumo Base Carandá','2 kg',127,0,TRUE,
+             'kg',99,'mercado','diaria',50,3,88)`,
+    [sourceItemId, sourceCompanyId]
+  );
+  await pool.query(
+    `INSERT INTO items
+       (id, company_id, sector, group_name, kind, name, minimum, days, sort_order, active, unit, category, frequency)
+     VALUES ('tarefa-base-brilhante-teste',$1,'recepcao','Teste base','tarefa','Conferir balcão Carandá','',127,1,TRUE,'unidade','mercado','diaria')`,
+    [sourceCompanyId]
+  );
+  await pool.query(
+    `INSERT INTO price_history (id, company_id, item_id, bought_on, quantity, unit, unit_price, total_price, supplier)
+     VALUES ('preco-base-brilhante-teste',$1,$2,$3,10,'kg',99,990,'Fornecedor Base')`,
+    [sourceCompanyId, sourceItemId, todayISO()]
+  );
+  await pool.query(
+    `INSERT INTO checks (id, company_id, item_id, check_date, status, qty, confirmed_at)
+     VALUES ('check-base-brilhante-teste',$1,$2,$3,'comprar','5 kg',now())`,
+    [sourceCompanyId, sourceItemId, todayISO()]
+  );
+  await pool.query(
+    `INSERT INTO item_aliases (id, company_id, item_id, alias, alias_norm)
+     VALUES ('alias-base-brilhante-teste',$1,$2,'INSUMO NOTA','insumo nota')`,
+    [sourceCompanyId, sourceItemId]
+  );
+  await pool.query(
+    `INSERT INTO products
+       (id, company_id, name, yield_text, notes, active, yield_qty, yield_unit,
+        portion_qty, portion_unit, cmv_target, sale_price, sale_price_ifood)
+     VALUES ('ficha-base-brilhante-teste',$1,'Caldo Base Carandá','10 litros','nota da Brilhante',TRUE,
+             10,'litro',500,'ml',30,34.9,39.9)`,
+    [sourceCompanyId]
+  );
+  await pool.query(
+    `INSERT INTO product_ingredients (id, product_id, item_id, quantity, sort_order, qty_num, qty_unit)
+     VALUES ('ing-base-brilhante-teste','ficha-base-brilhante-teste',$1,'2 kg',0,2,'kg')`,
+    [sourceItemId]
+  );
+
   const seeded = await seedCarandaCompany(pool, { gustavoPasswordHash: hashPassword('provisoria-gustavo') });
   assert.equal(seeded.applied, true);
   assert.equal(seeded.company.name, 'Caldos Caldin Carandá');
   assert.equal(seeded.company.slug, 'caranda');
   assert.equal(seeded.company.cnpj, '', 'CNPJ da Carandá nasce em branco, sem copiar o da Brilhante');
-  assert.equal(seeded.templateItems, 191);
+  assert.equal(seeded.templateItems, 0, 'com base na Brilhante, não usa o modelo genérico');
+  assert.equal(seeded.catalog.sourceItems, 2);
+  assert.equal(seeded.catalog.sourceFichas, 1);
+  assert.equal(seeded.catalog.fichasInserted, 1);
+  assert.equal((await seedCarandaCatalog(pool)).applied, false, 'base da Carandá é migração única');
   assert.deepEqual(seeded.admins.map((a) => a.username).sort(), ['anney', 'elvis', 'gustavo']);
   const again = await seedCarandaCompany(pool, { gustavoPasswordHash: hashPassword('outra-provisoria') });
   assert.equal(again.applied, false, 'migração única não recria nem troca senha depois');
@@ -2368,8 +2419,29 @@ test('empresa 2 Carandá: isolada, Gustavo/Elvis/Anney admins, CNPJ próprio em 
     ['anney', 'admin'], ['elvis', 'admin'], ['gustavo', 'admin'],
   ]);
   const items = (await call('GET', '/api/admin/items', elvisCaranda)).data.items;
-  assert.equal(items.length, 191, 'modelo padrão próprio da Carandá');
+  assert.equal(items.length, 2, 'mesma base de itens da Brilhante');
+  const insumo = items.find((i) => i.name === 'Insumo Base Carandá');
+  assert.ok(insumo && insumo.sector === 'cozinha' && insumo.unit === 'kg' && Number(insumo.stockMin) === 3);
   assert.ok(items.every((i) => Number(i.stockQty || 0) === 0), 'estoque da Carandá nasce zerado');
+  assert.ok(items.every((i) => Number(i.cost || 0) === 0 && Number(i.marketCost || 0) === 0), 'custo/preço da Brilhante não copia');
+  assert.ok(items.every((i) => !i.priceHistory?.length), 'histórico de preço da Brilhante não copia');
+  const purchasesCaranda = (await call('GET', '/api/purchases', elvisCaranda)).data.purchases;
+  assert.equal(purchasesCaranda.length, 0, 'pendente da Brilhante não copia');
+  const fichasCaranda = (await call('GET', '/api/fichas', elvisCaranda)).data;
+  assert.equal(fichasCaranda.products.length, 1, 'ficha da Brilhante copiada para abastecer');
+  const ficha = fichasCaranda.products[0];
+  assert.equal(ficha.name, 'Caldo Base Carandá');
+  assert.equal(ficha.ingredients.length, 1);
+  assert.equal(ficha.ingredients[0].name, 'Insumo Base Carandá');
+  assert.equal(ficha.ingredients[0].qtyNum, 0, 'quantidade da receita nasce para preencher');
+  assert.equal(ficha.yieldQty, 0, 'rendimento nasce para preencher');
+  assert.equal(ficha.portionQty, 0, 'porção nasce para preencher');
+  assert.equal(ficha.salePrice, 0, 'preço WhatsApp nasce para preencher');
+  assert.equal(ficha.salePriceIfood, 0, 'preço iFood nasce para preencher');
+  assert.equal(ficha.economics.custoCompleto, false, 'sem abastecer, não inventa custo/CMV/ideal');
+  assert.ok(ficha.faltas.some((f) => f.includes('sem quantidade')));
+  assert.ok(ficha.faltas.some((f) => f.includes('sem rendimento')));
+  assert.ok(ficha.faltas.some((f) => f.includes('sem preço de venda')));
 
   const finCaranda = (await call('GET', '/api/admin/financeiro?situacao=todos', elvisCaranda)).data;
   assert.equal(finCaranda.empresa.nome, 'Caldos Caldin Carandá');
