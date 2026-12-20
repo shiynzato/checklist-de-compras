@@ -11,7 +11,7 @@ const { tempStatus, recordTemp, isValidDate } = require('./camara');
 const { loadFichas, createFicha, updateFicha, mergeFichaIngredients, setIfoodDiscount } = require('./fichas');
 const { loadProduction, upsertProduction, generateActions } = require('./producao');
 const { addDays } = require('./tasks');
-const { createEntry, updateEntry, editAuditText, listEntries, settleEntry, unsettleEntry, findPendingEntry, entryJson } = require('./financeiro');
+const { createEntry, updateEntry, editAuditText, listEntries, listPurchasesByDay, settleEntry, unsettleEntry, findPendingEntry, entryJson } = require('./financeiro');
 
 // compras e checklist: lançar e dar baixa. presenca: ler e marcar presença. tarefas: criar tarefa.
 const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro'];
@@ -541,6 +541,14 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
       titularidade: req.query.titularidade,
     });
     res.json({ hoje: data.hoje, totais: data.totais, contas: data.contas });
+  });
+
+  // Compras por data (a mesma lista da tela Compras por data, dentro do
+  // Financeiro): tudo que foi comprado no dia, PJ/PF separados, com total.
+  app.get('/api/v1/financeiro/compras-dia', apiKeyAuth, needFinanceiro, async (req, res) => {
+    res.json(await listPurchasesByDay(pool, req.integration.actor.companyId, {
+      date: req.query.data || req.query.date, today: todayISO(),
+    }));
   });
 
   // Lança uma conta (boleto etc.). Com "referencia", relançar a mesma conta não duplica.
