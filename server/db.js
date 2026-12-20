@@ -7,7 +7,7 @@ types.setTypeParser(1082, (v) => v);
 
 const { seedVersiculos } = require('./versiculos');
 const { seedCarandaCompany, seedCarandaCatalog } = require('./empresa-caranda');
-const { seedCardapioFichas } = require('./cardapio-fichas');
+const { seedCardapioFichas, seedCaldo1L } = require('./cardapio-fichas');
 
 const SCHEMA = `
 -- Banco da mensagem de bom dia: um versículo e uma mensagem de incentivo por dia (gravado ao iniciar)
@@ -617,6 +617,7 @@ async function migrate(pool) {
   // Produtos do cardápio iFood nas fichas técnicas das duas empresas, com
   // embalagem por porção no CMV (migração única, sem apagar ficha existente).
   await seedCardapioFichas(pool);
+  await seedCaldo1L(pool);
   await seedVersiculos(pool);
 }
 
