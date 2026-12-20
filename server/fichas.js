@@ -403,6 +403,101 @@ async function setIfoodDiscount(pool, companyId, pct, confirmed) {
   return { ifoodDescontoPct: Math.round(n * 100) / 100, ifoodDescontoConfirmado: !!confirmed };
 }
 
+
+// ---- Abastecer ficha guiado: os 5 pratos principais ----
+// Yakisoba Tradicional, Sobá Tradicional, caldo 500 ml, caldo 1 L e
+// dobradinha. A tela guiada mostra o que falta em cada um (quantidade,
+// rendimento, porção, preço WhatsApp, custo de embalagem) e salva sem
+// inventar número; CMV acima da meta vira alerta na Resultado e preços.
+const PRINCIPAIS = [
+  { chave: 'yakisoba', rotulo: 'Yakisoba Tradicional', nomes: ['yakisoba tradicional carne e frango', 'yakisoba tradicional'] },
+  { chave: 'soba', rotulo: 'Sobá Tradicional', nomes: ['soba tradicional'] },
+  { chave: 'caldo500', rotulo: 'Caldo 500 ml', nomes: ['nossos caldos (sabor a escolha)'] },
+  { chave: 'caldo1l', rotulo: 'Caldo 1 L', nomes: ['nossos caldos 1 l (sabor a escolha)'] },
+  { chave: 'dobradinha', rotulo: 'Dobradinha', nomes: ['dobradinha'] },
+];
+const normNome = (v) => String(v || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .toLowerCase().replace(/\s+/g, ' ').trim();
+
+function alertaCmv(p) {
+  const alertas = [];
+  for (const [canal, rotulo] of [['whatsapp', 'WhatsApp'], ['ifood', 'iFood']]) {
+    const c = p.canais && p.canais[canal];
+    if (c && c.cmvPct != null && c.cmvPct > (p.cmvTarget || 30)) {
+      alertas.push({
+        canal, rotulo, cmvPct: c.cmvPct, meta: p.cmvTarget || 30,
+        texto: `CMV ${rotulo} ${String(c.cmvPct).replace('.', ',')}% acima da meta de ${p.cmvTarget || 30}%`,
+      });
+    }
+  }
+  return alertas;
+}
+
+async function loadGuiado(pool, companyId) {
+  const data = await loadFichas(pool, companyId);
+  const principais = PRINCIPAIS.map((def) => {
+    const ficha = data.products.find((x) => def.nomes.includes(normNome(x.name))) || null;
+    return {
+      chave: def.chave, rotulo: def.rotulo,
+      ficha: ficha ? { ...ficha, alertasCmv: alertaCmv(ficha) } : null,
+      faltaFicha: !ficha,
+    };
+  });
+  // As embalagens usadas nas fichas (por porção), com custo atual ou falta.
+  const { rows: embs } = await pool.query(
+    `SELECT DISTINCT i.id, i.name, i.unit, i.cost, i.market_cost, i.cost_source, i.stock_qty
+       FROM product_ingredients pi
+       JOIN products p ON p.id = pi.product_id
+       JOIN items i ON i.id = pi.item_id
+      WHERE p.company_id = $1 AND p.active AND pi.per_portion AND i.active
+      ORDER BY i.name`,
+    [companyId]
+  );
+  const embalagens = embs.map((i) => ({
+    itemId: i.id, nome: i.name, unidade: i.unit,
+    custo: Number(i.cost || 0) > 0 ? Number(i.cost) : Number(i.market_cost || 0),
+    custoReal: Number(i.cost || 0),
+    custoEstimado: !(Number(i.cost) > 0) && Number(i.market_cost) > 0,
+    semCusto: !(Number(i.cost) > 0) && !(Number(i.market_cost) > 0),
+    custoOrigem: i.cost_source || '',
+    estoque: Number(i.stock_qty || 0),
+  }));
+  return {
+    principais,
+    embalagens,
+    resumo: {
+      principaisComFicha: principais.filter((x) => x.ficha).length,
+      principaisCompletos: principais.filter((x) => x.ficha && x.ficha.completa).length,
+      embalagensTotal: embalagens.length,
+      embalagensSemCusto: embalagens.filter((x) => x.semCusto).length,
+      alertasCmv: principais.reduce((n, x) => n + (x.ficha ? x.ficha.alertasCmv.length : 0), 0),
+    },
+    painelCmv: data.painelCmv,
+    units: data.units,
+    items: data.items,
+  };
+}
+
+// Custo unitário de uma embalagem informado pela administração (quando a
+// compra ainda não foi registrada em unidades). Fica marcado como ajuste
+// manual; a compra real registrada depois substitui pelo preço pago.
+async function setEmbalagemCusto(pool, companyId, itemId, custoRaw) {
+  const custo = Number(String(custoRaw ?? '').replace(',', '.'));
+  if (!Number.isFinite(custo) || custo < 0) throw httpError(400, 'Custo da embalagem inválido');
+  const { rows } = await pool.query(
+    `UPDATE items SET cost = $3::numeric,
+            cost_updated_at = CASE WHEN $3::numeric > 0 THEN now() ELSE cost_updated_at END,
+            cost_source = CASE WHEN $3::numeric > 0 THEN 'ajuste manual (embalagem)' ELSE cost_source END,
+            market_cost = CASE WHEN $3::numeric > 0 THEN 0 ELSE market_cost END,
+            market_cost_source = CASE WHEN $3::numeric > 0 THEN '' ELSE market_cost_source END,
+            market_cost_updated_at = CASE WHEN $3::numeric > 0 THEN NULL ELSE market_cost_updated_at END
+      WHERE id = $1 AND company_id = $2 AND active RETURNING id, name, unit, cost`,
+    [itemId, companyId, Math.round(custo * 10000) / 10000]
+  );
+  if (!rows[0]) throw httpError(404, 'Embalagem não encontrada');
+  return { itemId: rows[0].id, nome: rows[0].name, unidade: rows[0].unit, custo: Number(rows[0].cost) };
+}
+
 function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit }) {
   // Fichas e preços: quem tem a permissão de preços
   const manager = requirePerm('precos');
@@ -434,6 +529,36 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
       req.body.confirmado ?? req.body.ifoodDescontoConfirmado);
     await audit(req.user, 'cmv_config', `desconto iFood ${r.ifoodDescontoPct}%${r.ifoodDescontoConfirmado ? ' (confirmado)' : ' (hipótese)'}`);
     res.json({ ok: true, ...r });
+  });
+
+  // Abastecer guiado dos 5 pratos principais + custo das embalagens
+  app.get('/api/fichas/guiado', auth, manager, async (req, res) => {
+    requireCompany(req);
+    res.json(await loadGuiado(pool, req.user.companyId));
+  });
+
+  app.put('/api/admin/fichas/embalagens/:itemId/custo', auth, manager, async (req, res) => {
+    requireCompany(req);
+    const r = await setEmbalagemCusto(pool, req.user.companyId, req.params.itemId,
+      req.body.custo ?? req.body.custoUnitario ?? req.body.cost);
+    await audit(req.user, 'embalagem_custo', `${r.nome}: custo R$ ${r.custo.toFixed(4)}/${r.unidade}`);
+    res.json({ ok: true, embalagem: r });
+  });
+
+  // Salvar o abastecimento guiado de uma ficha: mescla quantidades,
+  // rendimento, porção e preços sem apagar o resto da ficha.
+  app.put('/api/admin/fichas/:id/guiado', auth, manager, async (req, res) => {
+    requireCompany(req);
+    const b = req.body || {};
+    const { name } = await mergeFichaIngredients(pool, req.user.companyId, req.params.id, {
+      ingredients: b.ingredients,
+      yieldQty: b.yieldQty, yieldUnit: b.yieldUnit,
+      portionQty: b.portionQty, portionUnit: b.portionUnit,
+      salePrice: b.salePrice, salePriceIfood: b.salePriceIfood,
+      cmvTarget: b.cmvTarget,
+    });
+    await audit(req.user, 'ficha_guiado', name);
+    res.json({ ok: true, guiado: await loadGuiado(pool, req.user.companyId) });
   });
 
   app.post('/api/admin/fichas', auth, manager, async (req, res) => {
@@ -493,4 +618,4 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
   });
 }
 
-module.exports = { registerFichaRoutes, loadFichas, createFicha, updateFicha, mergeFichaIngredients, validateFicha, setIfoodDiscount };
+module.exports = { registerFichaRoutes, loadFichas, loadGuiado, setEmbalagemCusto, alertaCmv, PRINCIPAIS, createFicha, updateFicha, mergeFichaIngredients, validateFicha, setIfoodDiscount };
