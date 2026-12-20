@@ -564,7 +564,8 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .prod-user { display: inline-flex; align-items: center; gap: 6px; font-size: .88rem; }
 
 /* Financeiro (administradores): totais e linhas de conta com botões fixos à direita */
-.fin-totais { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 6px; margin: 10px 0 4px; }
+.fin-totais { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 10px 0 4px; }
+@media (min-width: 640px) { .fin-totais { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .fin-total { padding: 10px; display: flex; flex-direction: column; gap: 1px; min-width: 0; overflow: hidden; }
 .fin-total span { font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); overflow-wrap: anywhere; }
 .fin-total b { font-size: clamp(.74rem, 3.2vw, .92rem); line-height: 1.2; letter-spacing: -.02em; white-space: nowrap; max-width: 100%; }
@@ -582,23 +583,36 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .fin-meta { margin-top: 0 !important; }
 
 /* Financeiro: abas PF/PJ em cima, blocos repetidos iguais e vencido em vermelho */
-.fin-abas { display: grid; grid-template-columns: 1fr 1fr .72fr; gap: 6px; margin: 12px 0 4px; }
+.fin-abas { display: grid; grid-template-columns: minmax(0, 1.18fr) minmax(0, 1.18fr) minmax(0, .82fr); gap: 6px; margin: 12px 0 4px; align-items: stretch; }
 .fin-aba {
-  min-height: 56px; border-radius: var(--radius-sm); border: 1px solid var(--line);
+  position: relative; overflow: hidden; width: 100%;
+  min-height: 72px; border-radius: var(--radius-sm); border: 1px solid var(--line);
   background: var(--card); color: var(--text); font: inherit; cursor: pointer;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
-  padding: 8px 6px; box-shadow: var(--shadow); min-width: 0;
+  /* espaço reservado em cima, igual nas três abas, para o selo de vencidas
+     ficar no canto dentro da própria aba, sem cobrir nem empurrar o título */
+  padding: 24px 4px 8px; box-shadow: var(--shadow); min-width: 0;
 }
-.fin-aba small { font-size: .72rem; color: var(--muted); font-weight: 600; white-space: nowrap; }
+.fin-aba small { font-size: .68rem; line-height: 1.2; color: var(--muted); font-weight: 600; text-align: center; overflow-wrap: anywhere; max-width: 100%; }
 .fin-aba.on { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: 0 4px 12px -4px rgba(234, 88, 12, .6); }
 .fin-aba.on small { color: rgba(255, 255, 255, .85); }
-.fin-aba-titulo { font-weight: 700; font-size: clamp(.78rem, 3.4vw, .95rem); line-height: 1.2; display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.fin-aba-titulo {
+  font-weight: 700; font-size: clamp(.74rem, 3.2vw, .9rem); line-height: 1.2;
+  display: block; text-align: center; max-width: 100%; overflow-wrap: break-word;
+}
 .fin-aba-vencidas {
-  background: #dc2626; color: #fff; font-size: .7rem; font-weight: 800;
-  padding: 1px 7px; border-radius: 999px; line-height: 1.5;
+  position: absolute; top: 6px; right: 6px;
+  background: #dc2626; color: #fff; font-size: .68rem; font-weight: 800;
+  padding: 1px 6px; border-radius: 999px; line-height: 1.5; white-space: nowrap;
 }
 .fin-aba.on .fin-aba-vencidas { background: #fff; color: #b91c1c; }
-.fin-filtros { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 8px; margin: 12px 0 4px; align-items: end; }
+.fin-filtros { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 12px 0 4px; align-items: end; }
+/* Mês em cima, largura toda; Data de e Data até lado a lado, iguais */
+.fin-filtros label:first-child { grid-column: 1 / -1; }
+@media (min-width: 640px) {
+  .fin-filtros { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .fin-filtros label:first-child { grid-column: auto; }
+}
 .fin-filtros label { display: flex; flex-direction: column; gap: 4px; font-size: .78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; min-width: 0; }
 .fin-filtros select, .fin-filtros input[type="date"] {
   font: inherit; font-size: .92rem; font-weight: 500; text-transform: none; letter-spacing: normal;
@@ -606,7 +620,8 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
   background: var(--card); color: var(--text); width: 100%; min-width: 0;
 }
 .fin-filtros select:focus, .fin-filtros input[type="date"]:focus { outline: none; box-shadow: var(--focus); border-color: var(--primary); }
-.fin-limpar { min-height: 44px; }
+.fin-limpar { min-height: 44px; grid-column: 1 / -1; }
+@media (min-width: 640px) { .fin-limpar { grid-column: auto; } }
 .fin-filtro-nota { font-size: .78rem; margin: 6px 0 0; }
 .fin-bloco-titulo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .fin-bloco-titulo b { font-size: clamp(.8rem, 3.6vw, .95rem); letter-spacing: -.02em; white-space: nowrap; }
