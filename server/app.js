@@ -28,6 +28,7 @@ const { registerNoticeRoutes } = require('./avisos');
 const { registerPresencaRoutes, readPhoto, cleanTime } = require('./presenca');
 const { registerCamaraRoutes } = require('./camara');
 const { registerFinanceiroRoutes } = require('./financeiro');
+const { registerVendasRoutes } = require('./vendas');
 const { createMailer } = require('./mailer');
 const { registerSenhaRoutes, cleanEmail } = require('./senha');
 const { UNITS } = require('./custos');
@@ -1076,6 +1077,7 @@ function createApp({ pool, mailer = createMailer() }) {
 
   // ---------- financeiro (somente administradores): contas a pagar e a receber ----------
   registerFinanceiroRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
+  registerVendasRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
 
   // ---------- recuperação de senha por e-mail ("Esqueci minha senha") ----------
   registerSenhaRoutes(app, { pool, auth, audit, mailer });
