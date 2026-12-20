@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.29.2',
+    date: '2026-12-19',
+    time: '22:14',
+    changes: [
+      'Marcar presença também pela integração (Muse): Elvis dita quem veio trabalhar e a presença do dia é registrada pelo nome, sem inventar horário de entrada/saída e sem alterar quem já estava marcado. Nome fora do cadastro não marca ninguém pela metade, e toda marcação fica nos Registros.',
+    ],
+  },
+  {
     version: '2.29.1',
     date: '2026-12-19',
     time: '18:25',
