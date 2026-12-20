@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.35.1',
+    date: '2026-12-20',
+    time: '14:52',
+    changes: [
+      'A lista de compras da Caldos Caldin Carandá passou a ser a mesma base atual da Brilhante: mesmos produtos e insumos, setores Cozinha e Recepção, grupos, mínimos, dias, unidades, categorias e frequências, para o Gustavo não começar do zero. Foi copiado só o cadastro do item: estoque atual zerado, sem custo, sem preço de mercado, sem histórico de preço, sem compra e sem pendente da Brilhante.',
+      'As fichas técnicas da Brilhante também foram copiadas para a Carandá só com o produto e os ingredientes. Quantidade de ingrediente, rendimento, porção, preço WhatsApp e preço iFood nascem em branco para Gustavo/Elvis abastecerem; a aba Resultado e preços mostra o que falta e só calcula custo, CMV e preço ideal quando a ficha estiver abastecida, sem inventar número.',
+      'Tudo continua separado por empresa: compra, estoque, preço, pendente, ficha, financeiro, boleto e relatório lançados na Carandá não aparecem na Brilhante, e vice-versa.',
+    ],
+  },
+  {
     version: '2.35.0',
     date: '2026-12-20',
     time: '14:50',
