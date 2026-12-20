@@ -114,7 +114,7 @@ async function loadProduction(pool, companyId, date, { withCosts = false, withUs
          FROM product_ingredients pi
          JOIN products p ON p.id = pi.product_id
          JOIN items i ON i.id = pi.item_id
-        WHERE p.company_id = $1 AND pi.product_id = ANY($2::text[])`,
+        WHERE p.company_id = $1 AND pi.product_id = ANY($2::text[]) AND NOT pi.per_portion`,
       [companyId, items.map((i) => i.productId)]
     );
     needs = explodeNeeds(items, ings);
