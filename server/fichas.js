@@ -38,7 +38,7 @@ async function loadFichas(pool, companyId) {
     [companyId]
   );
   const { rows: ings } = await pool.query(
-    `SELECT pi.product_id, pi.item_id, pi.quantity, pi.qty_num, pi.qty_unit,
+    `SELECT pi.product_id, pi.item_id, pi.quantity, pi.qty_num, pi.qty_unit, pi.per_portion,
             i.name, i.sector, i.minimum, i.unit AS item_unit, i.cost AS item_cost,
             i.cost_updated_at, i.cost_source, i.market_cost, i.market_cost_source, i.market_cost_updated_at,
             c.status, c.bought, c.confirmed_at,
@@ -73,6 +73,9 @@ async function loadFichas(pool, companyId) {
         return {
           itemId: r.item_id,
           name: r.name,
+          // Embalagem por porção: entra no custo de cada pote, fora da receita
+          perPortion: !!r.per_portion,
+          embalagem: !!r.per_portion,
           sector: r.sector,
           minimum: r.minimum,
           quantity: qtyNum > 0 ? `${qtyNum} ${r.qty_unit}` : r.quantity,
@@ -103,7 +106,15 @@ async function loadFichas(pool, companyId) {
           } : null,
         };
       });
-      const econ = productEconomics(
+      // Receita rende várias porções; embalagem é por porção (1 pote, 1 tampa,
+      // 1 sacola...). Custo por pote = receita/porções + embalagem da porção.
+      const receita = ingredients.filter((x) => !x.perPortion);
+      const embalagens = ingredients.filter((x) => x.perPortion);
+      const custoEmbalagemPorPorcao = embalagens.length
+        && embalagens.every((x) => x.cost != null && !x.semCusto)
+        ? Math.round(embalagens.reduce((sum, x) => sum + x.cost, 0) * 100) / 100
+        : null;
+      const econReceita = productEconomics(
         {
           yieldQty: Number(p.yield_qty || 0),
           yieldUnit: p.yield_unit,
@@ -112,13 +123,18 @@ async function loadFichas(pool, companyId) {
           cmvTarget: Number(p.cmv_target || 30),
           salePrice: Number(p.sale_price || 0),
         },
-        ingredients.map((x) => x.cost)
+        receita.map((x) => x.cost)
       );
+      const econ = { ...econReceita, custoEmbalagemPorPorcao, embalagemPorPorcao: custoEmbalagemPorPorcao };
       // O que falta abastecer nesta ficha (sem inventar dado: só sinaliza)
       const faltas = [];
       for (const x of ingredients) {
-        if (x.semQuantidade) faltas.push(`ingrediente sem quantidade: ${x.name}`);
-        if (x.semCusto) faltas.push(`ingrediente sem custo (sem compra nem preço de mercado): ${x.name}`);
+        if (x.semQuantidade) faltas.push(x.perPortion
+          ? `embalagem sem quantidade por porção: ${x.name}`
+          : `ingrediente sem quantidade: ${x.name}`);
+        if (x.semCusto) faltas.push(x.perPortion
+          ? `embalagem sem custo (sem compra registrada): ${x.name}`
+          : `ingrediente sem custo (sem compra nem preço de mercado): ${x.name}`);
         if (x.unidadeIncompativel) faltas.push(`unidade incompatível: ${x.name} (${x.qtyUnit} x ${x.itemUnit})`);
       }
       if (!(Number(p.yield_qty) > 0)) faltas.push('sem rendimento da receita');
@@ -132,9 +148,27 @@ async function loadFichas(pool, companyId) {
       const custoConfiavel = ingredients.length > 0
         && ingredients.every((x) => !x.semQuantidade && !x.semCusto && !x.unidadeIncompativel && x.cost != null)
         && Number(p.yield_qty) > 0 && Number(p.portion_qty) > 0
-        && econ.costPerPortion != null;
+        && econ.costPerPortion != null
+        && (embalagens.length === 0 || custoEmbalagemPorPorcao != null);
+      // Custo final por pote já com a embalagem; CMV/ideal/margem recalculam dele
+      const custoFinalPorPorcao = custoConfiavel
+        ? Math.round((econ.costPerPortion + (custoEmbalagemPorPorcao || 0)) * 100) / 100
+        : null;
       const economics = custoConfiavel
-        ? { ...econ, custoCompleto: true }
+        ? {
+          ...econ, custoCompleto: true, costPerPortion: custoFinalPorPorcao,
+          custoReceitaPorPorcao: econ.costPerPortion,
+          suggestedPrice: Math.round((custoFinalPorPorcao / (Number(p.cmv_target || 30) / 100)) * 100) / 100,
+          precoIdeal: Math.round((custoFinalPorPorcao / (Number(p.cmv_target || 30) / 100)) * 100) / 100,
+          cmvNow: Number(p.sale_price) > 0
+            ? Math.round((custoFinalPorPorcao / Number(p.sale_price)) * 1000) / 10 : null,
+          marginNow: Number(p.sale_price) > 0
+            ? Math.round((Number(p.sale_price) - custoFinalPorPorcao) * 100) / 100 : null,
+          status: Number(p.sale_price) > 0
+            ? ((custoFinalPorPorcao / Number(p.sale_price)) * 100 <= Number(p.cmv_target || 30) ? 'bom'
+              : (custoFinalPorPorcao / Number(p.sale_price)) * 100 <= Number(p.cmv_target || 30) + 10 ? 'atenção' : 'alto')
+            : 'sem preço',
+        }
         : {
           ...econ, custoCompleto: false, costPerPortion: null, suggestedPrice: null,
           precoIdeal: null, cmvNow: null, marginNow: null, status: 'incompleta',
@@ -162,12 +196,12 @@ async function loadFichas(pool, companyId) {
         // leitura, para todas as fichas que usam o insumo, sem clique de confirmação.
         canais: {
           whatsapp: channelEconomics({
-            costPerPortion: custoConfiavel ? econ.costPerPortion : null,
+            costPerPortion: custoFinalPorPorcao,
             price: Number(p.sale_price || 0), discountPct: 0, cmvTarget: Number(p.cmv_target || 30),
           }),
           ifood: {
             ...channelEconomics({
-              costPerPortion: custoConfiavel ? econ.costPerPortion : null,
+              costPerPortion: custoFinalPorPorcao,
               price: Number(p.sale_price_ifood || 0), discountPct: ifoodDescontoPct, cmvTarget: Number(p.cmv_target || 30),
             }),
             descontoConfirmado: ifoodDescontoConfirmado,
@@ -210,6 +244,7 @@ function cleanIngredients(list) {
       qtyNum: Number(x.qtyNum) || 0,
       qtyUnit: String(x.qtyUnit || '').trim(),
       quantity: String(x.quantity || '').trim().slice(0, 80),
+      perPortion: !!(x.perPortion || x.embalagem || x.porPorcao),
     });
   }
   return out;
@@ -273,9 +308,9 @@ async function saveIngredients(client, productId, ingredients) {
   for (const x of ingredients) {
     const shown = x.qtyNum > 0 ? `${x.qtyNum} ${x.qtyUnit}` : x.quantity;
     await client.query(
-      `INSERT INTO product_ingredients (id, product_id, item_id, quantity, sort_order, qty_num, qty_unit)
-       VALUES ($1,$2,$3,$4,$5,$6,$7)`,
-      [newId(), productId, x.itemId, shown, order++, x.qtyNum, x.qtyUnit]
+      `INSERT INTO product_ingredients (id, product_id, item_id, quantity, sort_order, qty_num, qty_unit, per_portion)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
+      [newId(), productId, x.itemId, shown, order++, x.qtyNum, x.qtyUnit, !!x.perPortion]
     );
   }
 }
@@ -335,10 +370,10 @@ async function mergeFichaIngredients(pool, companyId, id, body) {
   if (!rows[0]) throw httpError(404, 'Ficha não encontrada');
   const atual = rows[0];
   const { rows: ings } = await pool.query(
-    'SELECT item_id, quantity, qty_num, qty_unit FROM product_ingredients WHERE product_id = $1 ORDER BY sort_order', [id]
+    'SELECT item_id, quantity, qty_num, qty_unit, per_portion FROM product_ingredients WHERE product_id = $1 ORDER BY sort_order', [id]
   );
   const byItem = new Map(ings.map((r) => [r.item_id, {
-    itemId: r.item_id, qtyNum: Number(r.qty_num || 0), qtyUnit: r.qty_unit, quantity: r.quantity,
+    itemId: r.item_id, qtyNum: Number(r.qty_num || 0), qtyUnit: r.qty_unit, quantity: r.quantity, perPortion: !!r.per_portion,
   }]));
   for (const x of cleanIngredients(body.ingredients)) byItem.set(x.itemId, x);
   for (const itemId of body.removeItemIds || []) byItem.delete(String(itemId));
