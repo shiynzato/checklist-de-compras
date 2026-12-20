@@ -6,6 +6,7 @@ const crypto = require('crypto');
 const { SECTOR_KEYS, PURCHASE_CAT_KEYS, ALL_DAYS } = require('./constants');
 const { UNITS, convert } = require('./custos');
 const { createEntry, parseOwner } = require('./financeiro');
+const { checkPackagingCap } = require('./embalagem');
 
 function httpErr(status, msg) { const e = new Error(msg); e.status = status; return e; }
 
@@ -161,6 +162,11 @@ async function registerPurchase(pool, { companyId, actorId, body, today }) {
     const date = /^\d{4}-\d{2}-\d{2}$/.test(body.data || '') ? body.data : today;
     const unit = UNITS.includes(body.unidade || body.unit) ? (body.unidade || body.unit) : item.unit;
     const stockMin = parseNum(body.estoqueMinimo ?? body.stockMin);
+    // Trava de embalagem: acima do teto semanal, só registra com aprovação
+    // de administrador explícita; a checagem é antes de mexer em estoque/custo.
+    const embalagemTrava = await checkPackagingCap(client, {
+      companyId, item, body, total: total == null ? null : round4(total), date,
+    });
 
     const custoOrigem = unitPrice != null && unitPrice > 0
       ? `compra ${date}${supplier ? ` · ${supplier}` : ''}` : null;
@@ -242,7 +248,7 @@ async function registerPurchase(pool, { companyId, actorId, body, today }) {
       fichasAfetadas: fichas.map((f) => f.name),
       precoUnitario: unitPrice == null ? null : round4(unitPrice),
       precoTotal: total == null ? null : round4(total), fornecedor: supplier,
-      data: date, baixaNoPedido: baixas.length > 0, contaAPagar, titularidade: owner,
+      data: date, baixaNoPedido: baixas.length > 0, contaAPagar, titularidade: owner, embalagemTrava,
     };
   } catch (e) {
     await client.query('ROLLBACK').catch(() => {});
