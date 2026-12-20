@@ -2282,3 +2282,29 @@ test('recuperação de senha: pedido pelo e-mail, token vencido e troca do próp
   const meAfter = await call('GET', '/api/me', me);
   assert.equal(meAfter.data.user.email, 'novo@exemplo.com');
 });
+
+test('mensagem de acesso: botão nos usuários monta texto pronto sem senha, com copiar/WhatsApp', async () => {
+  const fs = require('fs');
+  const path = require('path');
+  const appJs = fs.readFileSync(path.join(__dirname, '..', 'public', 'app.js'), 'utf8');
+  // Botão por usuário na aba Usuários (aba que só administrador tem)
+  assert.match(appJs, /data-act="accessMsg"/);
+  assert.match(appJs, /Mensagem de acesso/);
+  assert.match(appJs, /if \(user\.role === 'admin'\) \{[^}]*\['users', 'Usuários'/s, 'aba Usuários só para administrador');
+  // Texto pronto: link, empresa, usuário, instalar na tela de início e esqueci a senha
+  assert.match(appJs, /https:\/\/checklist-compras\.onrender\.com/);
+  assert.match(appJs, /Em Empresa, selecione:/);
+  assert.match(appJs, /Em Usuário, digite:/);
+  assert.match(appJs, /Adicionar à Tela de Início/);
+  assert.match(appJs, /Instalar app/);
+  assert.match(appJs, /Esqueceu a senha\?/);
+  // Nunca inclui a senha da pessoa na mensagem
+  const fn = appJs.slice(appJs.indexOf('function accessMessage'), appJs.indexOf('function openAccessModal'));
+  assert.ok(!/u\.password|passwordHash|senha:/.test(fn), 'mensagem não leva a senha');
+  assert.match(fn, /não vai nesta mensagem/);
+  // Copiar, compartilhar e WhatsApp com texto pronto; sem celular, só copiar/compartilhar
+  assert.match(appJs, /copyAccessMsg/);
+  assert.match(appJs, /shareAccessMsg/);
+  assert.match(appJs, /wa\.me\/\$\{full\}\?text=\$\{encodeURIComponent\(S\.accessMsg\.text\)\}/);
+  assert.match(appJs, /Sem celular cadastrado: copie ou compartilhe/);
+});
