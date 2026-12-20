@@ -49,6 +49,7 @@ function productEconomics(p, ingredientCosts) {
     total: round2(total),
     costPerPortion: costPerPortion == null ? null : round2(costPerPortion),
     suggestedPrice: suggested == null ? null : round2(suggested),
+    precoIdeal: suggested == null ? null : round2(suggested),
     salePrice: round2(price),
     cmvNow: cmvNow == null ? null : round1(cmvNow),
     cmvTarget: target,
@@ -67,22 +68,33 @@ function channelEconomics({ costPerPortion, price, discountPct = 0, cmvTarget = 
   const preco = Number(price) || 0;
   const desconto = Math.min(90, Math.max(0, Number(discountPct) || 0));
   const liquido = preco > 0 ? preco * (1 - desconto / 100) : null;
+  const target = Number(cmvTarget) > 0 ? Number(cmvTarget) : 30;
+  // Preço ideal de prateleira para bater a meta de CMV sobre a receita líquida do canal:
+  // WhatsApp (sem desconto): custo / meta. iFood: custo / meta / (1 - desconto total).
+  // Com custo conhecido, o ideal existe mesmo sem preço de venda cadastrado;
+  // sem custo confiável (ficha incompleta) não inventa: fica null.
+  const precoIdeal = costPerPortion == null
+    ? null
+    : round2(costPerPortion / (target / 100) / (1 - desconto / 100));
   if (costPerPortion == null || !(preco > 0) || !(liquido > 0)) {
     return {
-      preco: round2(preco), descontoPct: desconto,
+      preco: round2(preco), descontoPct: desconto, cmvTarget: target,
       receitaLiquida: liquido == null ? null : round2(liquido),
       custo: costPerPortion == null ? null : round2(costPerPortion),
       cmvPct: null, margem: null, margemPct: null,
-      situacao: !(preco > 0) ? 'sem preço' : 'incompleta',
+      precoIdeal, diferencaParaIdeal: null,
+      situacao: costPerPortion == null ? 'incompleta' : 'sem preço',
     };
   }
   const cmvPct = (costPerPortion / liquido) * 100;
   const margem = liquido - costPerPortion;
-  const target = Number(cmvTarget) > 0 ? Number(cmvTarget) : 30;
   return {
-    preco: round2(preco), descontoPct: desconto, receitaLiquida: round2(liquido),
+    preco: round2(preco), descontoPct: desconto, cmvTarget: target, receitaLiquida: round2(liquido),
     custo: round2(costPerPortion), cmvPct: round1(cmvPct),
     margem: round2(margem), margemPct: round1((margem / liquido) * 100),
+    precoIdeal,
+    // Positivo: preço atual acima do ideal (folga). Negativo: falta subir esse tanto.
+    diferencaParaIdeal: round2(preco - precoIdeal),
     situacao: cmvPct <= target ? 'bom' : cmvPct <= target + 10 ? 'atenção' : 'alto',
   };
 }
