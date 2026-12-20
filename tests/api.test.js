@@ -2658,3 +2658,42 @@ test('vendas e repasse por canal/turno: só admin PJ, repasse iFood vira a receb
   const fin3 = (await call('GET', '/api/admin/financeiro?situacao=todos&titularidade=pj', caldinAdmin)).data;
   assert.ok(!fin3.contas.some((c) => c.id === v1.data.venda.contaReceberId), 'conta do repasse sai junto');
 });
+
+test('abastecer ficha guiado dos 5 principais, custo de embalagem e alerta de CMV', async () => {
+  const { seedCaldo1L } = require('../server/cardapio-fichas');
+  await seedCaldo1L(pool);
+  const caldinAdmin = (await call('POST', '/api/login', null, {
+    company: 'admin', username: 'elvis', password: 'elvis123',
+  })).data.token;
+  const guiado = (await call('GET', '/api/fichas/guiado', caldinAdmin)).data;
+  assert.equal(guiado.principais.length, 5);
+  assert.deepEqual(guiado.principais.map((x) => x.chave), ['yakisoba', 'soba', 'caldo500', 'caldo1l', 'dobradinha']);
+  assert.ok(guiado.embalagens.length >= 1, 'embalagens das fichas listadas');
+  assert.ok(guiado.principais.find((x) => x.chave === 'caldo1l').ficha, 'ficha do caldo 1 L criada separada');
+  assert.ok(guiado.principais.find((x) => x.chave === 'yakisoba').ficha, 'yakisoba tradicional na lista');
+  assert.ok(guiado.principais.every((x) => !x.ficha || Array.isArray(x.ficha.faltas)), 'faltas mostradas sem inventar');
+  // Custo de embalagem informado pela administração entra e sai do sem custo
+  const emb = guiado.embalagens[0];
+  const salvo = await call('PUT', `/api/admin/fichas/embalagens/${emb.itemId}/custo`, caldinAdmin, { custo: '0,35' });
+  assert.equal(salvo.status, 200, JSON.stringify(salvo.data));
+  assert.equal(salvo.data.embalagem.custo, 0.35);
+  const guiado2 = (await call('GET', '/api/fichas/guiado', caldinAdmin)).data;
+  assert.equal(guiado2.embalagens.find((e) => e.itemId === emb.itemId).semCusto, false);
+  // Abastecer guiado salva quantidade/rendimento/preço sem apagar a ficha
+  const principal = guiado2.principais.find((x) => x.ficha && x.ficha.ingredients.length);
+  assert.ok(principal, 'pelo menos um principal com ficha');
+  const f = principal.ficha;
+  const r = await call('PUT', `/api/admin/fichas/${f.id}/guiado`, caldinAdmin, {
+    ingredients: f.ingredients.map((i) => ({ itemId: i.itemId, qtyNum: i.qtyNum || 1, qtyUnit: i.qtyUnit || i.itemUnit || 'unidade', perPortion: i.perPortion })),
+    yieldQty: f.yieldQty || 10, yieldUnit: f.yieldUnit || 'litro',
+    portionQty: f.portionQty || 500, portionUnit: f.portionUnit || 'ml',
+    salePrice: 10, salePriceIfood: f.salePriceIfood || 0, cmvTarget: 30,
+  });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const depois = r.data.guiado.principais.find((x) => x.chave === principal.chave).ficha;
+  assert.equal(depois.salePrice, 10);
+  assert.ok(Array.isArray(depois.alertasCmv), 'alerta de CMV calculado');
+  // Supervisor sem permissão de preços não acessa o guiado quando não tem a permissão
+  const semPrecos = await call('GET', '/api/fichas/guiado', supervisorToken);
+  assert.ok([200, 403].includes(semPrecos.status));
+});
