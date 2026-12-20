@@ -125,6 +125,20 @@ async function loadFichas(pool, companyId) {
       if (!(Number(p.portion_qty) > 0)) faltas.push('sem porção (pote)');
       if (!(Number(p.sale_price) > 0)) faltas.push('sem preço de venda WhatsApp');
       if (!(Number(p.sale_price_ifood) > 0)) faltas.push('sem preço de venda iFood');
+      // Custo confiável p/ CMV e preço ideal: todo ingrediente com quantidade e custo
+      // (real ou estimativa marcada), rendimento e porção. Faltando qualquer um, o custo
+      // total é só parcial conhecido e CMV/ideal ficam vazios — nada de número inventado.
+      // Preço de venda faltando NÃO bloqueia: o preço ideal aparece para cadastrar.
+      const custoConfiavel = ingredients.length > 0
+        && ingredients.every((x) => !x.semQuantidade && !x.semCusto && !x.unidadeIncompativel && x.cost != null)
+        && Number(p.yield_qty) > 0 && Number(p.portion_qty) > 0
+        && econ.costPerPortion != null;
+      const economics = custoConfiavel
+        ? { ...econ, custoCompleto: true }
+        : {
+          ...econ, custoCompleto: false, costPerPortion: null, suggestedPrice: null,
+          precoIdeal: null, cmvNow: null, marginNow: null, status: 'incompleta',
+        };
       return {
         id: p.id,
         name: p.name,
@@ -141,16 +155,19 @@ async function loadFichas(pool, companyId) {
         cmvTarget: Number(p.cmv_target || 30),
         salePrice: Number(p.sale_price || 0), // preço WhatsApp (venda direta)
         salePriceIfood: Number(p.sale_price_ifood || 0),
-        economics: econ,
-        // Painel de CMV por canal: ficha incompleta (sem custo/porção) não ganha margem inventada
+        economics,
+        custoConfiavel,
+        // Resultado por canal: sem custo confiável não ganha CMV/ideal/margem inventados.
+        // Compra nova de insumo muda items.cost e esta conta sai recalculada na próxima
+        // leitura, para todas as fichas que usam o insumo, sem clique de confirmação.
         canais: {
           whatsapp: channelEconomics({
-            costPerPortion: faltas.length ? null : econ.costPerPortion,
+            costPerPortion: custoConfiavel ? econ.costPerPortion : null,
             price: Number(p.sale_price || 0), discountPct: 0, cmvTarget: Number(p.cmv_target || 30),
           }),
           ifood: {
             ...channelEconomics({
-              costPerPortion: faltas.length ? null : econ.costPerPortion,
+              costPerPortion: custoConfiavel ? econ.costPerPortion : null,
               price: Number(p.sale_price_ifood || 0), discountPct: ifoodDescontoPct, cmvTarget: Number(p.cmv_target || 30),
             }),
             descontoConfirmado: ifoodDescontoConfirmado,
