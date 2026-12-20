@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.39.0',
+    date: '2026-12-20',
+    time: '15:30',
+    changes: [
+      'Vendas e repasse por canal, turno e empresa, dentro do Financeiro na aba Pessoa Jurídica, só para administradores: registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta), com pedidos e ticket médio, nas duas empresas separadas. É fase de relatórios: medir e enxergar, sem mudar preço de nada.',
+      'Venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ no Financeiro, uma só por venda, sem duplicar; editar o líquido atualiza a mesma conta ainda não recebida. Sem repasse informado, o líquido aparece como estimativa pela hipótese de desconto de 23%, marcada, sem virar conta a receber.',
+      'Fechamento do dia simples: conferir as vendas do dia e tocar em Fechar o dia; dá para reabrir e corrigir. Vendas são só da loja (PJ) e nunca aparecem na aba Pessoa Física.',
+    ],
+  },
+  {
     version: '2.38.0',
     date: '2026-12-20',
     time: '15:20',
