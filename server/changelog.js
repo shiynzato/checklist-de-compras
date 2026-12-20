@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.30.0',
+    date: '2026-12-19',
+    time: '23:52',
+    changes: [
+      'Financeiro reorganizado em duas abas em cima: Pessoa Física (PF Elvis) e Pessoa Jurídica (PJ Caldos Caldin), com a aba Duvidoso ao lado para o que ainda não foi classificado. Dentro de cada aba a tela se repete igual: totais da aba, filtro por mês, filtro por data (de/até) e busca, Contas a pagar, Contas a receber e, abaixo, Vencidos e atrasados e Pagos e recebidos — cada bloco com quantidade e total sempre no mesmo lugar.',
+      'Conta vencida/atrasada identificada em vermelho de forma clara nas duas abas: fundo vermelho claro, barra vermelha na lateral, selo ⚠ VENCIDO com os dias de atraso, valor e vencimento em vermelho. A aba PF/PJ também mostra um selo vermelho com quantas contas vencidas há nela, mesmo sem abrir.',
+      'Conta nova já nasce na titularidade da aba aberta. Nenhum valor nem classificação foi alterado; continua só para administradores (Elvis e Anney).',
+    ],
+  },
+  {
     version: '2.29.2',
     date: '2026-12-19',
     time: '22:14',
