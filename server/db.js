@@ -6,7 +6,7 @@ const { Pool, types } = require('pg');
 types.setTypeParser(1082, (v) => v);
 
 const { seedVersiculos } = require('./versiculos');
-const { seedCarandaCompany } = require('./empresa-caranda');
+const { seedCarandaCompany, seedCarandaCatalog } = require('./empresa-caranda');
 
 const SCHEMA = `
 -- Banco da mensagem de bom dia: um versículo e uma mensagem de incentivo por dia (gravado ao iniciar)
@@ -576,6 +576,7 @@ async function migrate(pool) {
   // com Gustavo, Elvis e Anney administradores. Sem a empresa 1 no banco
   // (ex.: instalação nova/teste), nada é criado.
   await seedCarandaCompany(pool);
+  await seedCarandaCatalog(pool);
   await seedVersiculos(pool);
 }
 
