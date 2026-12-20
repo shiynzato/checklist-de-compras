@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.31.0',
+    date: '2026-12-20',
+    time: '00:46',
+    changes: [
+      'Financeiro em abas de formulário: na aba Pessoa Jurídica a visualização é somente das coisas da PJ; mudando para a aba Pessoa Física muda tudo, com o mesmo estilo, só com as coisas pessoais (Duvidoso na aba dele, sem misturar).',
+      'Data inicial e data final já vêm preenchidas com hoje, com botão Filtrar (e botão Hoje para voltar): ao filtrar, lista todos os pagamentos efetuados e recebimentos do período, com o total gasto e o total recebido bem visíveis — dá para ver o que já foi pago hoje e quanto foi. Trocar as datas sem tocar em Filtrar não muda a lista, e a tela avisa para filtrar.',
+      'Contas a pagar, Contas a receber e Vencidos e atrasados (em vermelho) continuam mostrando as contas em aberto da aba, com filtro por mês e busca; o período de datas não esconde conta em aberto. Nenhum valor nem classificação foi alterado; continua só para administradores (Elvis e Anney).',
+    ],
+  },
+  {
     version: '2.30.1',
     date: '2026-12-19',
     time: '23:59',
