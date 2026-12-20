@@ -22,6 +22,19 @@ function parseOwner(v) {
 
 function httpErr(status, msg) { const e = new Error(msg); e.status = status; return e; }
 
+function formatCnpj(value) {
+  const d = String(value || '').replace(/\D/g, '');
+  return d.length === 14 ? `${d.slice(0, 2)}.${d.slice(2, 5)}.${d.slice(5, 8)}/${d.slice(8, 12)}-${d.slice(12)}` : '';
+}
+
+// Identidade da empresa dona deste financeiro: boletos, contas e relatórios
+// lançados aqui pertencem a esta empresa e ao CNPJ cadastrado nela.
+async function companyInfo(db, companyId) {
+  const { rows } = await db.query('SELECT name, slug, cnpj FROM companies WHERE id = $1', [companyId]);
+  const c = rows[0] || {};
+  return { nome: c.name || '', codigo: c.slug || '', cnpj: c.cnpj || '', cnpjFormatado: formatCnpj(c.cnpj) };
+}
+
 // Aceita número, "1.234,56", "R$ 685,84"
 function parseMoney(v) {
   if (v == null || v === '') return null;
@@ -297,7 +310,7 @@ async function listEntries(db, companyId, { today, tipo, situacao, busca, mes, t
   if (mes && /^\d{4}-\d{2}$/.test(mes)) list = list.filter((e) => (e.vencimento || '').startsWith(mes));
   const q = String(busca || '').trim().toLowerCase();
   if (q) list = list.filter((e) => `${e.descricao} ${e.contraparte}`.toLowerCase().includes(q));
-  return { contas: list, totais, hoje: today };
+  return { empresa: await companyInfo(db, companyId), contas: list, totais, hoje: today };
 }
 
 // Compras por data (dentro do Financeiro, só administradores): tudo que foi
@@ -402,6 +415,7 @@ async function listPurchasesByDay(db, companyId, { date, today } = {}) {
     }];
   }));
   return {
+    empresa: await companyInfo(db, companyId),
     data: dia,
     hoje: today,
     compras,
