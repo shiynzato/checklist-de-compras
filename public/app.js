@@ -96,7 +96,8 @@ const S = {
   taskRange: { from: `${todayISO().slice(0, 8)}01`, to: todayISO(), filter: 'todas' }, // relatório: tarefas do período
   taskReport: null,
   fichas: null, // fichas técnicas e itens disponíveis
-  fichaView: 'fichas', // fichas | producao
+  fichaView: 'fichas', // fichas | guiado | painel | producao
+  guiado: null, // abastecer guiado dos 5 pratos principais + embalagens
   producao: null, // produção planejada do dia escolhido
   prodDate: null, // data da produção (padrão: amanhã)
   notices: null, // gestor: avisos e quem leu
@@ -260,6 +261,9 @@ async function loadTab(tab = S.tab) {
       break;
     case 'fichas':
       S.fichas = await api('GET', '/api/fichas');
+      if (S.fichaView === 'guiado' && hasPerm('precos')) {
+        S.guiado = await api('GET', '/api/fichas/guiado');
+      }
       if (S.fichaView === 'producao') {
         if (!S.prodDate) S.prodDate = shiftDate(todayISO(), 1);
         S.producao = await api('GET', `/api/producao?date=${S.prodDate}`);
@@ -2773,13 +2777,15 @@ Object.assign(ACTION_LABELS, {
   ficha_editada: 'Editou ficha técnica',
   ficha_excluida: 'Excluiu ficha técnica',
   ficha_produzir: 'Mandou produzir (ficha técnica)',
+  ficha_guiado: 'Abasteceu ficha (guiado 5 principais)',
+  embalagem_custo: 'Informou custo de embalagem',
   producao_montada: 'Montou a produção planejada',
   producao_excluida: 'Excluiu a produção planejada',
   producao_acoes: 'Gerou tarefas/compras das faltas da produção',
 });
 
 function fichaSeg() {
-  const opts = [['fichas', 'Fichas técnicas'], ['painel', 'Resultado e preços'], ['producao', 'Produção de amanhã']];
+  const opts = [['fichas', 'Fichas técnicas'], ['guiado', 'Abastecer 5 principais'], ['painel', 'Resultado e preços'], ['producao', 'Produção de amanhã']];
   return `<div class="seg">${opts.map(([k, l]) =>
     `<button class="${S.fichaView === k ? 'on' : ''}" data-act="fichaView" data-key="${k}">${l}</button>`).join('')}</div>`;
 }
@@ -2845,6 +2851,11 @@ function viewPainelCmv() {
     <div class="card pad">
       <div class="name">${esc(p.name)} ${p.completa ? '<span class="tag green">✓ completa</span>' : `<span class="tag orange">⚠ incompleta · ${p.faltas.length} falta(s)</span>`}${p.temEstimativa ? ' <span class="tag estimativa">custo com estimativa de mercado</span>' : ''}</div>
       <div class="min">custo da receita ${p.economics ? (p.temEstimativa ? `<span class="estimativa">${money(p.economics.total)}</span>` : money(p.economics.total)) : '—'}${p.economics && !p.economics.custoCompleto ? ' (parcial conhecido)' : ''} · embalagem por pote ${p.economics && p.economics.custoEmbalagemPorPorcao != null ? money(p.economics.custoEmbalagemPorPorcao) : 'sem custo'} · custo por pote ${p.economics && p.economics.costPerPortion != null ? (p.temEstimativa ? `<span class="estimativa">${money(p.economics.costPerPortion)}</span>` : money(p.economics.costPerPortion)) : '—'} · meta CMV ${p.cmvTarget}%</div>
+      ${['whatsapp', 'ifood'].map((canal) => {
+        const c = p.canais && p.canais[canal];
+        return c && c.cmvPct != null && c.cmvPct > (p.cmvTarget || 30)
+          ? `<div class="min"><span class="tag red">⚠ CMV ${canal === 'ifood' ? 'iFood' : 'WhatsApp'} ${String(c.cmvPct).replace('.', ',')}% acima da meta de ${p.cmvTarget || 30}%</span></div>` : '';
+      }).join('')}
       ${p.completa ? '' : `<div class="min">Sem margem inventada — falta: ${p.faltas.map(esc).join(' · ')}</div>`}
       ${p.temEstimativa ? `<div class="min">⚠ CMV/margem com preço médio de mercado (estimativa) em: ${p.ingredientesEstimados.map(esc).join(', ')}. A compra real substitui automaticamente.</div>` : ''}
       ${cmvComparativo(p)}
@@ -2854,9 +2865,52 @@ function viewPainelCmv() {
   `;
 }
 
+function viewGuiado() {
+  if (!hasPerm('precos')) return '<div class="card pad center">Abastecer ficha guiado só para quem tem a permissão de preços.</div>';
+  const d = S.guiado;
+  if (!d) return '<p class="muted pad">Carregando os 5 pratos principais…</p>';
+  const r = d.resumo;
+  return `
+  <div class="row-between pad-top"><h2>Abastecer os 5 pratos principais</h2></div>
+  <p class="muted">Yakisoba Tradicional, Sobá Tradicional, caldo 500 ml, caldo 1 L e dobradinha. Preencha quantidade de cada ingrediente, rendimento, porção e preço WhatsApp; o custo das embalagens entra logo abaixo. Sem número inventado: o que falta fica marcado, e CMV acima da meta de 30% vira alerta aqui e em Resultado e preços.</p>
+  <div class="card pad">
+    <div class="name">${r.principaisCompletos} de 5 prato(s) completo(s)${r.alertasCmv ? ` · <span class="tag red">⚠ ${r.alertasCmv} alerta(s) de CMV acima da meta</span>` : ''}</div>
+    <div class="min">Embalagens usadas nas fichas: ${r.embalagensTotal} · sem custo: ${r.embalagensSemCusto}. Custo de embalagem vem da compra registrada em unidades ou do valor informado abaixo; compra real depois substitui.</div>
+  </div>
+  ${d.principais.map((x) => {
+    const f = x.ficha;
+    if (!f) return `<div class="card pad"><div class="name">${esc(x.rotulo)} <span class="tag red">ficha não encontrada</span></div><div class="min">Cadastre a ficha deste prato em Fichas técnicas para abastecer aqui.</div></div>`;
+    return `
+    <div class="card pad">
+      <div class="name">${esc(x.rotulo)} — ${esc(f.name)} ${f.completa ? '<span class="tag green">✓ completa</span>' : `<span class="tag orange">⚠ ${f.faltas.length} falta(s)</span>`}</div>
+      ${(f.alertasCmv || []).map((a) => `<div class="min"><span class="tag red">⚠ ${esc(a.texto)}</span></div>`).join('')}
+      <div class="min">${f.yieldQty ? `rende ${f.yieldQty} ${esc(f.yieldUnit)}` : 'sem rendimento'}${f.portionQty ? ` · porção ${f.portionQty} ${esc(f.portionUnit)}` : ' · sem porção'} · WhatsApp ${f.salePrice ? money(f.salePrice) : 'a confirmar'} · iFood ${f.salePriceIfood ? money(f.salePriceIfood) : 'a confirmar'}${f.economics && f.economics.costPerPortion != null ? ` · custo por pote ${money(f.economics.costPerPortion)}` : ''}</div>
+      ${f.completa ? '' : `<div class="min">Falta: ${f.faltas.map(esc).join(' · ')}</div>`}
+      <button class="btn primary small" data-act="guiadoOpen" data-id="${f.id}">Abastecer ${esc(x.rotulo)}</button>
+    </div>`;
+  }).join('')}
+  <section class="group">
+    <h3>Custo das embalagens (${d.embalagens.length})</h3>
+    <p class="muted">Informe o custo por unidade de cada embalagem (pote, tampa, sacola, talher/hashi). Deixe vazio o que ainda não souber: fica marcado sem custo, sem inventar. Registrando a compra em unidades, o custo real entra sozinho e substitui este valor.</p>
+    ${d.embalagens.map((e) => `
+    <div class="row">
+      <div>
+        <div class="name">${esc(e.nome)} ${e.semCusto ? '<span class="tag red">sem custo</span>' : e.custoEstimado ? '<span class="tag estimativa">estimativa</span>' : '<span class="tag green">com custo</span>'}</div>
+        <div class="min">estoque ${fmtQty(e.estoque)} ${esc(e.unidade)}${e.custoOrigem ? ` · origem: ${esc(e.custoOrigem)}` : ''}</div>
+      </div>
+      <div class="btns">
+        <input class="emb-custo" type="number" min="0" step="any" inputmode="decimal" data-item="${e.itemId}"
+          value="${e.custoReal > 0 ? e.custoReal : ''}" placeholder="R$/un" aria-label="Custo por unidade de ${esc(e.nome)}">
+      </div>
+    </div>`).join('')}
+    <button class="btn primary" data-act="embalagensSalvar">Salvar custos das embalagens</button>
+  </section>`;
+}
+
 function viewFichas() {
   if (S.fichaView === 'producao') return fichaSeg() + viewProducao();
   if (S.fichaView === 'painel') return fichaSeg() + viewPainelCmv();
+  if (S.fichaView === 'guiado') return fichaSeg() + viewGuiado();
   const d = S.fichas;
   if (!d) return '<p class="muted pad">Carregando fichas…</p>';
   const manager = hasPerm('precos');
@@ -3167,6 +3221,39 @@ Object.assign(VIEWS, { fichas: viewFichas });
 
 Object.assign(ACT, {
   openFicha: (el) => openFicha(el.dataset.id),
+
+  guiadoOpen: (el) => {
+    const x = (S.guiado?.principais || []).find((g) => g.ficha && g.ficha.id === el.dataset.id);
+    const p = x?.ficha || (S.fichas?.products || []).find((y) => y.id === el.dataset.id);
+    if (!p) return;
+    const f = {
+      id: p.id, name: p.name, yieldText: p.yieldText, notes: p.notes,
+      yieldQty: p.yieldQty, yieldUnit: p.yieldUnit,
+      portionQty: p.portionQty, portionUnit: p.portionUnit,
+      cmvTarget: p.cmvTarget, salePrice: p.salePrice, salePriceIfood: p.salePriceIfood,
+      ingredients: p.ingredients.map((i) => ({ itemId: i.itemId, qtyNum: i.qtyNum, qtyUnit: i.qtyUnit, perPortion: i.perPortion })),
+    };
+    openModal(`Abastecer — ${x ? x.rotulo : p.name}`, `
+      <p class="muted">Preencha quantidade de cada ingrediente, rendimento da receita, porção e preço WhatsApp. O que ficar vazio continua marcado como falta, sem número inventado.</p>
+      ${(p.faltas || []).length ? `<div class="card pad"><div class="name">⚠ Falta abastecer</div>${p.faltas.map((falta) => `<div class="min">• ${esc(falta)}</div>`).join('')}</div>` : ''}
+      ${fichaForm(f)}`, async (fd) => {
+      const body = fichaBody(fd);
+      const r = await api('PUT', `/api/admin/fichas/${f.id}/guiado`, body);
+      S.guiado = r.guiado;
+      await loadTab('fichas');
+    }, 'Salvar abastecimento');
+  },
+
+  embalagensSalvar: async () => {
+    const inputs = [...document.querySelectorAll('.emb-custo')].filter((i) => i.value !== '');
+    if (!inputs.length) { toast('Informe o custo de pelo menos uma embalagem', 'error'); return; }
+    for (const input of inputs) {
+      await api('PUT', `/api/admin/fichas/embalagens/${input.dataset.item}/custo`, { custo: input.value });
+    }
+    toast('Custos das embalagens salvos');
+    await loadTab('fichas');
+    render();
+  },
 
   saveIfoodDesconto: async () => {
     const pct = Number(document.getElementById('ifoodDesconto').value);
