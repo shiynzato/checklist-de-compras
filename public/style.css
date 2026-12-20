@@ -737,6 +737,6 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 }
 .fin-dia-campo input[type="date"]:focus { outline: none; box-shadow: var(--focus); border-color: var(--primary); }
 .fin-compras-hoje { min-height: 40px; margin: 4px 0 2px; }
-.fin-compras-totais { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (min-width: 640px) { .fin-compras-totais { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.fin-compras-totais { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 640px) { .fin-compras-totais { grid-template-columns: minmax(0, 1fr); } }
 .fin-compra-row .name { overflow-wrap: anywhere; }
