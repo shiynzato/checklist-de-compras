@@ -98,6 +98,8 @@ const S = {
   fichas: null, // fichas técnicas e itens disponíveis
   fichaView: 'fichas', // fichas | guiado | painel | producao
   guiado: null, // abastecer guiado dos 5 pratos principais + embalagens
+  embalagem: null, // contagem física, teto semanal e gasto de embalagem
+  embalagemDate: todayISO(),
   producao: null, // produção planejada do dia escolhido
   prodDate: null, // data da produção (padrão: amanhã)
   notices: null, // gestor: avisos e quem leu
@@ -229,6 +231,10 @@ async function loadTab(tab = S.tab) {
     }
     case 'items':
       if (S.sub.items === 'fichas') return loadTab('fichas');
+      if (S.sub.items === 'embalagem') {
+        S.embalagem = await api('GET', `/api/embalagem?data=${S.embalagemDate}`);
+        break;
+      }
       S.items = await api('GET', '/api/admin/items');
       S.users = (await api('GET', '/api/admin/users')).users;
       break;
@@ -2779,6 +2785,8 @@ Object.assign(ACTION_LABELS, {
   ficha_produzir: 'Mandou produzir (ficha técnica)',
   ficha_guiado: 'Abasteceu ficha (guiado 5 principais)',
   embalagem_custo: 'Informou custo de embalagem',
+  embalagem_teto: 'Definiu teto semanal de embalagem',
+  embalagem_contagem: 'Contou embalagem (contagem física)',
   producao_montada: 'Montou a produção planejada',
   producao_excluida: 'Excluiu a produção planejada',
   producao_acoes: 'Gerou tarefas/compras das faltas da produção',
@@ -3244,6 +3252,32 @@ Object.assign(ACT, {
     }, 'Salvar abastecimento');
   },
 
+  embTetoSalvar: async () => {
+    const valor = document.getElementById('embTeto')?.value;
+    if (valor === '' || valor == null) { toast('Informe o teto semanal ou toque em Remover teto', 'error'); return; }
+    const r = await api('PUT', '/api/admin/embalagem/teto', { tetoSemanal: valor });
+    S.embalagem = r.embalagem;
+    toast('Teto semanal salvo');
+    render();
+  },
+  embTetoRemover: async () => {
+    if (!confirm('Remover o teto semanal de embalagem? A trava de compra deixa de valer.')) return;
+    const r = await api('PUT', '/api/admin/embalagem/teto', { tetoSemanal: null });
+    S.embalagem = r.embalagem;
+    toast('Teto removido');
+    render();
+  },
+  embContagemSalvar: async () => {
+    const contagens = [...document.querySelectorAll('.emb-contagem')]
+      .filter((i) => i.value !== '')
+      .map((i) => ({ itemId: i.dataset.item, quantidadeFisica: i.value }));
+    if (!contagens.length) { toast('Informe a quantidade contada de pelo menos um item', 'error'); return; }
+    const ajustarEstoque = !!document.getElementById('embAjustar')?.checked;
+    await api('POST', '/api/embalagem/contagem', { data: S.embalagemDate, contagens, ajustarEstoque });
+    toast('Contagem física salva');
+    await loadTab('items');
+    render();
+  },
   embalagensSalvar: async () => {
     const inputs = [...document.querySelectorAll('.emb-custo')].filter((i) => i.value !== '');
     if (!inputs.length) { toast('Informe o custo de pelo menos uma embalagem', 'error'); return; }
@@ -4230,7 +4264,52 @@ function viewChecklistGrp() {
 }
 
 function viewItensGrp() {
-  return groupSeg('items', [['itens', 'Itens'], ['fichas', 'Fichas técnicas']]) + (S.sub.items === 'fichas' ? viewFichas() : viewItems());
+  const body = S.sub.items === 'fichas' ? viewFichas()
+    : S.sub.items === 'embalagem' ? viewEmbalagem() : viewItems();
+  return groupSeg('items', [['itens', 'Itens'], ['fichas', 'Fichas técnicas'], ['embalagem', 'Embalagem']]) + body;
+}
+
+// Embalagem: contagem física separada do estoque do sistema, teto semanal
+// de gasto (administrador define e vê valores) e consumo por pedido quando
+// houver venda registrada na semana. Contar não muda o estoque do sistema.
+function viewEmbalagem() {
+  const d = S.embalagem;
+  if (!d) return '<p class="muted pad">Carregando embalagem…</p>';
+  const admin = S.user.role === 'admin';
+  const tetoCard = admin ? `
+  <div class="card pad">
+    <div class="name">Teto semanal de embalagem ${d.tetoSemanal != null ? money(d.tetoSemanal) : '<span class="tag orange">não definido</span>'}</div>
+    <div class="min">Semana de ${fmtDate(d.semana.inicio)} a ${fmtDate(d.semana.fim)} · gasto ${money(d.gastoSemana)} em ${d.comprasSemana} compra(s)${d.tetoSemanal != null ? ` · restante ${money(d.restanteTeto)} (${String(d.pctTeto).replace('.', ',')}% do teto)` : ''}${d.acimaDoTeto ? ' · <span class="tag red">⚠ acima do teto</span>' : ''}</div>
+    <div class="min">Compra de embalagem que estourar o teto só registra com aprovação de um administrador. ${d.pedidosSemana != null ? `Pedidos registrados na semana: ${d.pedidosSemana}${d.consumoPorPedido != null ? ` · consumo de embalagem por pedido ${money(d.consumoPorPedido)}` : ''}.` : 'Sem venda com pedidos registrada na semana, o consumo por pedido ainda não aparece.'}</div>
+    <div class="ing-row" style="margin-top:8px">
+      <input id="embTeto" type="number" min="0" step="any" inputmode="decimal" value="${d.tetoSemanal != null ? d.tetoSemanal : ''}" placeholder="Teto da semana (R$)" aria-label="Teto semanal de embalagem em reais">
+      <button class="btn primary small" data-act="embTetoSalvar">Salvar teto</button>
+      ${d.tetoSemanal != null ? '<button class="btn small" data-act="embTetoRemover">Remover teto</button>' : ''}
+    </div>
+  </div>` : '';
+  return `
+  <div class="row-between pad-top"><h2>Embalagem</h2></div>
+  <p class="muted">Contagem física separada do estoque do sistema: conte o que tem na prateleira e informe aqui. Contar não muda o estoque — a diferença fica registrada para conferir consumo, perda ou lançamento.${admin ? ' Se a contagem estiver certa, marque ajustar o estoque ao salvar.' : ''}</p>
+  ${tetoCard}
+  <div class="card pad">
+    <label>Data da contagem
+      <input id="embData" type="date" value="${esc(S.embalagemDate)}">
+    </label>
+    <div class="min">${d.resumo.contados} de ${d.resumo.itens} item(ns) com contagem · ${d.resumo.comDiferenca} com diferença para o sistema · ${d.resumo.semCusto} sem custo</div>
+  </div>
+  ${d.itens.length ? d.itens.map((i) => `
+  <div class="row">
+    <div>
+      <div class="name">${esc(i.nome)} ${i.semCusto ? '<span class="tag red">sem custo</span>' : ''}${i.diferenca != null && i.diferenca !== 0 ? `<span class="tag orange">diferença ${i.diferenca > 0 ? '+' : ''}${fmtQty(i.diferenca)}</span>` : ''}</div>
+      <div class="min">estoque do sistema ${fmtQty(i.estoqueSistema)} ${esc(i.unidade)}${i.contagemFisica != null ? ` · última contagem ${fmtQty(i.contagemFisica)} em ${fmtDate(i.contagemData)}` : ' · nunca contado'}${admin && i.custo ? ` · custo ${money(i.custo)}/${esc(i.unidade)}` : ''}</div>
+    </div>
+    <div class="btns">
+      <input class="emb-contagem" type="number" min="0" step="any" inputmode="decimal" data-item="${i.itemId}"
+        placeholder="contado" aria-label="Quantidade contada de ${esc(i.nome)}">
+    </div>
+  </div>`).join('') : '<div class="card pad center">Nenhum item de embalagem cadastrado ainda.</div>'}
+  ${admin ? '<label class="chk"><input type="checkbox" id="embAjustar"> Ajustar o estoque do sistema para a contagem (administrador)</label>' : ''}
+  <button class="btn primary" data-act="embContagemSalvar">Salvar contagem física</button>`;
 }
 
 function viewRelatoriosGrp() {
@@ -5304,6 +5383,19 @@ document.addEventListener('input', (e) => {
 // Filtros do Financeiro: o mês das contas em aberto aplica na hora; as datas
 // inicial/final só guardam a escolha — o período só muda no botão Filtrar.
 document.addEventListener('change', async (e) => {
+  if (e.target.id === 'embData') {
+    if (!e.target.value) return;
+    S.embalagemDate = e.target.value;
+    S.embalagem = null;
+    render();
+    try {
+      S.embalagem = await api('GET', `/api/embalagem?data=${S.embalagemDate}`);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    render();
+    return;
+  }
   if (e.target.id === 'vendasData') {
     if (!e.target.value) return;
     S.vendasDate = e.target.value;
