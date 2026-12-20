@@ -2091,6 +2091,80 @@ test('financeiro PF x PJ: titularidade padrão PJ, filtro, totais separados e re
   }
 });
 
+test('financeiro compras por data: só admin, junta item e conta sem duplicar, PJ/PF separados', async () => {
+  const hoje = todayISO();
+  assert.equal((await call('GET', `/api/admin/financeiro/compras-dia?data=${hoje}`, supervisorToken)).status, 403, 'supervisor não vê compras por data');
+  assert.equal((await call('GET', `/api/admin/financeiro/compras-dia?data=${hoje}`, joao)).status, 403, 'funcionário não vê compras por data');
+  assert.equal((await call('GET', '/api/admin/financeiro/compras-dia?data=20-12-2026', caldinAdmin)).status, 400, 'data inválida é recusada');
+
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse compras dia teste', scopes: ['compras', 'financeiro'] })).data.token;
+  const post = async (url, body) => {
+    const r = await fetch(base + url, {
+      method: 'POST', headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+  };
+
+  // Compra de item a prazo: entra uma vez só (o item), a conta a pagar não duplica
+  const compraItem = await post('/api/v1/compras/registro', {
+    item: 'Item Teste Compras Dia', quantidade: 2, precoTotal: 100, fornecedor: 'Fornecedor Dia Teste',
+    data: hoje, aPagar: true, vencimento: '2999-05-01',
+  });
+  assert.equal(compraItem.status, 201, JSON.stringify(compraItem.data));
+
+  // Compra PF lançada direto no Financeiro, marcada como compra com data
+  const compraPf = await call('POST', '/api/admin/financeiro', caldinAdmin, {
+    tipo: 'pagar', titularidade: 'pf', fornecedor: 'Farmacia Dia Teste', descricao: 'Remedio Dia Teste',
+    valor: 40, compra: true, dataCompra: hoje,
+  });
+  assert.equal(compraPf.status, 201, JSON.stringify(compraPf.data));
+  assert.equal(compraPf.data.conta.compra, true);
+  assert.equal(compraPf.data.conta.dataCompra, hoje);
+  await call('POST', `/api/admin/financeiro/${compraPf.data.conta.id}/baixa`, caldinAdmin, { pagoEm: hoje, valorPago: 40 });
+
+  // Compra PF antiga lançada pela integração sem a marca: entra pelo dia do lançamento
+  const legada = await post('/api/v1/financeiro/contas', {
+    tipo: 'pagar', titularidade: 'pf', fornecedor: 'Mercado Dia Teste', descricao: 'PF Elvis - mercado dia teste',
+    valor: 30, referencia: 'teste-compras-dia-legada',
+  });
+  assert.equal(legada.status, 201, JSON.stringify(legada.data));
+  await post('/api/v1/financeiro/baixa', { contaId: legada.data.conta.id, data: hoje, valorPago: 30 });
+
+  // Boleto lançado no mesmo dia não é compra: fica fora da lista
+  const boleto = await post('/api/v1/financeiro/contas', {
+    tipo: 'pagar', fornecedor: 'Banco Dia Teste', descricao: 'Boleto dia teste', valor: 999,
+    referencia: 'teste-compras-dia-boleto',
+  });
+  assert.equal(boleto.status, 201, JSON.stringify(boleto.data));
+
+  const dia = (await call('GET', `/api/admin/financeiro/compras-dia?data=${hoje}`, caldinAdmin)).data;
+  assert.equal(dia.data, hoje);
+  const doItem = dia.compras.filter((c) => c.item === 'Item Teste Compras Dia');
+  assert.equal(doItem.length, 1, 'compra a prazo não duplica item + conta');
+  assert.equal(doItem[0].quantidade, 2);
+  assert.equal(doItem[0].fornecedor, 'Fornecedor Dia Teste');
+  assert.equal(doItem[0].valor, 100);
+  assert.equal(doItem[0].titularidade, 'pj');
+  const doPf = dia.compras.find((c) => c.item === 'Remedio Dia Teste');
+  assert.ok(doPf && doPf.titularidade === 'pf' && doPf.valor === 40 && doPf.situacao === 'pago', 'compra PF marcada aparece no dia');
+  const daLegada = dia.compras.find((c) => c.fornecedor === 'Mercado Dia Teste');
+  assert.ok(daLegada && daLegada.titularidade === 'pf' && daLegada.valor === 30, 'compra PF antiga da integração aparece');
+  assert.ok(!dia.compras.some((c) => c.fornecedor === 'Banco Dia Teste'), 'boleto não entra como compra');
+  assert.equal(dia.totais.qtd, dia.compras.length);
+  assert.equal(dia.totais.total, Math.round(dia.compras.reduce((s, c) => s + c.valor, 0) * 100) / 100, 'total do dia soma a lista');
+  assert.ok(dia.totais.porTitularidade.pj.total >= 100, 'total PJ separado');
+  assert.ok(dia.totais.porTitularidade.pf.total >= 70, 'total PF separado');
+
+  // Dia sem essas compras: navegar para outro dia não traz a lista de hoje
+  const outroDia = (await call('GET', '/api/admin/financeiro/compras-dia?data=2000-01-03', caldinAdmin)).data;
+  assert.equal(outroDia.compras.length, 0);
+  assert.equal(outroDia.totais.total, 0);
+
+  for (const id of [compraPf.data.conta.id, legada.data.conta.id, boleto.data.conta.id]) {
+    await call('DELETE', `/api/admin/financeiro/${id}`, caldinAdmin);
+  }
+});
+
 test('recuperação de senha: e-mail cadastrado, link de uso único e sessões encerradas', async () => {
   const admin = (await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'nova-maria1' })).data.token;
   assert.ok(admin, 'admin entra para preparar o teste');
