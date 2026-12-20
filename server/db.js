@@ -6,6 +6,7 @@ const { Pool, types } = require('pg');
 types.setTypeParser(1082, (v) => v);
 
 const { seedVersiculos } = require('./versiculos');
+const { seedCarandaCompany } = require('./empresa-caranda');
 
 const SCHEMA = `
 -- Banco da mensagem de bom dia: um versículo e uma mensagem de incentivo por dia (gravado ao iniciar)
@@ -533,6 +534,17 @@ CREATE TABLE IF NOT EXISTS password_resets (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS password_resets_user ON password_resets (user_id);
+
+-- Senha provisória entregue pela administração: no primeiro acesso a pessoa
+-- precisa criar a própria senha antes de usar qualquer tela do sistema.
+ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
+
+-- CNPJ próprio de cada empresa (Brilhante e Carandá são CNPJs separados).
+-- Vazio = ainda não cadastrado; o número é preenchido pela administração da
+-- própria empresa, nunca copiado de outra empresa.
+ALTER TABLE companies ADD COLUMN IF NOT EXISTS cnpj TEXT NOT NULL DEFAULT '';
+CREATE UNIQUE INDEX IF NOT EXISTS companies_cnpj_unique
+  ON companies (cnpj) WHERE cnpj <> '';
 `;
 
 function createPool(connectionString, { max = 10 } = {}) {
@@ -560,6 +572,10 @@ async function migrate(pool) {
       "INSERT INTO app_migrations (name) VALUES ('titularidade-fabricio-duvidoso') ON CONFLICT DO NOTHING"
     );
   }
+  // Empresa 002 (Caldos Caldin Carandá): criação única e isolada da Brilhante,
+  // com Gustavo, Elvis e Anney administradores. Sem a empresa 1 no banco
+  // (ex.: instalação nova/teste), nada é criado.
+  await seedCarandaCompany(pool);
   await seedVersiculos(pool);
 }
 
