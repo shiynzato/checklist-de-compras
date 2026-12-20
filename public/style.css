@@ -337,6 +337,7 @@ input, select, textarea, button { font-family: var(--font); }
 .danger-title { color: var(--danger); }
 .ing-row { display: grid; grid-template-columns: 1.2fr 1fr; gap: 8px; margin-bottom: 8px; }
 .ing-row.ing-item-row { grid-template-columns: minmax(0, 1fr) 72px 88px; }
+.ing-row.ing-item-row select[name="ingKind"] { grid-column: 1 / -1; }
 .ing-row select, .ing-row input {
   font: inherit; font-size: .88rem; min-height: 42px; padding: 8px 10px; border-radius: 10px; box-sizing: border-box;
   border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 100%; min-width: 0;
