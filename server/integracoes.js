@@ -357,11 +357,13 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     precoVenda: p.salePrice, precoWhatsApp: p.salePrice, precoIfood: p.salePriceIfood, cmvAlvo: p.cmvTarget,
     canais: p.canais,
     custoTotal: p.economics.total, custoPorPorcao: p.economics.costPerPortion, custoCompleto: p.economics.custoCompleto,
+    custoEmbalagemPorPorcao: p.economics.custoEmbalagemPorPorcao ?? null,
     precoSugerido: p.economics.suggestedPrice, precoIdeal: p.economics.precoIdeal, cmvAtual: p.economics.cmvNow,
     precoIdealWhatsApp: p.canais.whatsapp.precoIdeal, precoIdealIfood: p.canais.ifood.precoIdeal,
     margemPorPorcao: p.economics.marginNow, situacaoCmv: p.economics.status,
     ingredientes: p.ingredients.map((i) => ({
       item: i.name, quantidade: i.qtyNum, unidade: i.qtyUnit, custo: i.cost, situacaoHoje: i.status,
+      embalagemPorPorcao: !!i.perPortion,
       custoUnitarioItem: i.itemCost, unidadeItem: i.itemUnit,
       custoReal: i.custoReal, custoMercado: i.custoMercado, custoEstimado: i.custoEstimado, custoTipo: i.custoTipo,
       mercadoFonte: i.mercadoFonte, mercadoAtualizadoEm: i.mercadoAtualizadoEm,
@@ -388,6 +390,7 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
       pratos: data.products.map((p) => ({
         id: p.id, nome: p.name, completa: p.completa, faltas: p.faltas, temEstimativa: p.temEstimativa, ingredientesEstimados: p.ingredientesEstimados, cmvAlvo: p.cmvTarget,
         custoTotal: p.economics.total, custoPorPorcao: p.economics.costPerPortion, custoCompleto: p.economics.custoCompleto,
+    custoEmbalagemPorPorcao: p.economics.custoEmbalagemPorPorcao ?? null,
         precoIdealWhatsApp: p.canais.whatsapp.precoIdeal, precoIdealIfood: p.canais.ifood.precoIdeal,
         whatsapp: p.canais.whatsapp, ifood: p.canais.ifood,
       })),
@@ -415,6 +418,7 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
         qtyNum: Number(x.quantidade ?? x.qtyNum ?? x.qty) || 0,
         qtyUnit: String(x.unidade || x.qtyUnit || x.unit || ''),
         quantity: String(x.quantidadeTexto || x.quantity || ''),
+        perPortion: !!(x.embalagemPorPorcao || x.perPortion || x.embalagem),
       });
     }
     return out;
