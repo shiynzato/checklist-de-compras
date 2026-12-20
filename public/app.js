@@ -135,6 +135,8 @@ const S = {
       duvidoso: { busca: '', mes: '', de: todayISO(), ate: todayISO(), deAplicado: todayISO(), ateAplicado: todayISO() },
     },
   },
+  helpPrevTab: null, // aba de onde a pessoa abriu a Ajuda (para o botão Voltar)
+  helpOpen: null, // assunto aberto na Ajuda (um por vez; fechado por padrão)
   version: null, // versão mostrada na tela de entrada
   passwordRecovery: null, // envio de e-mail configurado no servidor? (null = ainda não sabe)
   authView: 'login', // login | forgot | reset (telas antes de entrar)
@@ -990,6 +992,7 @@ function viewForms() {
 }
 
 const VIEWS = {
+  ajuda: viewHelp,
   questionarios: viewForms,
   checklist: viewChecklist,
   purchases: viewPurchases,
@@ -1026,11 +1029,135 @@ function howTo(tab) {
   return `<details class="howto" ${open}><summary>ℹ️ Como usar esta tela</summary><p>${esc(text)}</p></details>`;
 }
 
-// Guarda se a dica ficou aberta, para ela não fechar sozinha a cada toque
+// ---------- Ajuda: como usar o sistema ----------
+// Fica escondida atrás do botão discreto "❓ Ajuda" no topo: só aparece quando
+// a pessoa toca para abrir. Dentro, cada assunto é uma aba que abre e fecha
+// (uma por vez), fechada por padrão, sem poluir o uso normal do app.
+// Visível para todos os usuários logados; assunto de administrador vem marcado
+// como "só administradores" e não mostra valor nem dado de nenhuma empresa.
+const HELP_SECTIONS = [
+  ['Entrar e selecionar a empresa', '', [
+    'Na tela de entrada, primeiro selecione a empresa: Caldos Caldin Brilhante ou Caldos Caldin Carandá.',
+    'Depois digite o seu usuário e a sua senha e toque em Entrar. Cada empresa tem usuários, itens, estoque, compras, financeiro, tarefas e relatórios próprios: nada de uma aparece na outra.',
+    'O aparelho lembra a última empresa usada e já deixa ela selecionada na próxima entrada. Confira sempre o nome da empresa no topo da tela antes de lançar qualquer coisa.',
+    'Senha provisória: no primeiro acesso o sistema pede para você criar a sua senha antes de liberar as telas.',
+    'Para deixar o ícone na tela de início: no iPhone, abra no Safari, toque em Compartilhar e em "Adicionar à Tela de Início"; no Android, abra no Chrome, toque no menu e em "Instalar app" ou "Adicionar à tela inicial".',
+  ]],
+  ['Meu dia e tarefas', '', [
+    'É a tela inicial: mostra o que é seu para hoje, com as tarefas do dia primeiro e os recados destacados no topo.',
+    'Toque no círculo ao lado da tarefa quando ela estiver feita. O que ficou de dias anteriores aparece no bloco "Atrasadas".',
+    'Quem gerencia cria tarefas na aba Gestão, para uma pessoa ou um setor, e acompanha os alertas do que está atrasado ou sem verificar.',
+  ]],
+  ['Checklist do dia', '', [
+    'Escolha o setor no topo (ex.: Cozinha ou Recepção) e confira item por item.',
+    'Toque em ✓ Tem se o item estiver no lugar, ou em 🛒 Comprar se precisa repor, escrevendo a quantidade que falta.',
+    'Use a busca para achar um produto rápido. Quando terminar, toque em "Revisar e confirmar solicitação" para enviar o pedido: os itens marcados para comprar vão para a lista de compras.',
+  ]],
+  ['Lista de compras e baixa', '', [
+    'A aba Compras junta o que precisa ser comprado, separado em "Comprar no mercado" e "Pedir para entregar", com quem pediu e quando.',
+    'Quem comprou toca em OK no item: ele sai da lista e aparece em "Já comprado", onde dá para desfazer se foi engano.',
+    'O botão "Enviar WhatsApp" manda a lista já organizada por categoria.',
+    'Compra registrada com preço entra no estoque e no histórico de preços do item, e atualiza o custo das fichas técnicas que usam aquele insumo.',
+  ]],
+  ['Estoque e preços dos itens', '', [
+    'Na aba Itens ficam os produtos do checklist, por setor, com estoque atual, estoque mínimo e alerta quando está abaixo do mínimo.',
+    'Cada compra registrada soma a quantidade no estoque e guarda o preço pago no histórico do item (data, quantidade, preço e fornecedor).',
+    'Preço médio de mercado é estimativa e aparece com fundo laranja; a compra real substitui a estimativa automaticamente. Preço real nunca tem fundo laranja.',
+    'Para tirar um item da lista sem apagar o histórico, desmarque "ativo" no cadastro dele.',
+  ]],
+  ['Câmara fria: temperatura', '', [
+    'Registre a temperatura da câmara fria duas vezes ao dia: almoço e noite.',
+    'Se a temperatura estiver fora da faixa, ela aparece em vermelho para a equipe agir na hora.',
+    'Lotes, contagem e manutenção da câmara também ficam nessa área.',
+  ]],
+  ['Presença da equipe', '', [
+    'Marque quem veio trabalhar: ✓ Presente, ✕ Ausente ou ⚠ Faltou, quando a pessoa tinha combinado de vir e não veio. Na falta, dá para escrever o motivo.',
+    'Entrada e saída só são preenchidas quando o horário é informado de verdade; sem horário, ficam em branco.',
+    'Freelancers são cadastrados à parte e entram na mesma marcação.',
+  ]],
+  ['Fichas técnicas', '', [
+    'Cada ficha é a receita de um produto: ingredientes com quantidade, rendimento, porção e preço de venda no WhatsApp e no iFood.',
+    'O custo de cada ingrediente vem da última compra registrada: comprou, a ficha recalcula custo, CMV, preço ideal e margem sozinha, sem clique de confirmação.',
+    'Ficha sem quantidade, sem custo, sem rendimento ou sem porção mostra o que falta e fica sem CMV e sem preço ideal: nenhum número é inventado.',
+    'Na produção de amanhã, escolha os produtos e as quantidades: o sistema explode os ingredientes, cruza com o estoque e mostra o que falta comprar ou produzir.',
+  ]],
+  ['Resultado e preços: CMV e preço ideal', 'precos', [
+    'A aba Resultado e preços, ao lado das fichas, reúne o resultado de cada produto: custo da receita e por pote, preço de venda no WhatsApp e no iFood lado a lado, receita líquida, CMV atual e margem por pote.',
+    'CMV é quanto do preço de venda o custo dos ingredientes consome. O selo mostra se está bom, em atenção ou alto, comparado com a meta da ficha.',
+    'Preço ideal é o preço que bate a meta de CMV: no WhatsApp, custo dividido pela meta; no iFood, já considerando o desconto total da plataforma, marcado como hipótese enquanto o repasse não confirmar o percentual real.',
+    'Tudo que é comprado altera o CMV: compra nova de insumo muda o custo e recalcula o resultado de todas as fichas que usam aquele insumo.',
+  ]],
+  ['Financeiro: PF, PJ e boletos', 'admin', [
+    'Só administradores veem o Financeiro e os valores. Funcionário e supervisor não veem nem a aba.',
+    'São abas de formulário separadas: Pessoa Jurídica (PJ, a primeira, que abre) mostra só as coisas da loja; Pessoa Física (PF) muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica em Duvidoso, sem misturar.',
+    'Contas a pagar e a receber mostram o que está em aberto, com vencidos e atrasados em vermelho. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar.',
+    'Boleto novo entra como conta a pagar com fornecedor, valor e vencimento. Pagamento nunca é presumido: a conta continua em aberto até o administrador confirmar e dar baixa.',
+    'As datas inicial e final já vêm com hoje: toque em Filtrar para ver os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido, e perceber o que faltou lançar.',
+  ]],
+  ['Compras por data', 'admin', [
+    'Dentro do Financeiro, no botão Compras por data, só para administradores.',
+    'Hoje já vem selecionado; use Anterior e Seguinte para navegar dia a dia, ou escolha a data no campo.',
+    'Mostra tudo que foi comprado naquele dia, item por item, com fornecedor, quantidade, valor e o total do dia, separado PJ, PF e Duvidoso.',
+    'Compra a prazo aparece uma vez só, no dia da compra; a conta a pagar dela não entra de novo na lista.',
+  ]],
+  ['Usuários e mensagem de acesso', 'admin', [
+    'Na aba Usuários, o administrador cadastra as pessoas da empresa, escolhe o cargo e as permissões, e ativa ou desativa quem saiu.',
+    'No botão Mensagem de acesso de cada usuário, o sistema monta a mensagem pronta de como a pessoa entra: link, empresa que ela deve selecionar, nome de usuário, passo a passo e instalação na tela de início. A senha da pessoa nunca vai na mensagem.',
+    'Dá para copiar, compartilhar ou abrir direto no WhatsApp da pessoa com o texto preenchido. O sistema não dispara nada sozinho: quem envia é o administrador, tocando no botão.',
+    'Esqueceu a senha: a pessoa pede ao administrador para redefinir, ou usa o link de recuperação quando o e-mail dela estiver cadastrado em Minha conta e o envio estiver ativado.',
+  ]],
+  ['O que cada perfil vê', '', [
+    'Administrador: pode tudo na empresa dele — usuários, financeiro, preços e CMV, relatórios, registros e configurações. É o único que vê o Financeiro e a aba Usuários.',
+    'Supervisor: gerencia conforme as permissões que o administrador ligar para ele (itens, preços e CMV, relatórios, tarefas, avisos, câmara fria, presença). Não vê Financeiro nem Usuários.',
+    'Funcionário: vê o próprio dia, o checklist e a lista de compras do setor dele. Não vê valores, financeiro nem dados de outra empresa.',
+    'Cada pessoa só enxerga a empresa em que entrou. Quem é administrador nas duas empresas escolhe a empresa na tela de entrada.',
+  ]],
+  ['Minha conta: senha e e-mail', '', [
+    'Em Conta você troca a sua senha e cadastra o e-mail de recuperação: se esquecer a senha, o link para criar uma nova chega nesse e-mail, quando o envio estiver ativado.',
+    'Administrador também cadastra ali o CNPJ próprio da empresa, separado do CNPJ da outra unidade.',
+  ]],
+];
+
+function viewHelp() {
+  const isAdmin = S.user && S.user.role === 'admin';
+  const sections = HELP_SECTIONS.map(([title, scope, lines], i) => {
+    const tag = scope === 'admin'
+      ? '<span class="tag help-tag">só administradores</span>'
+      : scope === 'precos' && !isAdmin
+        ? '<span class="tag help-tag">quem tem permissão de preços</span>'
+        : '';
+    const open = S.helpOpen === i ? 'open' : '';
+    return `<details class="help-acc" name="ajuda" data-help="${i}" ${open}>
+      <summary><span class="help-title">${esc(title)}</span>${tag}</summary>
+      <ul>${lines.map((l) => `<li>${esc(l)}</li>`).join('')}</ul>
+    </details>`;
+  }).join('');
+  return `
+  <div class="row-between pad-top">
+    <h2>❓ Como usar o sistema</h2>
+    <button class="btn small" data-act="helpBack">‹ Voltar</button>
+  </div>
+  <p class="muted">Toque em um assunto para abrir a explicação. Toque de novo para fechar.</p>
+  ${sections}`;
+}
+
+// Guarda se a dica ficou aberta, para ela não fechar sozinha a cada toque;
+// na Ajuda, abrir um assunto fecha os outros (um por vez, tela limpa).
 document.addEventListener('toggle', (e) => {
-  if (!e.target.matches || !e.target.matches('details.howto')) return;
-  S.howOpen = S.howOpen || {};
-  S.howOpen[S.tab] = e.target.open;
+  if (!e.target.matches) return;
+  if (e.target.matches('details.howto')) {
+    S.howOpen = S.howOpen || {};
+    S.howOpen[S.tab] = e.target.open;
+  } else if (e.target.matches('details.help-acc')) {
+    if (e.target.open) {
+      S.helpOpen = Number(e.target.dataset.help);
+      document.querySelectorAll('details.help-acc[open]').forEach((d) => {
+        if (d !== e.target) d.open = false;
+      });
+    } else if (S.helpOpen === Number(e.target.dataset.help)) {
+      S.helpOpen = null;
+    }
+  }
 }, true);
 
 function render() {
@@ -1055,8 +1182,9 @@ function render() {
         <strong>${esc(S.user.companyName || 'Plataforma')}</strong>
         <span>${esc(S.user.name)}</span>
       </div>
+      <button type="button" class="help-btn ${S.tab === 'ajuda' ? 'on' : ''}" data-act="help" aria-label="Ajuda: como usar o sistema">❓ Ajuda</button>
     </header>
-    <main class="content ${enter ? 'page-enter' : ''}">${howTo(S.tab)}${view()}</main>
+    <main class="content ${enter ? 'page-enter' : ''}">${S.tab === 'ajuda' ? '' : howTo(S.tab)}${view()}</main>
     <nav class="bottom" aria-label="Menu">
       ${tabs.map(([key, label, icon]) => `
         <button class="${S.tab === key ? 'on' : ''}" data-act="tab" data-tab="${key}">
@@ -1282,6 +1410,14 @@ function companyForm() {
 // ---------- ações (data-act) ----------
 const ACT = {
   tab: (el) => goTo(el.dataset.tab),
+
+  // Ajuda escondida: só abre quando a pessoa toca no botão discreto do topo
+  help: () => {
+    if (S.tab !== 'ajuda') S.helpPrevTab = S.tab;
+    S.tab = 'ajuda';
+    render();
+  },
+  helpBack: () => goTo(S.helpPrevTab || defaultTab(S.user)),
 
   newIntegration: () => {
     const body = `
