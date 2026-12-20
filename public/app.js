@@ -2443,32 +2443,58 @@ Object.assign(ACTION_LABELS, {
 });
 
 function fichaSeg() {
-  const opts = [['fichas', 'Fichas técnicas'], ['painel', 'Painel CMV'], ['producao', 'Produção de amanhã']];
+  const opts = [['fichas', 'Fichas técnicas'], ['painel', 'Resultado e preços'], ['producao', 'Produção de amanhã']];
   return `<div class="seg">${opts.map(([k, l]) =>
     `<button class="${S.fichaView === k ? 'on' : ''}" data-act="fichaView" data-key="${k}">${l}</button>`).join('')}</div>`;
 }
 
-// Painel de CMV por canal: WhatsApp (direto) x iFood (com desconto total configurável).
-// CMV% e margem% sobre a receita líquida do canal. Ficha incompleta não mostra margem inventada.
-function canalLinha(rotulo, c, extra, estimado) {
-  const est = (v) => (estimado ? `<span class="estimativa">${v}</span>` : v);
-  if (!c) return '';
-  const cls = c.situacao === 'bom' ? 'green' : c.situacao === 'atenção' ? 'orange' : c.situacao === 'alto' ? 'red' : '';
+// Resultado e preços por canal, lado a lado: preço de venda, custo, CMV atual,
+// preço ideal na meta e margem — WhatsApp (direto) x iFood (líquido do desconto).
+// Compra nova de insumo recalcula tudo na hora; estimativa de mercado fica laranja;
+// ficha sem custo confiável mostra — e o que falta, sem número inventado.
+function cmvComparativo(p) {
+  const w = p.canais && p.canais.whatsapp;
+  const i = p.canais && p.canais.ifood;
+  if (!w && !i) return '';
+  const est = (v) => (p.temEstimativa ? `<span class="estimativa">${v}</span>` : v);
   const pct = (v) => (v == null ? '—' : v.toFixed(1).replace('.', ',') + '%');
-  return `<div class="econ-row"><span><b>${rotulo}</b>${extra || ''}<br>
-    <span class="min">preço ${c.preco ? money(c.preco) : '—'}${c.descontoPct ? ` · líquido ${c.receitaLiquida == null ? '—' : money(c.receitaLiquida)} (−${String(c.descontoPct).replace('.', ',')}%)` : ''} · custo ${c.custo == null ? '—' : est(money(c.custo))}</span></span>
-    <span style="text-align:right"><span class="tag ${cls}${estimado ? ' estimativa' : ''}">CMV ${pct(c.cmvPct)} · ${esc(c.situacao)}</span><br>
-    <span class="min">margem ${c.margem == null ? '—' : est(money(c.margem))} (${est(pct(c.margemPct))})</span></span></div>`;
+  const val = (v) => (v == null ? '—' : money(v));
+  const cmvCel = (c) => {
+    if (!c || c.cmvPct == null) return '—';
+    const cls = c.situacao === 'bom' ? 'green' : c.situacao === 'atenção' ? 'orange' : c.situacao === 'alto' ? 'red' : '';
+    return `<span class="tag ${cls}${p.temEstimativa ? ' estimativa' : ''}">${pct(c.cmvPct)}</span>`;
+  };
+  const difCel = (c) => {
+    if (!c || c.diferencaParaIdeal == null) return '—';
+    return c.diferencaParaIdeal >= 0
+      ? `<span class="min">folga ${money(c.diferencaParaIdeal)}</span>`
+      : `<span class="min">falta subir ${money(-c.diferencaParaIdeal)}</span>`;
+  };
+  const linha = (rotulo, fw, fi) =>
+    `<div class="cmv-rotulo">${rotulo}</div><div>${fw(w)}</div><div>${fi(i)}</div>`;
+  const meta = String(p.cmvTarget || 30).replace('.', ',');
+  return `<div class="cmv-table">
+    <div class="cmv-head">Resultado por pote</div><div class="cmv-head">WhatsApp</div>
+    <div class="cmv-head">iFood${i && !i.descontoConfirmado ? ' <span class="tag orange">hipótese</span>' : ''}</div>
+    ${linha('Preço de venda', (c) => (c && c.preco ? money(c.preco) : '—'), (c) => (c && c.preco ? money(c.preco) : '—'))}
+    ${linha('Receita líquida', (c) => val(c && c.receitaLiquida), (c) => (c && c.receitaLiquida != null ? `${money(c.receitaLiquida)}<br><span class="min">−${String(c.descontoPct).replace('.', ',')}%${c.descontoConfirmado ? '' : ' (hipótese)'}</span>` : '—'))}
+    ${linha('Custo da ficha', (c) => (c && c.custo != null ? est(money(c.custo)) : '—'), (c) => (c && c.custo != null ? est(money(c.custo)) : '—'))}
+    ${linha(`CMV atual (meta ${meta}%)`, cmvCel, cmvCel)}
+    ${linha(`Preço ideal (CMV ${meta}%)`, (c) => (c && c.precoIdeal != null ? `<span class="cmv-ideal">${est(money(c.precoIdeal))}</span><br>${difCel(c)}` : '—'),
+      (c) => (c && c.precoIdeal != null ? `<span class="cmv-ideal">${est(money(c.precoIdeal))}</span><br>${difCel(c)}` : '—'))}
+    ${linha('Margem por pote', (c) => (c && c.margem != null ? `${est(money(c.margem))}<br><span class="min">${est(pct(c.margemPct))}</span>` : '—'),
+      (c) => (c && c.margem != null ? `${est(money(c.margem))}<br><span class="min">${est(pct(c.margemPct))}</span>` : '—'))}
+  </div>`;
 }
 
 function viewPainelCmv() {
   const d = S.fichas;
   if (!d) return '<p class="muted pad">Carregando painel…</p>';
-  if (!hasPerm('precos')) return '<div class="card pad center">Painel de CMV só para quem tem a permissão de preços.</div>';
+  if (!hasPerm('precos')) return '<div class="card pad center">Resultado e preços só para quem tem a permissão de preços.</div>';
   const cfg = d.painelCmv || { ifoodDescontoPct: 23, ifoodDescontoConfirmado: false };
   return `
-  <div class="row-between pad-top"><h2>Painel de CMV por canal</h2></div>
-  <p class="muted">Impacto do preço de venda no WhatsApp e no iFood: CMV e margem de contribuição por pote, contra a meta de cada ficha. No iFood, a conta usa a receita líquida depois do desconto total.</p>
+  <div class="row-between pad-top"><h2>Resultado e preços</h2></div>
+  <p class="muted">Resultado de cada produto lado a lado: custo da ficha, preço de venda no WhatsApp e no iFood, CMV atual e preço ideal na meta de CMV. Tudo que é comprado altera o custo do insumo e recalcula o CMV e o preço ideal de todas as fichas que usam ele, na hora. No iFood, a conta usa a receita líquida depois do desconto total.</p>
   <div class="card pad">
     <div class="name">Desconto total do iFood: ${String(cfg.ifoodDescontoPct).replace('.', ',')}%
       ${cfg.ifoodDescontoConfirmado ? '<span class="tag green">confirmado</span>' : '<span class="tag orange">⚠ hipótese — ainda não confirmado</span>'}</div>
@@ -2482,13 +2508,10 @@ function viewPainelCmv() {
   ${d.products.length ? d.products.map((p) => `
     <div class="card pad">
       <div class="name">${esc(p.name)} ${p.completa ? '<span class="tag green">✓ completa</span>' : `<span class="tag orange">⚠ incompleta · ${p.faltas.length} falta(s)</span>`}${p.temEstimativa ? ' <span class="tag estimativa">custo com estimativa de mercado</span>' : ''}</div>
-      <div class="min">custo por pote ${p.economics && p.economics.costPerPortion != null ? (p.temEstimativa ? `<span class="estimativa">${money(p.economics.costPerPortion)}</span>` : money(p.economics.costPerPortion)) : '—'} · meta CMV ${p.cmvTarget}%</div>
+      <div class="min">custo da receita ${p.economics ? (p.temEstimativa ? `<span class="estimativa">${money(p.economics.total)}</span>` : money(p.economics.total)) : '—'}${p.economics && !p.economics.custoCompleto ? ' (parcial conhecido)' : ''} · custo por pote ${p.economics && p.economics.costPerPortion != null ? (p.temEstimativa ? `<span class="estimativa">${money(p.economics.costPerPortion)}</span>` : money(p.economics.costPerPortion)) : '—'} · meta CMV ${p.cmvTarget}%</div>
       ${p.completa ? '' : `<div class="min">Sem margem inventada — falta: ${p.faltas.map(esc).join(' · ')}</div>`}
       ${p.temEstimativa ? `<div class="min">⚠ CMV/margem com preço médio de mercado (estimativa) em: ${p.ingredientesEstimados.map(esc).join(', ')}. A compra real substitui automaticamente.</div>` : ''}
-      <div class="econ">
-        ${canalLinha('WhatsApp', p.canais && p.canais.whatsapp, '', p.temEstimativa)}
-        ${canalLinha('iFood', p.canais && p.canais.ifood, cfg.ifoodDescontoConfirmado ? '' : ' <span class="tag orange">hipótese</span>', p.temEstimativa)}
-      </div>
+      ${cmvComparativo(p)}
       <button class="btn small" data-act="openFicha" data-id="${p.id}">Abrir ficha</button>
     </div>`).join('')
     : '<div class="card pad center">Nenhuma ficha cadastrada ainda.</div>'}
@@ -2508,7 +2531,7 @@ function viewFichas() {
     <h2>Fichas técnicas</h2>
     ${manager ? '<button class="btn primary small" data-act="newFicha">+ Nova</button>' : ''}
   </div>
-  <p class="muted">O custo de cada ingrediente vem da última compra registrada: comprou, a ficha recalcula custo, CMV e margem sozinha. Toque em um produto para ver o que falta abastecer.</p>
+  <p class="muted">O custo de cada ingrediente vem da última compra registrada: comprou, a ficha recalcula custo, CMV, preço ideal e margem sozinha. Na aba Resultado e preços, ao lado, o resultado de todos os produtos. Toque em um produto para ver o que falta abastecer.</p>
   ${manager && r ? `<div class="card pad">
     <div class="name">${r.fichasCompletas} de ${r.fichas} ficha(s) completa(s)${r.fichasIncompletas ? ` · <span class="tag orange">${r.fichasIncompletas} incompleta(s)</span>` : ' · <span class="tag green">tudo abastecido</span>'}</div>
     <div class="min">Itens do catálogo com custo: ${r.itensComCusto} de ${r.itensTotal}${r.itensComCustoEstimado ? ` (${r.itensComCustoEstimado} por preço de mercado, estimativa)` : ''}. Ingrediente sem custo = sem compra e sem preço de mercado.</div>
@@ -2517,7 +2540,7 @@ function viewFichas() {
     ? d.products.map((p) => {
         const e = p.economics;
         const est = (v) => (p.temEstimativa ? `<span class="estimativa">${v}</span>` : v);
-        const econ = manager && e ? ` · custo ${est(money(e.total))}${e.costPerPortion != null ? ` · pote ${est(money(e.costPerPortion))}` : ''}${e.cmvNow != null ? ` · CMV ${est(e.cmvNow.toFixed(1).replace('.', ',') + '%')}` : ''}${e.marginNow != null ? ` · margem ${est(money(e.marginNow))}` : ''}` : '';
+        const econ = manager && e ? ` · custo ${est(money(e.total))}${e.costPerPortion != null ? ` · pote ${est(money(e.costPerPortion))}` : ''}${e.cmvNow != null ? ` · CMV ${est(e.cmvNow.toFixed(1).replace('.', ',') + '%')}` : ''}${e.marginNow != null ? ` · margem ${est(money(e.marginNow))}` : ''}${p.canais && p.canais.whatsapp && p.canais.whatsapp.precoIdeal != null ? ` · ideal WhatsApp ${est(money(p.canais.whatsapp.precoIdeal))}` : ''}${p.canais && p.canais.ifood && p.canais.ifood.precoIdeal != null ? ` · ideal iFood ${est(money(p.canais.ifood.precoIdeal))}` : ''}` : '';
         const selo = manager
           ? (p.completa ? '<span class="tag green">✓ completa</span>' : `<span class="tag orange">⚠ incompleta · ${p.faltas.length} falta(s)</span>`)
           : ((p.faltas || []).length ? `<span class="tag orange">⚠ ${p.faltas.length} falta(s)</span>` : '');
@@ -2743,22 +2766,20 @@ function fichaBody(fd) {
   };
 }
 
-// Painel de custo da ficha: custo, preço sugerido e CMV
+// Dentro da ficha: custo atual, preço de venda, CMV e preço ideal lado a lado
+// (WhatsApp x iFood), recalculado a cada compra de insumo.
 function economicsPanel(p) {
   const e = p.economics;
   if (!e) return ''; // sem preços (funcionário): não mostra o painel de custo
-  const cls = e.status === 'bom' ? 'green' : e.status === 'atenção' ? 'orange' : e.status === 'alto' ? 'red' : '';
   const r = (v) => (v == null ? '—' : money(v));
+  const est = (v) => (p.temEstimativa ? `<span class="estimativa">${v}</span>` : v);
   return `
   <div class="econ">
-    <div class="econ-row"><span>Custo total da receita${p.temEstimativa ? ' <span class="tag estimativa">com estimativa</span>' : ''}</span><b${p.temEstimativa ? ' class="estimativa"' : ''}>${r(e.total)}</b></div>
-    <div class="econ-row"><span>Custo por pote (porção)</span><b${p.temEstimativa ? ' class="estimativa"' : ''}>${r(e.costPerPortion)}</b></div>
-    <div class="econ-row"><span>Preço sugerido (CMV ${e.cmvTarget}%)</span><b${p.temEstimativa ? ' class="estimativa"' : ''}>${r(e.suggestedPrice)}</b></div>
-    <div class="econ-row"><span>Preço WhatsApp / iFood</span><b>${e.salePrice ? money(e.salePrice) : '—'} / ${p.salePriceIfood ? money(p.salePriceIfood) : '—'}</b></div>
-    ${canalLinha('WhatsApp', p.canais && p.canais.whatsapp, '', p.temEstimativa)}
-    ${canalLinha('iFood', p.canais && p.canais.ifood, p.canais && p.canais.ifood && !p.canais.ifood.descontoConfirmado ? ' <span class="tag orange">hipótese</span>' : '', p.temEstimativa)}
-    <div class="econ-row"><span>CMV atual</span><span class="tag ${cls}">${e.cmvNow == null ? '—' : e.cmvNow.toFixed(1).replace('.', ',') + '%'} · ${esc(e.status)}</span></div>
-    ${e.incompatible ? '<p class="danger-title">Há ingrediente sem custo ou unidade compatível. Revise a ficha.</p>' : ''}
+    <div class="econ-row"><span>Custo total da receita${e.custoCompleto ? '' : ' (parcial conhecido)'}${p.temEstimativa ? ' <span class="tag estimativa">com estimativa</span>' : ''}</span><b>${est(r(e.total))}</b></div>
+    <div class="econ-row"><span>Custo por pote (porção)</span><b>${est(r(e.costPerPortion))}</b></div>
+    ${cmvComparativo(p)}
+    <p class="min">Preço ideal = preço de prateleira para o CMV bater a meta de ${String(e.cmvTarget).replace('.', ',')}%; no iFood já desconta o desconto total${p.canais && p.canais.ifood && !p.canais.ifood.descontoConfirmado ? ' (hipótese, ainda não confirmado no repasse)' : ''}. Compra nova de qualquer ingrediente recalcula custo, CMV e preço ideal na hora.</p>
+    ${e.custoCompleto ? '' : '<p class="min">⚠ Sem CMV nem preço ideal ainda: falta abastecer a ficha (veja acima). Nenhum número foi inventado.</p>'}
   </div>`;
 }
 
