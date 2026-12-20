@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.33.0',
+    date: '2026-12-20',
+    time: '14:16',
+    changes: [
+      'Fichas técnicas ganharam a aba Resultado e preços ao lado: resultado de cada produto reunido, com custo da receita e por pote, preço de venda no WhatsApp e no iFood lado a lado, receita líquida, CMV atual contra a meta, preço ideal para bater a meta de CMV (no iFood já com o desconto total, marcado como hipótese enquanto o repasse não confirmar), diferença para o ideal e margem por pote. O mesmo comparativo aparece dentro de cada ficha.',
+      'Tudo que é comprado altera o CMV: compra nova de insumo atualiza o custo e o histórico e recalcula custo, CMV e preço ideal de todas as fichas que usam aquele insumo, na hora e sem clique de confirmação. Preço médio de mercado continua com fundo laranja (estimativa) e a compra real substitui automaticamente.',
+      'Ficha sem quantidade, sem custo, sem rendimento ou sem porção mostra o que falta e fica sem CMV e sem preço ideal — nenhum número inventado; o custo total aparece como parcial conhecido. Com custo completo e só faltando preço de venda, o preço ideal já aparece para cadastrar.',
+    ],
+  },
+  {
     version: '2.32.0',
     date: '2026-12-20',
     time: '14:14',
