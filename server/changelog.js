@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.42.0',
+    date: '2026-12-21',
+    time: '00:20',
+    changes: [
+      'Vendas preparadas para Saipos e Anota Aí: cada lançamento pode guardar plataforma, unidade (Brilhante, Carandá, Oyakisoba, Monte Castelo), canal, turno, forma de pagamento, pedidos, ticket médio, bruto, taxas, descontos, líquido/repasse e origem da importação. Campos novos são opcionais; lançamento antigo continua válido.',
+      'Integração de vendas: a chave do Muse pode ler o dia e lançar o fechamento (comando venda/vendas). Com referência estável do fechamento, reimportar o mesmo dia atualiza o lançamento em vez de duplicar. Repasse a receber só vira conta quando informado como a receber (iFood continua como antes). Nenhum preço foi mudado.',
+    ],
+  },
+  {
     version: '2.41.0',
     date: '2026-12-20',
     time: '16:00',
