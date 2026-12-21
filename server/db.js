@@ -571,6 +571,24 @@ CREATE TABLE IF NOT EXISTS sales_entries (
 );
 CREATE INDEX IF NOT EXISTS sales_entries_company_day
   ON sales_entries (company_id, sale_date DESC, channel, shift);
+-- Faturamento por plataforma (Saipos/Anota Ai/iFood) e unidade, forma de
+-- pagamento, taxas/descontos e origem da importacao. Tudo opcional/aditivo:
+-- lancamento antigo continua valido sem preencher nada disso.
+ALTER TABLE sales_entries ADD COLUMN IF NOT EXISTS platform TEXT NOT NULL DEFAULT '';
+ALTER TABLE sales_entries ADD COLUMN IF NOT EXISTS unit TEXT NOT NULL DEFAULT '';
+ALTER TABLE sales_entries ADD COLUMN IF NOT EXISTS payment_method TEXT NOT NULL DEFAULT '';
+ALTER TABLE sales_entries ADD COLUMN IF NOT EXISTS fees_amount NUMERIC(12,2) CHECK (fees_amount IS NULL OR fees_amount >= 0);
+ALTER TABLE sales_entries ADD COLUMN IF NOT EXISTS discounts_amount NUMERIC(12,2) CHECK (discounts_amount IS NULL OR discounts_amount >= 0);
+ALTER TABLE sales_entries ADD COLUMN IF NOT EXISTS source TEXT NOT NULL DEFAULT 'manual';
+ALTER TABLE sales_entries ADD COLUMN IF NOT EXISTS source_ref TEXT;
+ALTER TABLE sales_entries ADD COLUMN IF NOT EXISTS receivable_expected BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE UNIQUE INDEX IF NOT EXISTS sales_entries_source_ref_unique
+  ON sales_entries (company_id, source_ref) WHERE source_ref IS NOT NULL AND source_ref <> '';
+DO $$ BEGIN
+  ALTER TABLE sales_entries DROP CONSTRAINT IF EXISTS sales_entries_channel_check;
+  ALTER TABLE sales_entries ADD CONSTRAINT sales_entries_channel_check
+    CHECK (channel IN ('ifood','anotaai','whatsapp','balcao','saipos','telefone','outro'));
+EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 -- Fechamento do dia simples (administradores): marca o dia conferido.
 CREATE TABLE IF NOT EXISTS day_closures (
