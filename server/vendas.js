@@ -8,7 +8,9 @@
 const crypto = require('crypto');
 const { createEntry, parseMoney } = require('./financeiro');
 
-const CHANNELS = { ifood: 'iFood', anotaai: 'Anota Aí', whatsapp: 'WhatsApp', balcao: 'Balcão' };
+const CHANNELS = { ifood: 'iFood', anotaai: 'Anota Aí', whatsapp: 'WhatsApp', balcao: 'Balcão', saipos: 'Saipos', telefone: 'Telefone', outro: 'Outro' };
+const PLATFORMS = { saipos: 'Saipos', anotaai: 'Anota Aí', ifood: 'iFood', manual: 'Manual', outro: 'Outro' };
+const UNITS = { brilhante: 'Brilhante', caranda: 'Carandá', oyakisoba: 'Oyakisoba', 'monte-castelo': 'Monte Castelo' };
 const SHIFTS = { almoco: 'Almoço', janta: 'Janta' };
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const round2 = (n) => Math.round(n * 100) / 100;
@@ -23,8 +25,8 @@ function validateSale(body, today) {
   if (date > today) throw httpErr(400, 'Data da venda não pode ser futura');
   const channelRaw = String(b.canal || b.channel || '').trim().toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '');
-  const channel = { ifood: 'ifood', anotaai: 'anotaai', whatsapp: 'whatsapp', balcao: 'balcao' }[channelRaw];
-  if (!channel) throw httpErr(400, 'Canal inválido (iFood, Anota Aí, WhatsApp ou balcão)');
+  const channel = { ifood: 'ifood', anotaai: 'anotaai', whatsapp: 'whatsapp', balcao: 'balcao', saipos: 'saipos', telefone: 'telefone', outro: 'outro' }[channelRaw];
+  if (!channel) throw httpErr(400, 'Canal inválido (iFood, Anota Aí, WhatsApp, balcão, Saipos ou telefone)');
   const shiftRaw = String(b.turno || b.shift || '').trim().toLowerCase()
     .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
   const shift = { almoco: 'almoco', janta: 'janta', noite: 'janta' }[shiftRaw];
@@ -40,8 +42,26 @@ function validateSale(body, today) {
   const payoutRaw = b.dataRepasse ?? b.payoutDate ?? b.payout_date ?? null;
   const payoutDate = payoutRaw ? String(payoutRaw).slice(0, 10) : null;
   if (payoutDate && !isDate(payoutDate)) throw httpErr(400, 'Data do repasse inválida (use AAAA-MM-DD)');
+  const norm = (x) => String(x || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '');
+  const platformRaw = norm(b.plataforma || b.platform || b.origemPlataforma || '');
+  const platform = platformRaw ? ({ saipos: 'saipos', anotaai: 'anotaai', ifood: 'ifood', manual: 'manual', outro: 'outro' }[platformRaw] || null) : '';
+  if (platformRaw && !platform) throw httpErr(400, 'Plataforma inválida (Saipos, Anota Aí, iFood ou manual)');
+  const unitRaw = String(b.unidade || b.unit || b.loja || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, '-');
+  const unit = unitRaw ? ({ brilhante: 'brilhante', caranda: 'caranda', oyakisoba: 'oyakisoba', 'monte-castelo': 'monte-castelo', montecastelo: 'monte-castelo' }[unitRaw] || null) : '';
+  if (unitRaw && !unit) throw httpErr(400, 'Unidade inválida (Brilhante, Carandá, Oyakisoba ou Monte Castelo)');
+  const fees = parseMoney(b.taxas ?? b.fees ?? b.taxa);
+  if (fees != null && !(fees >= 0)) throw httpErr(400, 'Taxas inválidas');
+  const discounts = parseMoney(b.descontos ?? b.discounts ?? b.desconto);
+  if (discounts != null && !(discounts >= 0)) throw httpErr(400, 'Descontos inválidos');
   return {
     date, channel, shift, gross: round2(gross), orders,
+    platform: platform || '', unit: unit || '',
+    paymentMethod: String(b.formaPagamento || b.paymentMethod || b.pagamento || '').trim().slice(0, 60),
+    fees: fees == null ? null : round2(fees),
+    discounts: discounts == null ? null : round2(discounts),
+    source: String(b.origem || b.source || (platform ? platform : 'manual')).trim().slice(0, 60) || 'manual',
+    sourceRef: String(b.referencia || b.sourceRef || b.source_ref || b.idExterno || '').trim().slice(0, 200) || null,
+    receivableExpected: !!(b.gerarContaReceber ?? b.receivableExpected ?? false),
     net: net == null ? null : round2(net), payoutDate,
     notes: String(b.observacoes || b.notes || b.observacao || '').trim().slice(0, 500),
   };
@@ -68,6 +88,12 @@ function saleJson(r, descontoPct, descontoConfirmado) {
     descontoRealPct: net != null && gross > 0 ? Math.round((1 - net / gross) * 1000) / 10 : null,
     dataRepasse: r.payout_date ? dateStr(r.payout_date) : null,
     contaReceberId: r.financial_entry_id || null,
+    plataforma: r.platform || '', plataformaRotulo: PLATFORMS[r.platform] || r.platform || '',
+    unidade: r.unit || '', unidadeRotulo: UNITS[r.unit] || r.unit || '',
+    formaPagamento: r.payment_method || '',
+    taxas: r.fees_amount == null ? null : Number(r.fees_amount),
+    descontos: r.discounts_amount == null ? null : Number(r.discounts_amount),
+    origem: r.source || 'manual', referencia: r.source_ref || null,
     observacoes: r.notes || '',
     criadoEm: r.created_at,
   };
@@ -78,13 +104,13 @@ function saleJson(r, descontoPct, descontoConfirmado) {
 // apagar o líquido apaga a conta ainda não recebida. Conta já recebida nunca
 // é apagada nem alterada por aqui.
 async function syncReceivable(db, { companyId, actorId, sale }) {
-  const ref = `repasse-ifood:venda:${sale.id}`;
+  const ref = `repasse-${sale.platform || sale.channel}:venda:${sale.id}`;
   const { rows: existe } = await db.query(
     'SELECT * FROM financial_entries WHERE company_id = $1 AND source_ref = $2 LIMIT 1',
     [companyId, ref]
   );
   const atual = existe[0] || null;
-  const deveExistir = sale.channel === 'ifood' && sale.net_amount != null && Number(sale.net_amount) > 0;
+  const deveExistir = (sale.channel === 'ifood' || sale.receivable_expected) && sale.net_amount != null && Number(sale.net_amount) > 0;
   if (!deveExistir) {
     if (atual && !atual.paid_at) {
       await db.query('DELETE FROM financial_entries WHERE id = $1', [atual.id]);
@@ -97,11 +123,11 @@ async function syncReceivable(db, { companyId, actorId, sale }) {
     const criada = await createEntry(db, {
       companyId, actorId,
       body: {
-        tipo: 'receber', cliente: 'iFood',
-        descricao: `Repasse iFood · venda de ${dateStr(sale.sale_date)} (${SHIFTS[sale.shift] || sale.shift})`,
+        tipo: 'receber', cliente: PLATFORMS[sale.platform] || CHANNELS[sale.channel] || 'Repasse',
+        descricao: `Repasse ${PLATFORMS[sale.platform] || CHANNELS[sale.channel] || ''} · venda de ${dateStr(sale.sale_date)} (${SHIFTS[sale.shift] || sale.shift})`,
         valor: Number(sale.net_amount),
         vencimento: sale.payout_date ? dateStr(sale.payout_date) : null,
-        titularidade: 'pj', origem: 'repasse-ifood', referencia: ref,
+        titularidade: 'pj', origem: `repasse-${sale.platform || sale.channel}`, referencia: ref,
         observacoes: `Venda bruta R$ ${Number(sale.gross_amount).toFixed(2)} · repasse líquido informado`,
       },
     });
@@ -176,8 +202,12 @@ async function listSales(db, companyId, { date, today }) {
       liquidoInformado: soma(vendas.filter((v) => v.liquido != null), 'liquido'),
       liquidoEstimado: soma(vendas.filter((v) => v.liquidoEstimado != null), 'liquidoEstimado'),
       lancamentos: vendas.length,
+      taxas: soma(vendas.filter((v) => v.taxas != null), 'taxas'),
+      descontos: soma(vendas.filter((v) => v.descontos != null), 'descontos'),
     },
     porCanal: grupo('canal', CHANNELS),
+    porPlataforma: grupo('plataforma', PLATFORMS),
+    porUnidade: grupo('unidade', UNITS),
     porTurno: grupo('turno', SHIFTS),
     fechamento: fech[0] ? {
       fechado: true, fechadoEm: fech[0].closed_at,
@@ -188,12 +218,25 @@ async function listSales(db, companyId, { date, today }) {
 
 async function createSale(db, { companyId, actorId, body, today }) {
   const v = validateSale(body, today);
+  // Idempotente por referencia de origem: reimportar o mesmo fechamento
+  // (ex.: saipos:2026-12-20:brilhante:janta) atualiza, nunca duplica.
+  if (v.sourceRef) {
+    const { rows: existe } = await db.query(
+      'SELECT id FROM sales_entries WHERE company_id = $1 AND source_ref = $2 LIMIT 1',
+      [companyId, v.sourceRef]);
+    if (existe[0]) {
+      const venda = await updateSale(db, { companyId, actorId, id: existe[0].id, body, today });
+      return { ...venda, jaExistia: true, atualizado: true };
+    }
+  }
   const id = crypto.randomUUID();
   const { rows } = await db.query(
     `INSERT INTO sales_entries
-       (id, company_id, sale_date, channel, shift, gross_amount, orders, net_amount, payout_date, notes, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
-    [id, companyId, v.date, v.channel, v.shift, v.gross, v.orders, v.net, v.payoutDate, v.notes, actorId || null]
+       (id, company_id, sale_date, channel, shift, gross_amount, orders, net_amount, payout_date, notes, created_by,
+        platform, unit, payment_method, fees_amount, discounts_amount, source, source_ref, receivable_expected)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19) RETURNING *`,
+    [id, companyId, v.date, v.channel, v.shift, v.gross, v.orders, v.net, v.payoutDate, v.notes, actorId || null,
+     v.platform, v.unit, v.paymentMethod, v.fees, v.discounts, v.source, v.sourceRef, v.receivableExpected]
   );
   await syncReceivable(db, { companyId, actorId, sale: rows[0] });
   const { rows: final } = await db.query('SELECT * FROM sales_entries WHERE id = $1', [id]);
@@ -216,13 +259,24 @@ async function updateSale(db, { companyId, actorId, id, body, today }) {
     liquido: body.liquido === undefined ? (a.net_amount == null ? null : Number(a.net_amount)) : body.liquido,
     dataRepasse: body.dataRepasse === undefined ? (a.payout_date ? dateStr(a.payout_date) : null) : body.dataRepasse,
     observacoes: body.observacoes ?? a.notes,
+    plataforma: body.plataforma ?? a.platform ?? '',
+    unidade: body.unidade ?? a.unit ?? '',
+    formaPagamento: body.formaPagamento ?? a.payment_method ?? '',
+    taxas: body.taxas === undefined ? (a.fees_amount == null ? null : Number(a.fees_amount)) : body.taxas,
+    descontos: body.descontos === undefined ? (a.discounts_amount == null ? null : Number(a.discounts_amount)) : body.descontos,
+    origem: body.origem ?? a.source ?? 'manual',
+    referencia: body.referencia ?? a.source_ref ?? null,
+    gerarContaReceber: body.gerarContaReceber ?? a.receivable_expected ?? false,
   };
   const v = validateSale(merged, today);
   const { rows } = await db.query(
     `UPDATE sales_entries SET sale_date=$3, channel=$4, shift=$5, gross_amount=$6,
-            orders=$7, net_amount=$8, payout_date=$9, notes=$10, updated_at=now()
+            orders=$7, net_amount=$8, payout_date=$9, notes=$10, platform=$11, unit=$12,
+            payment_method=$13, fees_amount=$14, discounts_amount=$15, source=$16,
+            source_ref=$17, receivable_expected=$18, updated_at=now()
       WHERE id=$1 AND company_id=$2 RETURNING *`,
-    [id, companyId, v.date, v.channel, v.shift, v.gross, v.orders, v.net, v.payoutDate, v.notes]
+    [id, companyId, v.date, v.channel, v.shift, v.gross, v.orders, v.net, v.payoutDate, v.notes,
+     v.platform, v.unit, v.paymentMethod, v.fees, v.discounts, v.source, v.sourceRef, v.receivableExpected]
   );
   await syncReceivable(db, { companyId, actorId, sale: rows[0] });
   const { rows: final } = await db.query('SELECT * FROM sales_entries WHERE id = $1', [id]);
@@ -315,4 +369,4 @@ app.delete('/api/admin/vendas/fechamento', ...adminOnly, async (req, res) => {
 
 }
 
-module.exports = { registerVendasRoutes, listSales, createSale, updateSale, deleteSale, validateSale, CHANNELS, SHIFTS };
+module.exports = { registerVendasRoutes, listSales, createSale, updateSale, deleteSale, validateSale, CHANNELS, SHIFTS, PLATFORMS, UNITS };
