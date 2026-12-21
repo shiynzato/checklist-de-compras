@@ -12,6 +12,7 @@ const { loadFichas, createFicha, updateFicha, mergeFichaIngredients, setIfoodDis
 const { loadProduction, upsertProduction, generateActions } = require('./producao');
 const { addDays } = require('./tasks');
 const { createEntry, updateEntry, editAuditText, listEntries, listPurchasesByDay, settleEntry, unsettleEntry, findPendingEntry, entryJson } = require('./financeiro');
+const { listSales, createSale } = require('./vendas');
 
 // compras e checklist: lançar e dar baixa. presenca: ler e marcar presença. tarefas: criar tarefa.
 const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro'];
@@ -616,6 +617,28 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
   };
   app.put('/api/v1/financeiro/:id', apiKeyAuth, needFinanceiro, editarConta);
   app.patch('/api/v1/financeiro/:id', apiKeyAuth, needFinanceiro, editarConta);
+
+  // ----- vendas/repasse (Saipos, Anota Aí, iFood): ler o dia e lançar
+  // fechamento sem duplicar. Com "referencia" estável (ex.:
+  // saipos:2026-12-20:brilhante:janta), reimportar atualiza o mesmo
+  // lançamento. Plataforma/unidade/forma de pagamento/taxas são opcionais.
+  app.get('/api/v1/vendas', apiKeyAuth, needFinanceiro, async (req, res) => {
+    const actor = req.integration.actor;
+    res.json(await listSales(pool, actor.companyId, {
+      date: req.query.data || req.query.date, today: todayISO(),
+    }));
+  });
+
+  app.post('/api/v1/vendas', apiKeyAuth, needFinanceiro, async (req, res) => {
+    const actor = req.integration.actor;
+    const venda = await createSale(pool, {
+      companyId: actor.companyId, actorId: actor.id,
+      body: req.body || {}, today: todayISO(),
+    });
+    await audit(actor, venda.jaExistia ? 'venda_editada' : 'venda_registrada',
+      `${venda.plataformaRotulo || venda.canalRotulo} ${venda.unidadeRotulo || ''} ${venda.turnoRotulo} ${venda.data}: bruto R$ ${venda.bruto.toFixed(2)} (via integração)`);
+    res.status(venda.jaExistia ? 200 : 201).json({ ok: true, jaExistia: !!venda.jaExistia, venda });
+  });
 
   // ----- presença: ler quem está e quem faltou, e marcar presença pelo nome -----
   // Marcar: { data?, nomes: ["kaua", ...] (ou nome), situacao?: "presente"|"ausente"|"falta",
