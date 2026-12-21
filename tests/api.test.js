@@ -2659,6 +2659,32 @@ test('vendas e repasse por canal/turno: só admin PJ, repasse iFood vira a receb
   assert.ok(!fin3.contas.some((c) => c.id === v1.data.venda.contaReceberId), 'conta do repasse sai junto');
 });
 
+test('vendas Saipos/Anota Ai pela integracao: plataforma/unidade/pagamento/taxas e referencia sem duplicar', async () => {
+  const hoje = todayISO();
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse vendas', scopes: ['financeiro'] })).data.token;
+  const api = async (method, url, body) => {
+    const res = await fetch(base + url, { method, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  const ref = `saipos:${hoje}:brilhante:janta:balcao`;
+  const v1 = await api('POST', '/api/v1/vendas', { data: hoje, plataforma: 'Saipos', unidade: 'Brilhante', canal: 'balcao', turno: 'janta', bruto: 1000, pedidos: 20, taxas: 30, descontos: 10, liquido: 960, formaPagamento: 'Pix', referencia: ref });
+  assert.equal(v1.status, 201, JSON.stringify(v1.data));
+  assert.equal(v1.data.venda.plataforma, 'saipos');
+  assert.equal(v1.data.venda.unidade, 'brilhante');
+  assert.equal(v1.data.venda.ticketMedio, 50);
+  assert.equal(v1.data.venda.contaReceberId, null, 'sem gerarContaReceber nao cria conta');
+  const v2 = await api('POST', '/api/v1/vendas', { data: hoje, plataforma: 'saipos', unidade: 'brilhante', canal: 'balcao', turno: 'janta', bruto: 1100, pedidos: 22, taxas: 33, liquido: 1067, formaPagamento: 'Pix', referencia: ref });
+  assert.equal(v2.status, 200);
+  assert.equal(v2.data.jaExistia, true);
+  assert.equal(v2.data.venda.id, v1.data.venda.id, 'reimportar atualiza, nao duplica');
+  const dia = (await api('GET', `/api/v1/vendas?data=${hoje}`)).data;
+  assert.equal(dia.vendas.filter((v) => v.referencia === ref).length, 1);
+  assert.equal(dia.porPlataforma.saipos.bruto, 1100);
+  assert.equal(dia.porUnidade.brilhante.bruto, 1100);
+  assert.equal(dia.totais.taxas, 33);
+  await call('DELETE', `/api/admin/vendas/${v1.data.venda.id}`, caldinAdmin);
+});
+
 test('abastecer ficha guiado dos 5 principais, custo de embalagem e alerta de CMV', async () => {
   const { seedCaldo1L } = require('../server/cardapio-fichas');
   await seedCaldo1L(pool);
