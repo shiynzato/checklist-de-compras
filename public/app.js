@@ -2842,34 +2842,80 @@ function viewPainelCmv() {
   if (!d) return '<p class="muted pad">Carregando painel…</p>';
   if (!hasPerm('precos')) return '<div class="card pad center">Resultado e preços só para quem tem a permissão de preços.</div>';
   const cfg = d.painelCmv || { ifoodDescontoPct: 23, ifoodDescontoConfirmado: false };
+  // Visualização final em lista (22/12/2026): Nome do Produto, Valor Atual,
+  // Valor Ideal e Margem comparativa do Mercado, separada em duas partes —
+  // iFood e WhatsApp/Anota Aí/Saipos. Valor ideal = preço para o CMV bater a
+  // meta (proposta, fase de relatórios: nada muda preço sozinho). Margem
+  // comparativa = quanto o valor atual está acima/abaixo da média de mercado
+  // do mesmo produto nos 15 restaurantes da região com ótima reputação e
+  // estabelecidos; sem busca lançada, mostra "aguardando busca", sem inventar.
+  const pct1 = (v) => v.toFixed(1).replace('.', ',') + '%';
+  const margemMercado = (atual, mercado) => {
+    if (!mercado) return '<span class="tag orange">aguardando busca</span><br><span class="min">15 restaurantes da região</span>';
+    if (!atual) return `média ${money(mercado)}<br><span class="min">sem valor atual</span>`;
+    const dif = atual - mercado;
+    const pctDif = (dif / mercado) * 100;
+    return `<span class="min">média ${money(mercado)}<br>${dif >= 0 ? '+' : '−'}${money(Math.abs(dif))} (${dif >= 0 ? '+' : '−'}${pct1(Math.abs(pctDif))})</span>`;
+  };
+  const abaixoAcima = (atual, mercado) => {
+    if (!mercado || !atual) return '<span class="min">aguardando busca</span>';
+    const pctDif = ((atual - mercado) / mercado) * 100;
+    if (Math.abs(pctDif) <= 5) return `<span class="tag green">na média</span><br><span class="min">${pctDif >= 0 ? '+' : '−'}${pct1(Math.abs(pctDif))}</span>`;
+    return pctDif < 0
+      ? `<span class="tag orange">▼ abaixo da média</span><br><span class="min">−${pct1(Math.abs(pctDif))}</span>`
+      : `<span class="tag red">▲ acima da média</span><br><span class="min">+${pct1(pctDif)}</span>`;
+  };
+  // Opinião curta: cruza mercado x ideal (CMV). Sem busca, não inventa.
+  const opiniao = (atual, ideal, mercado) => {
+    if (!mercado) return '<span class="min">Aguardando busca de mercado para opinar.</span>';
+    if (!atual) return '<span class="min">Sem valor atual: cadastrar preço antes de opinar.</span>';
+    const pctDif = ((atual - mercado) / mercado) * 100;
+    if (ideal != null && atual < ideal && pctDif < -5)
+      return '<b>Subir:</b> abaixo da média e abaixo do ideal — espaço para subir sem sair do mercado.';
+    if (ideal != null && atual < ideal && Math.abs(pctDif) <= 5)
+      return '<b>Subir com cuidado:</b> na média, mas abaixo do ideal — subir pouco ou baixar custo.';
+    if (ideal != null && atual < ideal && pctDif > 5)
+      return '<b>Manter:</b> acima da média e ainda abaixo do ideal — preço não resolve, baixar custo.';
+    if (pctDif > 10)
+      return '<b>Descer ou justificar:</b> bem acima da média — risco de perder pedido.';
+    if (pctDif < -10)
+      return '<b>Subir:</b> bem abaixo da média — deixando dinheiro na mesa.';
+    return '<b>Manter:</b> perto da média e do ideal.';
+  };
+  const lista = (titulo, canal, mercadoKey) => `
+    <h3 class="pad-top">${titulo}</h3>
+    <div class="card lista-precos">
+      <div class="lp-head"><div>Nome do Produto</div><div>Valor Atual</div><div>Valor Ideal</div><div>Margem comparativa do Mercado</div><div>Abaixo/Acima da média</div><div>Opinião</div></div>
+      ${d.products.length ? d.products.map((p) => {
+        const c = p.canais && p.canais[canal];
+        const atual = c && c.preco ? c.preco : null;
+        const ideal = c && c.precoIdeal != null ? c.precoIdeal : null;
+        const mercado = p.mercado ? p.mercado[mercadoKey] : null;
+        return `<div class="lp-row" data-act="openFicha" data-id="${p.id}" title="Abrir ficha">
+          <div class="lp-nome">${esc(p.name)}${p.completa ? '' : ' <span class="tag orange">incompleta</span>'}${p.temEstimativa ? ' <span class="tag estimativa">custo estimado</span>' : ''}${c && c.cmvPct != null ? `<br><span class="min">CMV ${pct1(c.cmvPct)} (meta ${p.cmvTarget}%)</span>` : `<br><span class="min">sem CMV — falta: ${p.faltas.map(esc).join(' · ')}</span>`}</div>
+          <div>${atual ? money(atual) : '<span class="min">a confirmar</span>'}</div>
+          <div>${ideal != null ? `<span class="cmv-ideal">${money(ideal)}</span>` : '<span class="min">—</span>'}</div>
+          <div>${margemMercado(atual, mercado)}${mercado && p.mercado.fonte ? `<br><span class="min">${esc(p.mercado.fonte)}</span>` : ''}</div>
+          <div>${abaixoAcima(atual, mercado)}</div>
+          <div class="lp-opiniao">${opiniao(atual, ideal, mercado)}</div>
+        </div>`;
+      }).join('') : '<div class="pad center">Nenhuma ficha cadastrada ainda.</div>'}
+    </div>`;
   return `
   <div class="row-between pad-top"><h2>Resultado e preços</h2></div>
-  <p class="muted">Resultado de cada produto lado a lado: custo da ficha, preço de venda no WhatsApp e no iFood, CMV atual e preço ideal na meta de CMV. Tudo que é comprado altera o custo do insumo e recalcula o CMV e o preço ideal de todas as fichas que usam ele, na hora. No iFood, a conta usa a receita líquida depois do desconto total.</p>
+  <p class="muted">Visualização final em lista, separada por canal. <b>Valor Ideal</b> é proposta para o CMV bater a meta — fase de relatórios, nenhum preço muda sem você mandar. <b>Margem comparativa do Mercado</b> compara o valor atual com a média do mesmo produto em 15 restaurantes da região com ótima reputação e estabelecidos (nada de restaurante que começou neste ano); produto ainda sem busca mostra “aguardando busca”, sem número inventado. Toque num produto para abrir a ficha.</p>
   <div class="card pad">
     <div class="name">Desconto total do iFood: ${String(cfg.ifoodDescontoPct).replace('.', ',')}%
       ${cfg.ifoodDescontoConfirmado ? '<span class="tag green">confirmado</span>' : '<span class="tag orange">⚠ hipótese — ainda não confirmado</span>'}</div>
-    <div class="min">Comissão + pagamento + imposto + promoção/cupom, somados. ${cfg.ifoodDescontoConfirmado ? '' : 'Enquanto for hipótese, o CMV do canal iFood é estimativa.'}</div>
+    <div class="min">Comissão + pagamento + imposto + promoção/cupom, somados. ${cfg.ifoodDescontoConfirmado ? '' : 'Enquanto for hipótese, o valor ideal do iFood é estimativa.'}</div>
     <div class="ing-row" style="margin-top:8px">
       <input id="ifoodDesconto" type="number" min="0" max="90" step="any" inputmode="decimal" value="${cfg.ifoodDescontoPct}" aria-label="Desconto total do iFood em %">
       <label class="min" style="align-self:center"><input id="ifoodConfirmado" type="checkbox" ${cfg.ifoodDescontoConfirmado ? 'checked' : ''}> valor real confirmado</label>
       <button class="btn primary small" data-act="saveIfoodDesconto">Salvar</button>
     </div>
   </div>
-  ${d.products.length ? d.products.map((p) => `
-    <div class="card pad">
-      <div class="name">${esc(p.name)} ${p.completa ? '<span class="tag green">✓ completa</span>' : `<span class="tag orange">⚠ incompleta · ${p.faltas.length} falta(s)</span>`}${p.temEstimativa ? ' <span class="tag estimativa">custo com estimativa de mercado</span>' : ''}</div>
-      <div class="min">custo da receita ${p.economics ? (p.temEstimativa ? `<span class="estimativa">${money(p.economics.total)}</span>` : money(p.economics.total)) : '—'}${p.economics && !p.economics.custoCompleto ? ' (parcial conhecido)' : ''} · embalagem por pote ${p.economics && p.economics.custoEmbalagemPorPorcao != null ? money(p.economics.custoEmbalagemPorPorcao) : 'sem custo'} · custo por pote ${p.economics && p.economics.costPerPortion != null ? (p.temEstimativa ? `<span class="estimativa">${money(p.economics.costPerPortion)}</span>` : money(p.economics.costPerPortion)) : '—'} · meta CMV ${p.cmvTarget}%</div>
-      ${['whatsapp', 'ifood'].map((canal) => {
-        const c = p.canais && p.canais[canal];
-        return c && c.cmvPct != null && c.cmvPct > (p.cmvTarget || 30)
-          ? `<div class="min"><span class="tag red">⚠ CMV ${canal === 'ifood' ? 'iFood' : 'WhatsApp'} ${String(c.cmvPct).replace('.', ',')}% acima da meta de ${p.cmvTarget || 30}%</span></div>` : '';
-      }).join('')}
-      ${p.completa ? '' : `<div class="min">Sem margem inventada — falta: ${p.faltas.map(esc).join(' · ')}</div>`}
-      ${p.temEstimativa ? `<div class="min">⚠ CMV/margem com preço médio de mercado (estimativa) em: ${p.ingredientesEstimados.map(esc).join(', ')}. A compra real substitui automaticamente.</div>` : ''}
-      ${cmvComparativo(p)}
-      <button class="btn small" data-act="openFicha" data-id="${p.id}">Abrir ficha</button>
-    </div>`).join('')
-    : '<div class="card pad center">Nenhuma ficha cadastrada ainda.</div>'}
+  ${lista('Preço para iFood', 'ifood', 'ifood')}
+  ${lista('Preço para WhatsApp, Anota Aí e Saipos', 'whatsapp', 'direto')}
   `;
 }
 
