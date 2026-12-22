@@ -455,6 +455,16 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS sale_price_ifood NUMERIC(12,2) NOT
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS ifood_discount_pct NUMERIC(6,2) NOT NULL DEFAULT 23;
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS ifood_discount_confirmed BOOLEAN NOT NULL DEFAULT FALSE;
 
+-- Margem comparativa do mercado (22/12/2026): preço médio do mesmo produto em
+-- 15 restaurantes da região com ótima reputação e estabelecidos (nada de quem
+-- começou neste ano). Um valor para iFood e outro para WhatsApp/Anota Aí/Saipos.
+-- Vazio = aguardando busca; nenhum preço de mercado é inventado.
+ALTER TABLE products ADD COLUMN IF NOT EXISTS market_price_ifood NUMERIC(12,2) NOT NULL DEFAULT 0;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS market_price_direto NUMERIC(12,2) NOT NULL DEFAULT 0;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS market_price_source TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS market_price_sample TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS market_price_updated_at TIMESTAMPTZ;
+
 -- Preço médio de mercado (ESTIMATIVA) para ingrediente ainda sem compra registrada.
 -- Vale como custo provisório na ficha/painel, sempre marcado como estimativa, e é
 -- substituído (limpo) quando a compra real entra. Quem lança é o Muse, com fonte e data.
