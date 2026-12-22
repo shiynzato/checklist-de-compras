@@ -740,3 +740,15 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .fin-compras-totais { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 640px) { .fin-compras-totais { grid-template-columns: minmax(0, 1fr); } }
 .fin-compra-row .name { overflow-wrap: anywhere; }
+
+/* Lista final de preços (22/12/2026): Nome, Atual, Ideal, Margem do mercado */
+.lista-precos { overflow: hidden; }
+.lp-head, .lp-row { display: grid; grid-template-columns: minmax(0,1.4fr) minmax(0,.7fr) minmax(0,.7fr) minmax(0,1fr) minmax(0,.9fr) minmax(0,1.3fr); gap: 6px; padding: 8px 10px; align-items: start; }
+.lp-head { font-weight: 800; background: var(--primary-soft); font-size: .85rem; }
+.lp-row { border-top: 1px dashed var(--line); cursor: pointer; font-size: .92rem; }
+.lp-row > div { min-width: 0; overflow-wrap: anywhere; }
+.lp-row > div:nth-child(2), .lp-row > div:nth-child(3), .lp-head > div:nth-child(2), .lp-head > div:nth-child(3) { text-align: right; }
+.lp-nome { font-weight: 700; }
+
+.lp-opiniao { font-size: .85rem; }
+@media (max-width: 640px) { .lp-head, .lp-row { grid-template-columns: minmax(0,1.3fr) minmax(0,.7fr) minmax(0,.7fr) minmax(0,1fr); } .lp-head > div:nth-child(5), .lp-head > div:nth-child(6), .lp-row > div:nth-child(5), .lp-row > div:nth-child(6) { grid-column: span 2; } }
