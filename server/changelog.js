@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.43.0',
+    date: '2026-12-22',
+    time: '12:10',
+    changes: [
+      'Fichas técnicas → Resultado e preços virou a visualização final em lista pedida pelo Elvis: Nome do Produto, Valor Atual, Valor Ideal e Margem comparativa do Mercado, separada em duas partes — Preço para iFood e Preço para WhatsApp, Anota Aí e Saipos. Toque num produto para abrir a ficha.',
+      'Margem comparativa do Mercado compara o valor atual com a média do mesmo produto em 15 restaurantes da região com ótima reputação e estabelecidos (nada de restaurante que começou neste ano). Produto ainda sem busca lançada mostra "aguardando busca", sem número inventado; a busca de mercado alimenta a coluna produto a produto.',
+      'Valor Ideal continua proposta para o CMV bater a meta de 30% (iFood com desconto de 23% ainda como hipótese): fase de relatórios, nenhum preço foi mudado.',
+    ],
+  },
+  {
     version: '2.42.0',
     date: '2026-12-21',
     time: '00:20',
