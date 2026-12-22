@@ -189,6 +189,13 @@ async function loadFichas(pool, companyId) {
         cmvTarget: Number(p.cmv_target || 30),
         salePrice: Number(p.sale_price || 0), // preço WhatsApp (venda direta)
         salePriceIfood: Number(p.sale_price_ifood || 0),
+        mercado: {
+          ifood: Number(p.market_price_ifood || 0) || null,
+          direto: Number(p.market_price_direto || 0) || null,
+          fonte: p.market_price_source || '',
+          amostra: p.market_price_sample || '',
+          atualizadoEm: p.market_price_updated_at || null,
+        },
         economics,
         custoConfiavel,
         // Resultado por canal: sem custo confiável não ganha CMV/ideal/margem inventados.
