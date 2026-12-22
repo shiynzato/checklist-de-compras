@@ -7,6 +7,7 @@ const { todayISO } = require('./tasks');
 const { UNITS, convert, ingredientCost, productEconomics, channelEconomics, family } = require('./custos');
 
 const newId = () => crypto.randomUUID();
+const KINDS = ['manipulado', 'revenda'];
 const { hasPerm } = require('./permissions');
 
 function httpError(status, message) {
@@ -176,6 +177,7 @@ async function loadFichas(pool, companyId) {
       return {
         id: p.id,
         name: p.name,
+        kind: p.kind || 'manipulado',
         completa: faltas.length === 0,
         faltas,
         temEstimativa: ingredients.some((x) => x.custoEstimado),
@@ -295,10 +297,23 @@ async function validateFicha(pool, companyId, body) {
   if (cmvTarget == null || cmvTarget <= 0) throw httpError(400, 'CMV alvo inválido (use um número entre 1 e 100)');
   const salePrice = cleanNumber(body.salePrice ?? 0) ?? 0;
   const salePriceIfood = cleanNumber(body.salePriceIfood ?? 0) ?? 0;
+  const kind = KINDS.includes(body.kind) ? body.kind : 'manipulado';
+  // Revenda (ex.: bebida comprada e vendida): a ficha é o próprio item, 1 unidade, sem rendimento
+  if (kind === 'revenda') {
+    if (ingredients.length !== 1) throw httpError(400, 'Produto de revenda tem um único item (a bebida comprada)');
+    const unit = unitOf.get(ingredients[0].itemId);
+    return {
+      name, yieldText, notes, kind,
+      ingredients: [{ ...ingredients[0], qtyNum: 1, qtyUnit: unit, quantity: `1 ${unit}` }],
+      yieldQty: 1, yieldUnit: unit, portionQty: 1, portionUnit: unit,
+      cmvTarget, salePrice, salePriceIfood,
+    };
+  }
   return {
     name,
     yieldText,
     notes,
+    kind,
     ingredients,
     yieldQty,
     yieldUnit,
@@ -330,9 +345,9 @@ async function createFicha(pool, companyId, body) {
   try {
     await client.query('BEGIN');
     await client.query(
-      `INSERT INTO products (id, company_id, name, yield_text, notes, yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price, sale_price_ifood)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [id, companyId, v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, v.salePriceIfood]
+      `INSERT INTO products (id, company_id, name, yield_text, notes, yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price, sale_price_ifood, kind)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
+      [id, companyId, v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, v.salePriceIfood, v.kind]
     );
     await saveIngredients(client, id, v.ingredients);
     await client.query('COMMIT');
@@ -353,9 +368,9 @@ async function updateFicha(pool, companyId, id, body) {
     await client.query('BEGIN');
     const { rowCount } = await client.query(
       `UPDATE products SET name = $1, yield_text = $2, notes = $3, yield_qty = $4, yield_unit = $5,
-              portion_qty = $6, portion_unit = $7, cmv_target = $8, sale_price = $9, sale_price_ifood = $12
+              portion_qty = $6, portion_unit = $7, cmv_target = $8, sale_price = $9, sale_price_ifood = $12, kind = $13
         WHERE id = $10 AND company_id = $11`,
-      [v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, id, companyId, v.salePriceIfood]
+      [v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, id, companyId, v.salePriceIfood, v.kind]
     );
     if (!rowCount) throw httpError(404, 'Ficha não encontrada');
     await client.query('DELETE FROM product_ingredients WHERE product_id = $1', [id]);

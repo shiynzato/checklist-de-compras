@@ -2776,3 +2776,19 @@ test('embalagem: contagem física separada, teto semanal e trava de compra acima
   const semTeto = await call('PUT', '/api/admin/embalagem/teto', admin, { tetoSemanal: null });
   assert.equal(semTeto.data.tetoSemanal, null);
 });
+
+test('fichas: tipo manipulado ou revenda; revenda tem um único item', async () => {
+  const it = await call('POST', '/api/admin/items', caldinAdmin, { sector: 'producao', kind: 'estoque', name: 'Cerveja teste tipo', days: [0, 1, 2, 3, 4, 5, 6], unit: 'garrafa', cost: 10 });
+  assert.equal(it.status, 201);
+  const outro = await call('POST', '/api/admin/items', caldinAdmin, { sector: 'producao', kind: 'estoque', name: 'Refri teste tipo', days: [0], unit: 'garrafa', cost: 5 });
+  const r = await call('POST', '/api/admin/fichas', caldinAdmin, { name: 'Cerveja tipo', kind: 'revenda', salePrice: 20, ingredients: [{ itemId: it.data.id }] });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const p = (await call('GET', '/api/fichas', caldinAdmin)).data.products.find((x) => x.id === r.data.id);
+  assert.equal(p.kind, 'revenda');
+  const m = await call('POST', '/api/admin/fichas', caldinAdmin, { name: 'Caldo tipo', ingredients: [{ itemId: it.data.id, qtyNum: 1, qtyUnit: 'garrafa' }] });
+  assert.equal(m.status, 201);
+  const pm = (await call('GET', '/api/fichas', caldinAdmin)).data.products.find((x) => x.id === m.data.id);
+  assert.equal(pm.kind, 'manipulado', 'padrão é manipulado');
+  const dois = await call('POST', '/api/admin/fichas', caldinAdmin, { name: 'Revenda errada', kind: 'revenda', ingredients: [{ itemId: it.data.id }, { itemId: outro.data.id }] });
+  assert.equal(dois.status, 400);
+});

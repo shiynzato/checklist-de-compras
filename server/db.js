@@ -452,6 +452,8 @@ CREATE INDEX IF NOT EXISTS item_aliases_item ON item_aliases (item_id);
 -- Painel de CMV por canal: preço iFood por prato (sale_price = preço WhatsApp/direto)
 -- e desconto total do iFood da empresa. 23% é só HIPÓTESE inicial até Elvis confirmar o real.
 ALTER TABLE products ADD COLUMN IF NOT EXISTS sale_price_ifood NUMERIC(12,2) NOT NULL DEFAULT 0;
+-- Tipo da ficha: 'manipulado' (fazemos e vendemos) ou 'revenda' (compramos e vendemos, ex.: bebida)
+ALTER TABLE products ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'manipulado';
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS ifood_discount_pct NUMERIC(6,2) NOT NULL DEFAULT 23;
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS ifood_discount_confirmed BOOLEAN NOT NULL DEFAULT FALSE;
 

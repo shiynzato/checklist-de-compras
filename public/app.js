@@ -104,7 +104,7 @@ const S = {
   prodDate: null, // data da produção (padrão: amanhã)
   notices: null, // gestor: avisos e quem leu
   // Abas agrupadas: qual tela está aberta dentro de cada aba
-  sub: { checklist: 'checklist', items: 'itens', reports: 'relatorios', logs: 'logs', taskView: 'pessoa' },
+  sub: { checklist: 'checklist', items: 'itens', reports: 'relatorios', logs: 'logs', taskView: 'pessoa', fichaTipo: 'manipulado' },
   camView: 'hoje', // câmara fria: hoje | producao | manut
   camHoje: null,
   camDate: todayISO(), // dia da temperatura que está na tela (o administrador pode voltar a dias anteriores)
@@ -2882,11 +2882,14 @@ function viewPainelCmv() {
       return '<b>Subir:</b> bem abaixo da média — deixando dinheiro na mesa.';
     return '<b>Manter:</b> perto da média e do ideal.';
   };
+  // Produtos separados: manipulados (fazemos e vendemos) e bebidas/revenda (compramos e vendemos)
+  const tipo = S.sub.fichaTipo || 'manipulado';
+  const prods = d.products.filter((p) => (p.kind || 'manipulado') === tipo);
   const lista = (titulo, canal, mercadoKey) => `
     <h3 class="pad-top">${titulo}</h3>
     <div class="card lista-precos">
       <div class="lp-head"><div>Nome do Produto</div><div>Valor Atual</div><div>Valor Ideal</div><div>Margem comparativa do Mercado</div><div>Abaixo/Acima da média</div><div>Opinião</div></div>
-      ${d.products.length ? d.products.map((p) => {
+      ${prods.length ? prods.map((p) => {
         const c = p.canais && p.canais[canal];
         const atual = c && c.preco ? c.preco : null;
         const ideal = c && c.precoIdeal != null ? c.precoIdeal : null;
@@ -2903,6 +2906,7 @@ function viewPainelCmv() {
     </div>`;
   return `
   <div class="row-between pad-top"><h2>Resultado e preços</h2></div>
+  ${groupSeg('fichaTipo', [['manipulado', 'Produtos manipulados'], ['revenda', 'Bebidas e outros']])}
   <p class="muted">Visualização final em lista, separada por canal. <b>Valor Ideal</b> é proposta para o CMV bater a meta — fase de relatórios, nenhum preço muda sem você mandar. <b>Margem comparativa do Mercado</b> compara o valor atual com a média do mesmo produto em 15 restaurantes da região com ótima reputação e estabelecidos (nada de restaurante que começou neste ano); produto ainda sem busca mostra “aguardando busca”, sem número inventado. Toque num produto para abrir a ficha.</p>
   <div class="card pad">
     <div class="name">Desconto total do iFood: ${String(cfg.ifoodDescontoPct).replace('.', ',')}%
@@ -3165,6 +3169,12 @@ function fichaForm(f) {
     ? v.ingredients.map((x) => ingRow(x.itemId, x.qtyNum, x.qtyUnit, x.perPortion)).join('')
     : ingRow('', '', 'g');
   return `
+    <label>Tipo
+      <select name="kind">
+        <option value="manipulado" ${v.kind !== 'revenda' ? 'selected' : ''}>Manipulado (fazemos e vendemos)</option>
+        <option value="revenda" ${v.kind === 'revenda' ? 'selected' : ''}>Revenda (compramos e vendemos, ex.: bebida)</option>
+      </select>
+    </label>
     <label>Nome do produto
       <input name="name" required maxlength="120" value="${esc(v.name)}" placeholder="ex.: Caldo de galinha">
     </label>
@@ -3203,6 +3213,7 @@ function fichaBody(fd) {
   const kinds = fd.getAll('ingKind');
   return {
     name: fd.get('name'),
+    kind: fd.get('kind') || 'manipulado',
     notes: fd.get('notes') || '',
     yieldQty: Number(fd.get('yieldQty') || 0),
     yieldUnit: fd.get('yieldUnit') || '',
@@ -3281,7 +3292,7 @@ Object.assign(ACT, {
     const p = x?.ficha || (S.fichas?.products || []).find((y) => y.id === el.dataset.id);
     if (!p) return;
     const f = {
-      id: p.id, name: p.name, yieldText: p.yieldText, notes: p.notes,
+      id: p.id, name: p.name, kind: p.kind, yieldText: p.yieldText, notes: p.notes,
       yieldQty: p.yieldQty, yieldUnit: p.yieldUnit,
       portionQty: p.portionQty, portionUnit: p.portionUnit,
       cmvTarget: p.cmvTarget, salePrice: p.salePrice, salePriceIfood: p.salePriceIfood,

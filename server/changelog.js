@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.44.0',
+    date: '2026-12-22',
+    time: '13:00',
+    changes: [
+      'Resultado e preços: separado em Produtos manipulados e Bebidas e outros (revenda). Cada ficha tem o seu tipo, escolhido no cadastro.',
+      'Revenda: a ficha é o próprio item comprado (um único item), sem rendimento nem porção.',
+    ],
+  },
+  {
     version: '2.43.0',
     date: '2026-12-22',
     time: '12:10',
