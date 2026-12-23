@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.47.0',
+    date: '2026-12-23',
+    time: '13:20',
+    changes: [
+      'Comprovantes guardados no Financeiro, pedido pelo Elvis: cada conta a pagar e a receber ganhou o botão Detalhes, com todos os dados da conta e os anexos dela — comprovante de Pix/pagamento, notinha/nota, boleto, guia, foto ou PDF. O clipe 📎 na lista e em Compras por data mostra quando já há documento guardado.',
+      'Administrador anexa pela câmera, galeria ou arquivo, vê a imagem ampliada, abre/baixa o PDF e exclui anexo com confirmação; tudo registrado em Registros. Funcionário e supervisor não listam, não abrem, não anexam e não excluem anexo do Financeiro — a API nega, não é só botão escondido. Brilhante e Carandá continuam separadas, PF/PJ/Duvidoso também.',
+      'Quando o Muse lança ou baixa uma conta a partir de comprovante, nota ou boleto que o Elvis manda, ele anexa a imagem na conta correspondente, sem duplicar a mesma imagem.',
+    ],
+  },
+  {
     version: '2.46.0',
     date: '2026-12-23',
     time: '12:00',
