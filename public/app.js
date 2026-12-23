@@ -60,6 +60,7 @@ const ACTION_LABELS = {
   empresa_desativada: 'Desativou empresa',
   empresa_cnpj_alterado: 'Alterou o CNPJ da empresa',
   senha_redefinida_plataforma: 'Redefiniu senha (plataforma)',
+  senha_redefinida_admin: 'Administrador redefiniu senha de usuário',
   temperatura_ajustada: 'Ajustou temperatura de dia anterior',
   conta_criada: 'Lançou conta no Financeiro',
   conta_editada: 'Editou conta do Financeiro',
@@ -757,6 +758,9 @@ function viewUsers() {
     <button class="btn primary small" data-act="newUser">+ Novo</button>
   </div>
   <p class="muted">Setores definem o checklist de cada pessoa. “Pode dar baixa” permite marcar pedidos como comprados.</p>
+  ${S.user.role === 'admin' ? (S.passwordRecovery === false
+    ? `<div class="card pad"><b>Recuperação por e-mail ainda não ativada no servidor.</b><div class="muted">Quem esquecer a senha não recebe link por enquanto. Você, administrador logado, redefine a senha de qualquer pessoa desta empresa no botão <b>Redefinir senha</b> de cada usuário, sem precisar da senha antiga dela nem da sua. A senha que você definir é provisória: a pessoa entra com ela e o sistema obriga a criar a senha dela.</div></div>`
+    : `<div class="card pad"><b>Recuperação por e-mail ativada.</b><div class="muted">Quem tiver e-mail cadastrado pode usar “Esqueci minha senha” na tela de entrada. Você também pode redefinir a senha de qualquer pessoa desta empresa no botão <b>Redefinir senha</b>, sem precisar da senha antiga dela nem da sua; a senha definida é provisória e a pessoa cria a dela no próximo acesso.</div></div>`) : ''}
   ${list.map((u) => `
     <div class="row ${u.active ? '' : 'off'}" data-act="editUser" data-id="${u.id}">
       <div>
@@ -766,6 +770,7 @@ function viewUsers() {
         ${u.phone ? `<div class="min">📱 ${esc(u.phone)}</div>` : ''}
         <div class="btns user-btns">
           <button class="btn small" data-act="accessMsg" data-id="${u.id}">📩 Mensagem de acesso</button>
+          ${S.user.role === 'admin' ? `<button class="btn small" data-act="resetUserPassword" data-id="${u.id}">🔑 Redefinir senha</button>` : ''}
           ${u.phone ? `<button class="btn small" data-act="whatsUser" data-phone="${esc(u.phone)}">💬 WhatsApp</button>` : ''}
         </div>
       </div>
@@ -882,7 +887,9 @@ function viewAccount() {
     </div>
     <form id="passForm" class="card pad form">
       <h3>Trocar senha</h3>
-      <label>Senha atual <input name="current" type="password" autocomplete="current-password" required></label>
+      ${u.role === 'admin' || u.role === 'superadmin'
+        ? '<p class="muted">Você é administrador e já está dentro do sistema: pode trocar a sua senha sem digitar a senha antiga.</p>'
+        : '<label>Senha atual <input name="current" type="password" autocomplete="current-password" required></label>'}
       <label>Nova senha (mín. 6) <input name="new" type="password" autocomplete="new-password" minlength="6" required></label>
       <button class="btn primary" type="submit">Salvar nova senha</button>
     </form>
@@ -893,7 +900,9 @@ function viewAccount() {
         : 'Sem e-mail cadastrado, se esquecer a senha você não consegue recuperar sozinho: vai precisar do administrador.'}
       ${S.passwordRecovery === false ? ' O envio de e-mail ainda não está ativado neste sistema; deixe o e-mail cadastrado para quando ativar.' : ''}</p>
       <label>E-mail <input name="email" type="email" autocomplete="email" maxlength="160" value="${esc(u.email || '')}" placeholder="voce@email.com"></label>
-      <label>Senha atual (para confirmar) <input name="current" type="password" autocomplete="current-password" required></label>
+      ${u.role === 'admin' || u.role === 'superadmin'
+        ? '<p class="muted">Administrador logado salva o e-mail sem digitar a senha antiga.</p>'
+        : '<label>Senha atual (para confirmar) <input name="current" type="password" autocomplete="current-password" required></label>'}
       <button class="btn primary" type="submit">Salvar e-mail</button>
     </form>
     ${u.role === 'admin' && u.companyName ? `
@@ -1041,7 +1050,7 @@ const HOWTO = {
   reports: 'Escolha o período (de / até) e toque em “Gerar relatório”. Em Tarefas, use o filtro Feitas ou Pendentes. Dá para compartilhar ou imprimir o relatório.',
   camara: 'Registre a temperatura da câmara fria duas vezes ao dia (almoço e noite). Se estiver fora da faixa, aparece em vermelho. Lotes, contagem e manutenção também ficam aqui.',
   presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
-  users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela).',
+  users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela). No botão Redefinir senha, o administrador logado define uma senha provisória para qualquer pessoa da empresa, sem precisar da senha antiga dela nem da própria; a pessoa cria a senha dela no próximo acesso.',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
   financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia só da aba aberta (PJ ou PF), item por item, com fornecedor, quantidade, valor e o total do dia daquela aba, sem misturar com a outra. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
@@ -1656,6 +1665,26 @@ const ACT = {
       await api('PUT', `/api/admin/users/${u.id}`, { ...userBody(fd), active: fd.has('active') });
       S.users = (await api('GET', '/api/admin/users')).users;
     });
+  },
+
+  // Administrador redefine a senha de um usuário da própria empresa, sem
+  // senha antiga de ninguém. Senha provisória + troca obrigatória no acesso.
+  resetUserPassword: (el) => {
+    const u = (S.users || []).find((x) => x.id === el.dataset.id);
+    if (!u) return;
+    const isSelf = u.id === S.user.id;
+    openModal(
+      `Redefinir senha · ${u.name}`,
+      `<p class="muted">${isSelf
+        ? 'Você é o administrador e já está dentro do sistema: pode trocar a sua senha sem digitar a senha antiga. Sua sessão atual continua aberta.'
+        : `Você é o administrador e já está dentro do sistema: não precisa da senha antiga de <b>${esc(u.name)}</b> nem da sua. A senha abaixo é <b>provisória</b>: passe para a pessoa, ela entra com ela e o sistema obriga a criar a senha dela. As sessões abertas dela serão encerradas.`}</p>
+       <label>${isSelf ? 'Nova senha (mín. 6)' : 'Senha provisória (mín. 6)'} <input name="password" type="text" required minlength="6" autocomplete="off"></label>
+       <label class="check"><input type="checkbox" name="confirm" required> Confirmo que quero redefinir a senha de ${esc(u.name)} (@${esc(u.username)}) nesta empresa.</label>`,
+      async (fd) => {
+        const r = await api('POST', `/api/admin/users/${u.id}/reset-password`, { password: fd.get('password') });
+        toast(r.self ? 'Sua senha foi trocada. Você continua dentro do sistema.' : `Senha provisória definida para ${u.name}. Passe para a pessoa: no próximo acesso ela cria a senha dela.`);
+      }
+    );
   },
 
   // Abre o WhatsApp com o número da pessoa (acrescenta 55 para celular brasileiro sem código do país)
