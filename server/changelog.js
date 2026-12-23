@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.46.0',
+    date: '2026-12-23',
+    time: '12:00',
+    changes: [
+      'Livro de Ocorrências, pedido pelo Elvis: toda reclamação ou problema fica registrado, com fotos, para futuras reuniões. Nova aba Ocorrências, separada por empresa (Brilhante e Carandá não se misturam).',
+      'Somente administradores leem o livro, veem as fotos, editam, excluem/arquivam, mudam o status (aberta, em apuração, resolvida, arquivada) e registram providência, responsável e prazo. Funcionário e supervisor apenas relatam pelo formulário, inclusive com foto, e depois do envio não leem nada — a API nega a leitura, não é só botão escondido.',
+      'Cada ocorrência guarda data/hora, quem relatou, canal (iFood, WhatsApp, Saipos, Anota Aí, balcão), pedido, cliente, produto, categoria, descrição, gravidade, valor e até 4 fotos comprimidas, sem URL pública. Filtros por status, categoria e período para a reunião, e tudo registrado em Registros.',
+    ],
+  },
+  {
     version: '2.45.0',
     date: '2026-12-23',
     time: '10:05',
