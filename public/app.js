@@ -271,6 +271,7 @@ async function loadTab(tab = S.tab) {
       break;
     case 'logs':
       if (S.sub.logs === 'presenca') return loadTab('presenca');
+      if (S.sub.logs === 'ocorrencias') return loadTab('ocorrencias');
       S.logs = (await api('GET', '/api/admin/logs?limit=300')).logs;
       break;
     case 'account':
@@ -409,7 +410,10 @@ function tabsFor(user) {
   tabs.push(['checklist', 'Checklist', '✅'], ['purchases', 'Compras', '🛒']);
   if (hasPerm('itens', user)) tabs.push(['items', 'Itens', '🧩']);
   if (hasPerm('relatorios', user)) tabs.push(['reports', 'Relatórios', '📊']);
-  tabs.push(['ocorrencias', 'Ocorrências', '📕']);
+  // Ocorrências faz parte dos Registros (Elvis, 23/12/2026): administrador
+  // lê o livro em Registros → Ocorrências, sem aba própria na barra principal.
+  // Supervisor não tem Registros, então mantém a aba só para relatar.
+  if (user.role !== 'admin') tabs.push(['ocorrencias', 'Ocorrência', '📕']);
   if (user.role === 'admin') {
     tabs.push(['financeiro', 'Financeiro', '💰'], ['utilidades', 'Energia e água', '⚡'], ['questionarios', 'Questionários', '📝'], ['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
   }
@@ -1084,7 +1088,7 @@ const HOWTO = {
   financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe a data início e a data fim (hoje já vem nas duas) e toca em Filtrar: vê tudo que foi comprado no período só da aba aberta (PJ ou PF), item por item, agrupado por dia, com fornecedor, quantidade, valor, total de cada dia e total do período daquela aba, sem misturar com a outra. A linha do total da nota tem fundo laranja e selo “total da nota”, para não confundir com as linhas dos itens; os cabeçalhos e cartões de total do Financeiro seguem o mesmo padrão laranja. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
   utilidades: 'Energia e água: monitoramento mensal de consumo e custo, só para administradores. Lance a fatura do mês em + Lançar energia ou + Lançar água. Na água, informe a leitura anterior e a atual do hidrômetro: o consumo em m³ é calculado automaticamente (atual − anterior) e aparece em destaque no histórico e no gráfico; leitura atual menor que a anterior é recusada para conferência, e se a fatura informar m³ direto diferente da diferença, o sistema avisa a divergência sem apagar nenhum número. Na energia, lance consumo kWh, injeção própria, injeção solar/de terceiro, saldo acumulado, fatura, Pix ao fornecedor solar e tarifa do acordo. O painel mostra o mês mais recente, custo energia + água, variação contra o mês anterior, média dos meses anteriores e gráfico mensal; subida maior que 20% acende alerta. Campo sem dado fica vazio, nunca zero inventado; estimativa é marcada. A fatura e o comprovante ficam guardados no botão Fatura/comprovante de cada mês.',
-  ocorrencias: 'Livro de Ocorrências: toda reclamação ou problema fica registrado, com fotos, para futuras reuniões. Funcionário e supervisor só relatam: preenchem o formulário, anexam foto se tiver, e enviam — depois do envio não leem o livro. Somente administradores leem as ocorrências, veem as fotos, editam, mudam o status e registram a providência tomada.',
+  ocorrencias: 'Livro de Ocorrências (administrador: dentro da aba Registros, na subaba Ocorrências): toda reclamação ou problema fica registrado, com fotos, para futuras reuniões. Funcionário e supervisor só relatam: preenchem o formulário, anexam foto se tiver, e enviam — depois do envio não leem o livro. Somente administradores leem as ocorrências, veem as fotos, editam, mudam o status e registram a providência tomada.',
 };
 
 function howTo(tab) {
@@ -1179,7 +1183,7 @@ const HELP_SECTIONS = [
     'Cada pessoa só enxerga a empresa em que entrou. Quem é administrador nas duas empresas escolhe a empresa na tela de entrada.',
   ]],
   ['Livro de Ocorrências', '', [
-    'Toda reclamação de cliente ou problema da operação deve ser relatado na aba Ocorrências, com foto quando houver. O registro fica guardado para futuras reuniões.',
+    'Toda reclamação de cliente ou problema da operação deve ser relatada na aba Ocorrência (funcionário e supervisor), com foto quando houver. Para o administrador, o livro fica dentro da aba Registros, na subaba 📕 Ocorrências. O registro fica guardado para futuras reuniões.',
     'Funcionário e supervisor só enviam o relato: depois de enviar, não leem o livro, não veem fotos e não alteram nada.',
     'Somente administradores leem as ocorrências, veem as fotos, editam, mudam o status (aberta, em apuração, resolvida, arquivada) e registram a providência tomada, o responsável e o prazo.',
   ]],
@@ -4539,7 +4543,8 @@ function viewRelatoriosGrp() {
 }
 
 function viewRegistrosGrp() {
-  return groupSeg('logs', [['logs', 'Registros'], ['presenca', 'Presença']]) + (S.sub.logs === 'presenca' ? viewPresenca() : viewLogs());
+  return groupSeg('logs', [['logs', 'Registros'], ['presenca', 'Presença'], ['ocorrencias', '📕 Ocorrências']]) +
+    (S.sub.logs === 'presenca' ? viewPresenca() : S.sub.logs === 'ocorrencias' ? viewOcorrencias() : viewLogs());
 }
 
 function viewContaGrp() {
