@@ -39,7 +39,7 @@ async function weekSpent(db, companyId, date) {
     `SELECT COALESCE(SUM(p.total_price),0) AS total, COUNT(*)::int AS compras
        FROM price_history p JOIN items i ON i.id = p.item_id
       WHERE p.company_id = $1 AND i.category = 'embalagens'
-        AND p.bought_on BETWEEN $2 AND $3 AND p.owner = 'pj'`,
+        AND p.bought_on BETWEEN $2 AND $3 AND p.owner = 'pj' AND p.source <> 'custo-embalagem'`,
     [companyId, inicio, fim]
   );
   return { inicio, fim, gasto: round2(Number(rows[0].total)), compras: rows[0].compras };
