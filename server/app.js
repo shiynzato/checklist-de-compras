@@ -27,7 +27,8 @@ const { registerProducaoRoutes } = require('./producao');
 const { registerNoticeRoutes } = require('./avisos');
 const { registerPresencaRoutes, readPhoto, cleanTime } = require('./presenca');
 const { registerCamaraRoutes } = require('./camara');
-const { registerFinanceiroRoutes } = require('./financeiro');
+const { registerFinanceiroRoutes, entryJson } = require('./financeiro');
+const { registerFinanceiroAnexoRoutes } = require('./financeiro-anexos');
 const { registerVendasRoutes } = require('./vendas');
 const { registerEmbalagemRoutes } = require('./embalagem');
 const { createMailer } = require('./mailer');
@@ -165,6 +166,8 @@ function createApp({ pool, mailer = createMailer() }) {
   app.set('trust proxy', 1); // o Render fica na frente do app: o endereço real vem no cabeçalho do proxy
   // Ocorrência pode trazer até 4 fotos comprimidas; limite maior só nessas rotas
   app.use(['/api/ocorrencias', '/api/v1/ocorrencias'], express.json({ limit: '3mb' }));
+  // Anexo do Financeiro (foto comprimida ou PDF de até 3 MB em base64)
+  app.use(['/api/admin/financeiro', '/api/v1/financeiro'], express.json({ limit: '5mb' }));
   app.use(express.json({ limit: '600kb' }));
   app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 
@@ -1134,6 +1137,7 @@ function createApp({ pool, mailer = createMailer() }) {
 
   // ---------- financeiro (somente administradores): contas a pagar e a receber ----------
   registerFinanceiroRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
+  registerFinanceiroAnexoRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO, entryJson });
   registerVendasRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
   registerEmbalagemRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
 
