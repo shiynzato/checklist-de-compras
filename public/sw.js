@@ -2,8 +2,8 @@
 
 // Cache simples da "casca" do app para abrir rápido e funcionar como app instalado.
 // Chamadas /api/ sempre vão direto para a rede (dados nunca ficam em cache).
-const CACHE = 'checklist-v73';
-const ASSETS = ['/', '/index.html', '/style.css', '/app.js', '/manifest.webmanifest', '/icon.svg', '/logo.svg', '/logo-mark.svg'];
+const CACHE = 'checklist-v74';
+const ASSETS = ['/', '/index.html', '/style.css', '/app.js', '/manifest.webmanifest', '/icon-192.png', '/icon-512.png', '/logo.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)));
