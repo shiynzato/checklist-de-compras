@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.54.0',
+    date: '2026-12-23',
+    time: '19:20',
+    changes: [
+      'Botões nos pendentes do Retorno das compras, pedido pelo Elvis: cada item pendente agora tem “✓ Comprei”, que dá baixa marcando comprado com quem comprou e quando (sem inventar preço nem fornecedor), e “Excluir”, com confirmação, que só remove aquele pendente da lista. Só aparece para quem pode dar baixa nas compras, sempre só na empresa aberta.',
+    ],
+  },
+  {
     version: '2.53.0',
     date: '2026-12-23',
     time: '19:15',
