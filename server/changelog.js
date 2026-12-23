@@ -6,11 +6,12 @@
 const CHANGELOG = [
   {
     version: '2.44.0',
-    date: '2026-12-22',
-    time: '13:00',
+    date: '2026-12-23',
+    time: '01:45',
     changes: [
-      'Resultado e preços: separado em Produtos manipulados e Bebidas e outros (revenda). Cada ficha tem o seu tipo, escolhido no cadastro.',
-      'Revenda: a ficha é o próprio item comprado (um único item), sem rendimento nem porção.',
+      'Financeiro visual novo, pedido pelo Elvis: painel moderno no topo das Contas com saldo previsto das contas em aberto (entradas previstas menos boletos a pagar lançados, sem presumir pagamento), barras de a pagar x a receber e cartões de vencidos (vermelho), vence hoje (amarelo), vence amanhã, próximos 7 dias, entradas em 7 dias (verde, repasse e recebíveis) e sem vencimento.',
+      'Linha do tempo dos próximos 14 dias, dia a dia, com saídas em vermelho e entradas em verde, e cartão "O que aconteceu" com as últimas baixas da aba (pago/recebido, data e forma). Vencidos vêm primeiro na lista, depois boletos a pagar e entradas previstas a receber.',
+      'Nada muda nas regras: só administradores veem valores, PJ/PF/Duvidoso continuam totalmente separados, nenhum valor foi inventado e nenhuma conta ganha baixa sozinha.',
     ],
   },
   {
