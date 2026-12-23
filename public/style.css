@@ -832,3 +832,14 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .fin-det-linha span { color: var(--muted, #666); }
 .fin-anexo { border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin: 8px 0; }
 .fin-anexo-img { width: 100%; max-height: 420px; object-fit: contain; border-radius: 10px; border: 1px solid var(--line); margin: 6px 0; background: #fff; }
+
+/* Energia e água: painel mensal, gráfico de barras e consumo em destaque */
+.util-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 10px 0; }
+.util-big { font-size: 1.9rem; font-weight: 800; line-height: 1.15; margin: 4px 0; }
+.util-big-sm { font-size: 1.15rem; font-weight: 700; margin: 2px 0; }
+.util-chart { display: flex; align-items: flex-end; gap: 8px; height: 150px; padding-top: 8px; overflow-x: auto; }
+.util-bar-wrap { flex: 1 0 44px; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 3px; }
+.util-bar { width: 70%; min-height: 4px; border-radius: 6px 6px 0 0; background: var(--primary); }
+.util-bar.alert { background: #dc2626; }
+.util-bar-val { font-size: .78rem; font-weight: 700; }
+.util-bar-label { font-size: .72rem; color: var(--muted, #666); white-space: nowrap; }
