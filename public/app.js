@@ -1628,9 +1628,9 @@ const ACT = {
   },
 
   discardPurchase: async (el) => {
-    if (!confirm('Recusar este pedido? Ele sai da lista sem ser comprado.')) return;
+    if (!confirm(el.dataset.name ? `Excluir “${el.dataset.name}” dos pendentes? Ele sai da lista sem ser comprado.` : 'Recusar este pedido? Ele sai da lista sem ser comprado.')) return;
     await api('DELETE', `/api/purchases/${el.dataset.id}`);
-    toast('Pedido descartado');
+    toast('Pendente excluído');
     await loadTab();
     render();
   },
@@ -2818,6 +2818,10 @@ function feedbackBlock() {
           ? `comprado em ${fmtDateTime(x.boughtAt)} por ${esc(x.boughtBy || '—')}`
           : `pedido em ${fmtDate(x.date)} · ainda não comprado`}</div>
       </div>
+      ${!x.boughtAt && x.checkId && S.user.canBuy ? `<div class="btns">
+        <button class="btn ok small" data-act="bought" data-id="${x.checkId}">✓ Comprei</button>
+        <button class="btn danger small" data-act="discardPurchase" data-id="${x.checkId}" data-name="${esc(x.name)}">Excluir</button>
+      </div>` : ''}
     </div>`;
   return `
   <section class="group">
@@ -2825,7 +2829,7 @@ function feedbackBlock() {
       <h3>Retorno das compras <span>últimos ${f.days} dias</span></h3>
       <button class="btn small" data-act="shareFeedback">📤 WhatsApp</button>
     </div>
-    <p class="muted">O que já foi comprado e o que ficou pendente. Itens pendentes podem ser pedidos de novo no checklist.</p>
+    <p class="muted">O que já foi comprado e o que ficou pendente. Quem pode dar baixa marca “Comprei” no pendente já comprado ou “Excluir” no que não precisa mais.</p>
     ${f.bought.length ? `<h3>Comprados <span>${f.bought.length}</span></h3>${f.bought.map((x) => row(x, { cls: 'tag green', label: 'comprado' })).join('')}` : ''}
     ${f.pending.length ? `<h3 class="danger-title">Pendentes <span>${f.pending.length}</span></h3>${f.pending.map((x) => row(x, { cls: 'tag orange', label: 'pendente' })).join('')}` : ''}
   </section>`;
