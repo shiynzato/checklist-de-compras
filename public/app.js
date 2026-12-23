@@ -1575,7 +1575,9 @@ const ACT = {
       ? d.responses.map((r) => `
           <article class="item">
             <div class="who">Respondido em ${fmtDateTime(r.createdAt)}</div>
-            ${r.answers.map((a) => `<div><b>${esc(a.label)}:</b> ${esc(a.value || '—')}</div>`).join('')}
+            <table class="qa-table"><thead><tr><th scope="col">Informação</th><th scope="col">Resposta</th></tr></thead><tbody>
+            ${r.answers.map((a) => `<tr><th scope="row">${esc(a.label)}</th><td>${esc(a.value || '—')}</td></tr>`).join('')}
+            </tbody></table>
             <div class="btns"><button type="button" class="btn small" data-act="formDeleteResponse" data-id="${el.dataset.id}" data-rid="${r.id}">Excluir resposta</button></div>
           </article>`).join('')
       : '<p class="muted">Nenhuma resposta ainda.</p>';
