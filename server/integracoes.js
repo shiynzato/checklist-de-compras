@@ -13,9 +13,10 @@ const { loadProduction, upsertProduction, generateActions } = require('./produca
 const { addDays } = require('./tasks');
 const { createEntry, updateEntry, editAuditText, listEntries, listPurchasesByDay, settleEntry, unsettleEntry, findPendingEntry, entryJson } = require('./financeiro');
 const { listSales, createSale } = require('./vendas');
+const { createOccurrence, listOccurrences } = require('./ocorrencias');
 
 // compras e checklist: lançar e dar baixa. presenca: ler e marcar presença. tarefas: criar tarefa.
-const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro'];
+const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro', 'ocorrencias'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function httpErr(status, msg) {
@@ -66,6 +67,15 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
   const needFinanceiro = (req, res, next) => {
     if (!req.integration.scopes.includes('financeiro') && !req.integration.scopes.includes('compras')) {
       throw httpErr(403, 'Esta chave não tem permissão de financeiro');
+    }
+    next();
+  };
+
+  // Livro de Ocorrências da integração: escopo "ocorrencias" ou "compras"
+  // (a chave atual do Muse, criada pelo administrador, registra reclamações).
+  const needOcorrencias = (req, res, next) => {
+    if (!req.integration.scopes.includes('ocorrencias') && !req.integration.scopes.includes('compras')) {
+      throw httpErr(403, 'Esta chave não tem permissão de ocorrências');
     }
     next();
   };
@@ -811,6 +821,18 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     );
     await audit(actor, 'marcou', `${item.name} → ${marcacao} em ${date}`);
     res.json({ ok: true });
+  });
+
+  // ----- livro de ocorrências: registrar reclamação e consultar (administração) -----
+  // Com "referencia" estável, relançar o mesmo caso não duplica.
+  app.post('/api/v1/ocorrencias', apiKeyAuth, needOcorrencias, async (req, res) => {
+    const actor = req.integration.actor;
+    const { occurrence, jaExistia } = await createOccurrence(pool, actor, req.body || {}, audit);
+    res.status(jaExistia ? 200 : 201).json({ ok: true, jaExistia, ocorrencia: occurrence });
+  });
+
+  app.get('/api/v1/ocorrencias', apiKeyAuth, needOcorrencias, async (req, res) => {
+    res.json(await listOccurrences(pool, req.integration.actor.companyId, req.query));
   });
 }
 
