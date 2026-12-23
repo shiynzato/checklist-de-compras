@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.58.0',
+    date: '2026-12-23',
+    time: '19:17',
+    changes: [
+      'Questionário para preencher em colunas, pedido pelo Elvis: o formulário que o freelancer abre pelo link agora é uma tabela de duas colunas — na primeira coluna o campo (Nome completo, Endereço, Telefone...) e na coluna seguinte, em branco, o espaço para preencher, com cabeçalho "Informação | Preencha aqui". Vale para todos os tipos de pergunta (texto, telefone, data, número, texto longo, sim/não e dias da semana) e a tela de respostas da administração segue o mesmo padrão de colunas. Dados, permissões e o fluxo de cadastrar o freelancer e pedir para preencher continuam os mesmos.',
+    ],
+  },
+  {
     version: '2.57.0',
     date: '2026-12-23',
     time: '19:16',
