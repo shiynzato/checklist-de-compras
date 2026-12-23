@@ -7,7 +7,6 @@ const { todayISO } = require('./tasks');
 const { UNITS, convert, ingredientCost, productEconomics, channelEconomics, family } = require('./custos');
 
 const newId = () => crypto.randomUUID();
-const KINDS = ['manipulado', 'revenda'];
 const { hasPerm } = require('./permissions');
 
 function httpError(status, message) {
@@ -58,7 +57,16 @@ async function loadFichas(pool, companyId) {
     [companyId, today]
   );
   const { rows: items } = await pool.query(
-    'SELECT id, name, sector, minimum, unit, cost, market_cost FROM items WHERE company_id = $1 AND active ORDER BY sector, name',
+    `SELECT i.id, i.name, i.sector, i.minimum, i.unit, i.cost, i.market_cost,
+            i.cost_source, i.cost_updated_at, i.market_cost_source, i.market_cost_updated_at,
+            lp.bought_on AS last_bought_on, lp.supplier AS last_supplier,
+            lp.unit_price AS last_unit_price, lp.quantity AS last_qty, lp.unit AS last_unit
+       FROM items i
+       LEFT JOIN LATERAL (
+         SELECT bought_on, supplier, unit_price, quantity, unit FROM price_history
+          WHERE item_id = i.id ORDER BY bought_on DESC, created_at DESC LIMIT 1
+       ) lp ON TRUE
+      WHERE i.company_id = $1 AND i.active ORDER BY i.sector, i.name`,
     [companyId]
   );
 
@@ -177,7 +185,6 @@ async function loadFichas(pool, companyId) {
       return {
         id: p.id,
         name: p.name,
-        kind: p.kind || 'manipulado',
         completa: faltas.length === 0,
         faltas,
         temEstimativa: ingredients.some((x) => x.custoEstimado),
@@ -219,9 +226,29 @@ async function loadFichas(pool, companyId) {
         ingredients,
       };
   });
-  const itens = items.map((i) => ({
-    id: i.id, name: i.name, sector: i.sector, minimum: i.minimum, unit: i.unit, cost: Number(i.cost || 0) > 0 ? Number(i.cost) : Number(i.market_cost || 0), custoEstimado: !(Number(i.cost) > 0) && Number(i.market_cost) > 0,
-  }));
+  const itens = items.map((i) => {
+    const custoReal = Number(i.cost || 0);
+    const custoMercado = Number(i.market_cost || 0);
+    const preco = custoReal > 0 ? custoReal : custoMercado;
+    return {
+      id: i.id, name: i.name, sector: i.sector, minimum: i.minimum, unit: i.unit,
+      // Preço lançado do produto (para ver e editar na ficha): compra real manda;
+      // sem compra, estimativa de mercado marcada; sem nenhum, 0 = campo vazio.
+      cost: preco, preco, custoReal, custoMercado,
+      custoEstimado: !(custoReal > 0) && custoMercado > 0,
+      semCusto: !(preco > 0),
+      custoOrigem: i.cost_source || '',
+      custoAtualizadoEm: i.cost_updated_at || null,
+      mercadoFonte: i.market_cost_source || '',
+      ultimaCompra: i.last_bought_on ? {
+        data: i.last_bought_on instanceof Date ? i.last_bought_on.toISOString().slice(0, 10) : String(i.last_bought_on).slice(0, 10),
+        fornecedor: i.last_supplier || '',
+        precoUnitario: Number(i.last_unit_price || 0),
+        quantidade: Number(i.last_qty || 0),
+        unidade: i.last_unit || i.unit,
+      } : null,
+    };
+  });
   return {
     today,
     products: montados,
@@ -248,8 +275,12 @@ function cleanIngredients(list) {
     const itemId = String(x.itemId || '');
     if (!itemId || seen.has(itemId)) continue;
     seen.add(itemId);
+    const precoRaw = x.precoUnitario ?? x.preco ?? x.itemCost;
     out.push({
       itemId,
+      // Preço editado na ficha (por unidade do item). Ausente/vazio = não mexer
+      // no preço lançado pelas compras; só vem quando Elvis digita um valor.
+      precoUnitario: precoRaw === '' || precoRaw == null ? null : Number(String(precoRaw).replace(',', '.')),
       qtyNum: Number(x.qtyNum) || 0,
       qtyUnit: String(x.qtyUnit || '').trim(),
       quantity: String(x.quantity || '').trim().slice(0, 80),
@@ -280,6 +311,9 @@ async function validateFicha(pool, companyId, body) {
   if (rows.length !== ids.length) throw httpError(400, 'Há um ingrediente inválido ou desativado');
   const unitOf = new Map(rows.map((r) => [r.id, r.unit]));
   for (const x of ingredients) {
+    if (x.precoUnitario != null && (!Number.isFinite(x.precoUnitario) || x.precoUnitario <= 0 || x.precoUnitario > 999999)) {
+      throw httpError(400, 'Preço do ingrediente inválido (informe um valor maior que zero)');
+    }
     if (x.qtyNum > 0 && !UNITS.includes(x.qtyUnit)) throw httpError(400, 'Escolha a unidade de cada ingrediente');
     if (x.qtyNum > 0 && !family(x.qtyUnit)) throw httpError(400, 'Unidade inválida');
     if (x.qtyNum > 0 && convert(1, x.qtyUnit, unitOf.get(x.itemId)) == null) {
@@ -297,23 +331,10 @@ async function validateFicha(pool, companyId, body) {
   if (cmvTarget == null || cmvTarget <= 0) throw httpError(400, 'CMV alvo inválido (use um número entre 1 e 100)');
   const salePrice = cleanNumber(body.salePrice ?? 0) ?? 0;
   const salePriceIfood = cleanNumber(body.salePriceIfood ?? 0) ?? 0;
-  const kind = KINDS.includes(body.kind) ? body.kind : 'manipulado';
-  // Revenda (ex.: bebida comprada e vendida): a ficha é o próprio item, 1 unidade, sem rendimento
-  if (kind === 'revenda') {
-    if (ingredients.length !== 1) throw httpError(400, 'Produto de revenda tem um único item (a bebida comprada)');
-    const unit = unitOf.get(ingredients[0].itemId);
-    return {
-      name, yieldText, notes, kind,
-      ingredients: [{ ...ingredients[0], qtyNum: 1, qtyUnit: unit, quantity: `1 ${unit}` }],
-      yieldQty: 1, yieldUnit: unit, portionQty: 1, portionUnit: unit,
-      cmvTarget, salePrice, salePriceIfood,
-    };
-  }
   return {
     name,
     yieldText,
     notes,
-    kind,
     ingredients,
     yieldQty,
     yieldUnit,
@@ -337,6 +358,26 @@ async function saveIngredients(client, productId, ingredients) {
   }
 }
 
+// Preço digitado na ficha vira o preço lançado do item (ajuste manual marcado),
+// valendo para todas as fichas que usam o ingrediente. Compra real registrada
+// depois substitui pelo preço pago. Sem preço digitado, nada muda.
+async function applyIngredientPrices(client, companyId, ingredients) {
+  const alterados = [];
+  for (const x of ingredients) {
+    if (x.precoUnitario == null) continue;
+    const preco = Math.round(x.precoUnitario * 10000) / 10000;
+    const { rows } = await client.query(
+      `UPDATE items SET cost = $3::numeric, cost_updated_at = now(),
+              cost_source = 'ajuste manual (ficha técnica)',
+              market_cost = 0, market_cost_source = '', market_cost_updated_at = NULL
+        WHERE id = $1 AND company_id = $2 AND active RETURNING name, unit`,
+      [x.itemId, companyId, preco]
+    );
+    if (rows[0]) alterados.push({ nome: rows[0].name, unidade: rows[0].unit, preco });
+  }
+  return alterados;
+}
+
 // Cria a ficha (usado pela tela e pela integração do Muse)
 async function createFicha(pool, companyId, body) {
   const v = await validateFicha(pool, companyId, body);
@@ -345,19 +386,20 @@ async function createFicha(pool, companyId, body) {
   try {
     await client.query('BEGIN');
     await client.query(
-      `INSERT INTO products (id, company_id, name, yield_text, notes, yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price, sale_price_ifood, kind)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
-      [id, companyId, v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, v.salePriceIfood, v.kind]
+      `INSERT INTO products (id, company_id, name, yield_text, notes, yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price, sale_price_ifood)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [id, companyId, v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, v.salePriceIfood]
     );
     await saveIngredients(client, id, v.ingredients);
+    const precosAlterados = await applyIngredientPrices(client, companyId, v.ingredients);
     await client.query('COMMIT');
+    return { id, name: v.name, precosAlterados };
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     throw err;
   } finally {
     client.release();
   }
-  return { id, name: v.name };
 }
 
 // Atualiza a ficha inteira (tela e integração)
@@ -368,21 +410,22 @@ async function updateFicha(pool, companyId, id, body) {
     await client.query('BEGIN');
     const { rowCount } = await client.query(
       `UPDATE products SET name = $1, yield_text = $2, notes = $3, yield_qty = $4, yield_unit = $5,
-              portion_qty = $6, portion_unit = $7, cmv_target = $8, sale_price = $9, sale_price_ifood = $12, kind = $13
+              portion_qty = $6, portion_unit = $7, cmv_target = $8, sale_price = $9, sale_price_ifood = $12
         WHERE id = $10 AND company_id = $11`,
-      [v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, id, companyId, v.salePriceIfood, v.kind]
+      [v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, id, companyId, v.salePriceIfood]
     );
     if (!rowCount) throw httpError(404, 'Ficha não encontrada');
     await client.query('DELETE FROM product_ingredients WHERE product_id = $1', [id]);
     await saveIngredients(client, id, v.ingredients);
+    const precosAlterados = await applyIngredientPrices(client, companyId, v.ingredients);
     await client.query('COMMIT');
+    return { id, name: v.name, precosAlterados };
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {});
     throw err;
   } finally {
     client.release();
   }
-  return { id, name: v.name };
 }
 
 // Abastecer ditando: mescla ingredientes novos/alterados na ficha, sem apagar os demais.
@@ -503,22 +546,24 @@ async function loadGuiado(pool, companyId) {
 // Custo unitário de uma embalagem informado pela administração (quando a
 // compra ainda não foi registrada em unidades). Fica marcado como ajuste
 // manual; a compra real registrada depois substitui pelo preço pago.
-async function setEmbalagemCusto(pool, companyId, itemId, custoRaw) {
+async function setItemPreco(pool, companyId, itemId, custoRaw, origem = 'ajuste manual (ficha técnica)') {
   const custo = Number(String(custoRaw ?? '').replace(',', '.'));
   if (!Number.isFinite(custo) || custo < 0) throw httpError(400, 'Custo da embalagem inválido');
   const { rows } = await pool.query(
     `UPDATE items SET cost = $3::numeric,
             cost_updated_at = CASE WHEN $3::numeric > 0 THEN now() ELSE cost_updated_at END,
-            cost_source = CASE WHEN $3::numeric > 0 THEN 'ajuste manual (embalagem)' ELSE cost_source END,
+            cost_source = CASE WHEN $3::numeric > 0 THEN $4 ELSE cost_source END,
             market_cost = CASE WHEN $3::numeric > 0 THEN 0 ELSE market_cost END,
             market_cost_source = CASE WHEN $3::numeric > 0 THEN '' ELSE market_cost_source END,
             market_cost_updated_at = CASE WHEN $3::numeric > 0 THEN NULL ELSE market_cost_updated_at END
       WHERE id = $1 AND company_id = $2 AND active RETURNING id, name, unit, cost`,
-    [itemId, companyId, Math.round(custo * 10000) / 10000]
+    [itemId, companyId, Math.round(custo * 10000) / 10000, origem]
   );
-  if (!rows[0]) throw httpError(404, 'Embalagem não encontrada');
-  return { itemId: rows[0].id, nome: rows[0].name, unidade: rows[0].unit, custo: Number(rows[0].cost) };
+  if (!rows[0]) throw httpError(404, 'Item não encontrado');
+  return { itemId: rows[0].id, nome: rows[0].name, unidade: rows[0].unit, custo: Number(rows[0].cost), preco: Number(rows[0].cost) };
 }
+const setEmbalagemCusto = (pool, companyId, itemId, custoRaw) =>
+  setItemPreco(pool, companyId, itemId, custoRaw, 'ajuste manual (embalagem)');
 
 function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit }) {
   // Fichas e preços: quem tem a permissão de preços
@@ -539,7 +584,7 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
         faltas: (faltas || []).filter((f) => !f.includes('sem custo') && !f.includes('preço de venda')),
         ingredients: ingredients.map(({ itemCost, cost, semCusto, custoReal, custoMercado, custoEstimado, custoTipo, mercadoFonte, mercadoAtualizadoEm, custoAtualizadoEm, custoOrigem, ultimaCompra, ...x }) => x),
       })),
-      items: data.items.map(({ cost, ...i }) => i),
+      items: data.items.map(({ cost, preco, custoReal, custoMercado, custoEstimado, semCusto, custoOrigem, custoAtualizadoEm, mercadoFonte, ultimaCompra, ...i }) => i),
     });
   });
 
@@ -567,33 +612,42 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
     res.json({ ok: true, embalagem: r });
   });
 
+  // Preço lançado de um ingrediente, editável direto (mesmo campo da ficha)
+  app.put('/api/admin/fichas/itens/:itemId/preco', auth, manager, async (req, res) => {
+    requireCompany(req);
+    const r = await setItemPreco(pool, req.user.companyId, req.params.itemId,
+      req.body.preco ?? req.body.precoUnitario ?? req.body.custo ?? req.body.cost);
+    await audit(req.user, 'item_preco_ficha', `${r.nome}: preço R$ ${r.preco.toFixed(4)}/${r.unidade}`);
+    res.json({ ok: true, item: r });
+  });
+
   // Salvar o abastecimento guiado de uma ficha: mescla quantidades,
   // rendimento, porção e preços sem apagar o resto da ficha.
   app.put('/api/admin/fichas/:id/guiado', auth, manager, async (req, res) => {
     requireCompany(req);
     const b = req.body || {};
-    const { name } = await mergeFichaIngredients(pool, req.user.companyId, req.params.id, {
+    const { name, precosAlterados } = await mergeFichaIngredients(pool, req.user.companyId, req.params.id, {
       ingredients: b.ingredients,
       yieldQty: b.yieldQty, yieldUnit: b.yieldUnit,
       portionQty: b.portionQty, portionUnit: b.portionUnit,
       salePrice: b.salePrice, salePriceIfood: b.salePriceIfood,
       cmvTarget: b.cmvTarget,
     });
-    await audit(req.user, 'ficha_guiado', name);
+    await audit(req.user, 'ficha_guiado', name + (precosAlterados?.length ? ` · preço editado: ${precosAlterados.map((x) => `${x.nome} R$ ${x.preco}/${x.unidade}`).join(', ')}` : ''));
     res.json({ ok: true, guiado: await loadGuiado(pool, req.user.companyId) });
   });
 
   app.post('/api/admin/fichas', auth, manager, async (req, res) => {
     requireCompany(req);
-    const { id, name } = await createFicha(pool, req.user.companyId, req.body);
-    await audit(req.user, 'ficha_criada', name);
+    const { id, name, precosAlterados } = await createFicha(pool, req.user.companyId, req.body);
+    await audit(req.user, 'ficha_criada', name + (precosAlterados?.length ? ` · preço editado: ${precosAlterados.map((x) => `${x.nome} R$ ${x.preco}/${x.unidade}`).join(', ')}` : ''));
     res.status(201).json({ id });
   });
 
   app.put('/api/admin/fichas/:id', auth, manager, async (req, res) => {
     requireCompany(req);
-    const { name } = await updateFicha(pool, req.user.companyId, req.params.id, req.body);
-    await audit(req.user, 'ficha_editada', name);
+    const { name, precosAlterados } = await updateFicha(pool, req.user.companyId, req.params.id, req.body);
+    await audit(req.user, 'ficha_editada', name + (precosAlterados?.length ? ` · preço editado: ${precosAlterados.map((x) => `${x.nome} R$ ${x.preco}/${x.unidade}`).join(', ')}` : ''));
     res.json({ ok: true });
   });
 
@@ -640,4 +694,4 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
   });
 }
 
-module.exports = { registerFichaRoutes, loadFichas, loadGuiado, setEmbalagemCusto, alertaCmv, PRINCIPAIS, createFicha, updateFicha, mergeFichaIngredients, validateFicha, setIfoodDiscount };
+module.exports = { registerFichaRoutes, loadFichas, loadGuiado, setEmbalagemCusto, setItemPreco, applyIngredientPrices, alertaCmv, PRINCIPAIS, createFicha, updateFicha, mergeFichaIngredients, validateFicha, setIfoodDiscount };
