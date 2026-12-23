@@ -342,6 +342,18 @@ input, select, textarea, button { font-family: var(--font); }
   font: inherit; font-size: .88rem; min-height: 42px; padding: 8px 10px; border-radius: 10px; box-sizing: border-box;
   border: 1px solid var(--line); background: var(--bg); color: var(--text); width: 100%; min-width: 0;
 }
+.ing-block { border: 1px solid var(--line); border-radius: 12px; padding: 8px; margin-bottom: 8px; }
+.ing-block .ing-row { margin-bottom: 6px; }
+.ing-price-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ing-price-label { display: flex; align-items: center; gap: 6px; font-size: .88rem; font-weight: 700; margin: 0; }
+.ing-price-label input {
+  font: inherit; font-size: .95rem; font-weight: 700; min-height: 42px; width: 110px; padding: 8px 10px;
+  border-radius: 10px; box-sizing: border-box; border: 2px solid var(--primary, #ea580c);
+  background: var(--bg); color: var(--text);
+}
+.ing-price-unit { font-size: .88rem; color: var(--muted); }
+.ing-cost { margin-left: auto; font-size: .88rem; }
+.ing-price-info { margin-top: 4px; }
 .ing-picker { position: relative; min-width: 0; }
 .ing-list {
   position: absolute; z-index: 60; top: calc(100% + 4px); left: 0; right: 0;
