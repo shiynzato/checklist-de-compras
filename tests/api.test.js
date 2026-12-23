@@ -3033,3 +3033,120 @@ test('anexos do financeiro: detalhes com comprovante, só administrador, sem dup
   assert.ok(logs.some((l) => l.action === 'conta_anexo'));
   assert.ok(logs.some((l) => l.action === 'conta_anexo_excluido'));
 });
+
+test('energia e água: admin monitora mês a mês, funcionário/supervisor sem acesso', async () => {
+  // Energia 11/2026 e 12/2026 (dados conhecidos da Brilhante)
+  const e1 = await call('POST', '/api/admin/utilidades', caldinAdmin, {
+    tipo: 'energia', competencia: '2026-11', unidade: 'Brilhante', consumo: 2000,
+    valorFatura: 200, vencimento: '2026-12-17', situacaoPagamento: 'pago',
+  });
+  assert.equal(e1.status, 201, JSON.stringify(e1.data));
+  const e2 = await call('POST', '/api/admin/utilidades', caldinAdmin, {
+    tipo: 'energia', competencia: '2026-12', unidade: 'Brilhante', consumo: 2605,
+    injecaoPropria: 272, injecaoTerceiro: 2290, saldoAcumulado: 10023,
+    valorFatura: 216.94, vencimento: '2026-12-17', situacaoPagamento: 'nao_confirmado',
+    valorPixSolar: 2015.20, tarifaSolar: 0.88, potenciaPaineisKwp: 12.3,
+  });
+  assert.equal(e2.status, 201, JSON.stringify(e2.data));
+  assert.equal(e2.data.lancamento.custoTotal, 2232.14, 'custo total = fatura + Pix solar');
+  assert.ok(Math.abs(e2.data.lancamento.custoPorUnidade - 2232.14 / 2605) < 0.001);
+  assert.equal(e2.data.lancamento.variacaoConsumoPct, 30.3);
+  assert.equal(e2.data.lancamento.alertaConsumo, true, 'subida >20% acende alerta');
+
+  // Idempotência: relançar o mesmo mês atualiza, não duplica
+  const e2b = await call('POST', '/api/admin/utilidades', caldinAdmin, {
+    tipo: 'energia', competencia: '2026-12', unidade: 'Brilhante', consumo: 2605,
+    injecaoPropria: 272, injecaoTerceiro: 2290, saldoAcumulado: 10023,
+    valorFatura: 216.94, vencimento: '2026-12-17', situacaoPagamento: 'nao_confirmado',
+    valorPixSolar: 2015.20, tarifaSolar: 0.88, potenciaPaineisKwp: 12.3,
+  });
+  assert.equal(e2b.status, 200);
+  assert.equal(e2b.data.jaExistia, true);
+  assert.equal(e2b.data.lancamento.id, e2.data.lancamento.id);
+
+  // Água sem consumo conhecido: fica null, nunca zero inventado
+  const a1 = await call('POST', '/api/admin/utilidades', caldinAdmin, {
+    tipo: 'agua', competencia: '2026-11', unidade: 'Brilhante',
+    valorFatura: 210.40, vencimento: '2026-12-13', situacaoPagamento: 'pago',
+  });
+  assert.equal(a1.status, 201, JSON.stringify(a1.data));
+  assert.equal(a1.data.lancamento.consumo, null);
+  assert.equal(a1.data.lancamento.custoPorUnidade, null);
+
+  // Água com hidrômetro: consumo = leitura atual - anterior, em destaque
+  const a2 = await call('POST', '/api/admin/utilidades', caldinAdmin, {
+    tipo: 'agua', competencia: '2026-12', unidade: 'Brilhante',
+    leituraAnterior: 1000, leituraAtual: 1042, consumoInformado: 40,
+    valorFatura: 260, vencimento: '2027-01-13', situacaoPagamento: 'a_vencer',
+  });
+  assert.equal(a2.status, 201, JSON.stringify(a2.data));
+  assert.equal(a2.data.lancamento.consumo, 42, 'consumo calculado das leituras');
+  assert.equal(a2.data.lancamento.consumoInformado, 40);
+  assert.equal(a2.data.lancamento.divergenciaConsumo, -2, 'divergência com a fatura é sinalizada');
+  assert.ok(Math.abs(a2.data.lancamento.custoPorUnidade - 260 / 42) < 0.001);
+
+  // Leitura atual menor que a anterior é recusada para conferência
+  const errada = await call('POST', '/api/admin/utilidades', caldinAdmin, {
+    tipo: 'agua', competencia: '2027-01', leituraAnterior: 1042, leituraAtual: 1000,
+  });
+  assert.equal(errada.status, 400);
+
+  // Funcionário e supervisor: 403 em tudo
+  assert.equal((await call('GET', '/api/admin/utilidades', joao)).status, 403);
+  assert.equal((await call('GET', '/api/admin/utilidades', supervisorToken)).status, 403);
+  assert.equal((await call('POST', '/api/admin/utilidades', joao,
+    { tipo: 'agua', competencia: '2027-02' })).status, 403);
+  assert.equal((await call('PUT', `/api/admin/utilidades/${e2.data.lancamento.id}`, supervisorToken,
+    { consumo: 1 })).status, 403);
+  assert.equal((await call('DELETE', `/api/admin/utilidades/${e2.data.lancamento.id}`, joao)).status, 403);
+  assert.equal((await call('GET', `/api/admin/utilidades/${e2.data.lancamento.id}/anexos`, joao)).status, 403);
+
+  // Isolamento entre empresas
+  const outra = await call('GET', '/api/admin/utilidades', outraAdminToken);
+  assert.equal(outra.status, 200);
+  assert.ok(!outra.data.lancamentos.some((r) => r.id === e2.data.lancamento.id));
+  assert.equal((await call('DELETE', `/api/admin/utilidades/${e2.data.lancamento.id}`, outraAdminToken)).status, 404);
+
+  // Painel/resumo
+  const lista = await call('GET', '/api/admin/utilidades', caldinAdmin);
+  assert.equal(lista.data.resumo.energia.atual.competencia, '2026-12');
+  assert.equal(lista.data.resumo.agua.atual.consumo, 42);
+  assert.equal(lista.data.resumo.custoTotalUltimaCompetencia, 2492.14);
+
+  // Anexo da fatura (admin), sem duplicar a mesma imagem
+  const jpeg = 'data:image/jpeg;base64,' + Buffer.concat([
+    Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.from('fatura-energia-teste'),
+  ]).toString('base64');
+  const anx = await call('POST', `/api/admin/utilidades/${e2.data.lancamento.id}/anexos`, caldinAdmin,
+    { tipo: 'fatura', nome: 'fatura.jpg', arquivo: jpeg, referencia: 'fatura-energia-2026-12' });
+  assert.equal(anx.status, 201, JSON.stringify(anx.data));
+  const anx2 = await call('POST', `/api/admin/utilidades/${e2.data.lancamento.id}/anexos`, caldinAdmin,
+    { tipo: 'fatura', nome: 'fatura.jpg', arquivo: jpeg, referencia: 'fatura-energia-2026-12' });
+  assert.equal(anx2.data.jaExistia, true);
+  assert.equal((await call('GET', `/api/admin/utilidades/${e2.data.lancamento.id}/anexos/${anx.data.anexo.id}`, joao)).status, 403);
+  const aberto = await call('GET', `/api/admin/utilidades/${e2.data.lancamento.id}/anexos/${anx.data.anexo.id}`, caldinAdmin);
+  assert.equal(aberto.status, 200);
+  assert.ok(aberto.data.anexo.arquivo.startsWith('data:image/jpeg;base64,'));
+
+  // Integração Muse lança/atualiza sem duplicar
+  const chave = (await call('POST', '/api/integrations', caldinAdmin,
+    { name: 'Muse utilidades', scopes: ['utilidades'] })).data.token;
+  const api = async (method, url, body) => {
+    const res = await fetch(base + url, { method, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  const viaApi = await api('POST', '/api/v1/utilidades', {
+    tipo: 'agua', competencia: '2026-12', unidade: 'Brilhante',
+    leituraAnterior: 1000, leituraAtual: 1042, consumoInformado: 42,
+    valorFatura: 260, vencimento: '2027-01-13', situacaoPagamento: 'a_vencer',
+  });
+  assert.equal(viaApi.status, 200);
+  assert.equal(viaApi.data.jaExistia, true);
+  assert.equal(viaApi.data.lancamento.divergenciaConsumo, 0);
+  const listaApi = await api('GET', '/api/v1/utilidades?tipo=agua');
+  assert.equal(listaApi.data.lancamentos.length, 2);
+
+  const logs = (await call('GET', '/api/admin/logs?limit=300', caldinAdmin)).data.logs;
+  assert.ok(logs.some((l) => l.action === 'utilidade_lancada'));
+  assert.ok(logs.some((l) => l.action === 'utilidade_anexo'));
+});
