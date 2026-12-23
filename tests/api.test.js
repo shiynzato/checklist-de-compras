@@ -2852,3 +2852,95 @@ test('embalagem: contagem física separada, teto semanal e trava de compra acima
   const semTeto = await call('PUT', '/api/admin/embalagem/teto', admin, { tetoSemanal: null });
   assert.equal(semTeto.data.tetoSemanal, null);
 });
+
+test('livro de ocorrências: funcionário relata com foto, só administrador lê/edita', async () => {
+  // JPEG mínimo válido (1x1) para testar o anexo
+  const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==';
+  const relato = await call('POST', '/api/ocorrencias', joao, {
+    occurredAt: '2026-12-22T21:42', channel: 'ifood', category: 'qualidade',
+    orderRef: '8840', customerName: 'Cliente Teste', product: 'Yakisoba de Shitake',
+    description: 'Veio algo estranho na minha comida', severity: 'alta', amount: 58.8,
+    status: 'resolvida', actionTaken: 'tentativa de fechar sozinho', photos: [jpeg],
+  });
+  assert.equal(relato.status, 201, JSON.stringify(relato.data));
+  assert.equal(relato.data.ocorrencia, undefined, 'quem relata não recebe o livro de volta');
+
+  // Não-admin não lista, não lê, não edita, não exclui (nem o próprio relato)
+  assert.equal((await call('GET', '/api/ocorrencias', joao)).status, 403);
+  assert.equal((await call('GET', '/api/ocorrencias', supervisorToken)).status, 403);
+
+  const livro = await call('GET', '/api/ocorrencias?status=aberta&categoria=qualidade', caldinAdmin);
+  assert.equal(livro.status, 200, JSON.stringify(livro.data));
+  const occ = livro.data.ocorrencias.find((o) => o.orderRef === '8840');
+  assert.ok(occ, 'ocorrência no livro do administrador');
+  assert.equal(occ.status, 'aberta', 'relato nasce aberto, funcionário não fecha');
+  assert.equal(occ.actionTaken, '', 'providência não vem de quem relata');
+  assert.equal(occ.photoCount, 1);
+  assert.equal(occ.amount, 58.8);
+  assert.ok(livro.data.resumo.aberta >= 1);
+
+  assert.equal((await call('GET', `/api/ocorrencias/${occ.id}`, joao)).status, 403);
+  assert.equal((await call('PUT', `/api/ocorrencias/${occ.id}`, joao, { description: 'x' })).status, 403);
+  assert.equal((await call('DELETE', `/api/ocorrencias/${occ.id}`, supervisorToken)).status, 403);
+
+  const detalhe = await call('GET', `/api/ocorrencias/${occ.id}`, caldinAdmin);
+  assert.equal(detalhe.status, 200);
+  const fotoId = detalhe.data.ocorrencia.photos[0].id;
+  assert.equal((await call('GET', `/api/ocorrencias/${occ.id}/fotos/${fotoId}`, joao)).status, 403, 'foto só para administrador');
+  const foto = await call('GET', `/api/ocorrencias/${occ.id}/fotos/${fotoId}`, caldinAdmin);
+  assert.equal(foto.status, 200);
+  assert.ok(foto.data.photo.startsWith('data:image/jpeg;base64,'));
+
+  // Isolamento entre empresas: admin de outra empresa não vê nem lê
+  const outra = await call('GET', '/api/ocorrencias', outraAdminToken);
+  assert.equal(outra.status, 200);
+  assert.ok(!outra.data.ocorrencias.some((o) => o.id === occ.id), 'outra empresa não vê a ocorrência');
+  assert.equal((await call('GET', `/api/ocorrencias/${occ.id}`, outraAdminToken)).status, 404);
+  assert.equal((await call('GET', `/api/ocorrencias/${occ.id}/fotos/${fotoId}`, outraAdminToken)).status, 404);
+
+  // Administrador apura: status, providência, responsável e prazo
+  const edit = await call('PUT', `/api/ocorrencias/${occ.id}`, caldinAdmin, {
+    occurredAt: '2026-12-22T21:42', channel: 'ifood', category: 'qualidade',
+    orderRef: '8840', customerName: 'Cliente Teste', product: 'Yakisoba de Shitake',
+    description: 'Veio algo estranho na minha comida', severity: 'alta', amount: 58.8,
+    status: 'em_apuracao', actionTaken: 'Responder cliente e conferir produção do turno',
+    responsible: 'Maria', dueDate: '2026-12-24',
+  });
+  assert.equal(edit.status, 200, JSON.stringify(edit.data));
+  assert.equal(edit.data.ocorrencia.status, 'em_apuracao');
+  assert.equal(edit.data.ocorrencia.photoCount, 1, 'editar sem foto nova mantém a foto');
+
+  // Foto inválida é negada
+  const invalida = await call('POST', '/api/ocorrencias', joao, {
+    description: 'teste foto inválida', photos: ['data:image/jpeg;base64,AAAA'],
+  });
+  assert.equal(invalida.status, 400);
+  const muitas = await call('POST', '/api/ocorrencias', joao, {
+    description: 'teste muitas fotos', photos: [jpeg, jpeg, jpeg, jpeg, jpeg],
+  });
+  assert.equal(muitas.status, 400);
+
+  // Integração (Muse) registra com referência estável sem duplicar
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse ocorrências', scopes: ['ocorrencias'] })).data.token;
+  const api = async (method, url, body) => {
+    const res = await fetch(base + url, { method, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  const caso = {
+    occurredAt: '2026-12-22T21:42', channel: 'ifood', category: 'qualidade', orderRef: '8840',
+    description: 'Caso registrado pela integração', referencia: 'ifood:8840:2026-12-22', photos: [jpeg],
+  };
+  const c1 = await api('POST', '/api/v1/ocorrencias', caso);
+  assert.equal(c1.status, 201, JSON.stringify(c1.data));
+  const c2 = await api('POST', '/api/v1/ocorrencias', caso);
+  assert.equal(c2.status, 200);
+  assert.equal(c2.data.jaExistia, true);
+  assert.equal(c2.data.ocorrencia.id, c1.data.ocorrencia.id, 'relançar não duplica');
+  const lista = await api('GET', '/api/v1/ocorrencias?busca=8840');
+  assert.equal(lista.data.ocorrencias.filter((o) => o.sourceRef === 'ifood:8840:2026-12-22').length, 1);
+
+  // Auditoria registrada
+  const logs = (await call('GET', '/api/admin/logs?limit=300', caldinAdmin)).data.logs;
+  assert.ok(logs.some((l) => l.action === 'ocorrencia_criada'));
+  assert.ok(logs.some((l) => l.action === 'ocorrencia_status'));
+});
