@@ -67,6 +67,8 @@ const ACTION_LABELS = {
   conta_baixa: 'Deu baixa em conta (pago/recebido)',
   conta_baixa_desfeita: 'Desfez baixa de conta',
   conta_excluida: 'Excluiu conta do Financeiro',
+  conta_anexo: 'Anexou documento em conta do Financeiro',
+  conta_anexo_excluido: 'Excluiu anexo de conta do Financeiro',
   venda_registrada: 'Registrou venda/repasse',
   venda_editada: 'Editou venda/repasse',
   venda_excluida: 'Excluiu venda/repasse',
@@ -1068,7 +1070,7 @@ const HOWTO = {
   presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela). No botão Redefinir senha, o administrador logado define uma senha provisória para qualquer pessoa da empresa, sem precisar da senha antiga dela nem da própria; a pessoa cria a senha dela no próximo acesso.',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
-  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia só da aba aberta (PJ ou PF), item por item, com fornecedor, quantidade, valor e o total do dia daquela aba, sem misturar com a outra. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
+  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia só da aba aberta (PJ ou PF), item por item, com fornecedor, quantidade, valor e o total do dia daquela aba, sem misturar com a outra. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
   ocorrencias: 'Livro de Ocorrências: toda reclamação ou problema fica registrado, com fotos, para futuras reuniões. Funcionário e supervisor só relatam: preenchem o formulário, anexam foto se tiver, e enviam — depois do envio não leem o livro. Somente administradores leem as ocorrências, veem as fotos, editam, mudam o status e registram a providência tomada.',
 };
@@ -4921,13 +4923,14 @@ function finRow(c) {
     <div class="name">${esc(titulo)} ${vencido
       ? `<span class="tag fin-tag-vencido">⚠ VENCIDO${dias ? ` há ${dias} dia${dias > 1 ? 's' : ''}` : ''}</span>`
       : `<span class="tag ${sitClass}">${sitLabel}</span>`}
-      <span class="tag">${c.tipo === 'receber' ? 'a receber' : 'a pagar'}</span></div>
+      <span class="tag">${c.tipo === 'receber' ? 'a receber' : 'a pagar'}</span>${c.anexos ? ` <span class="tag" title="${c.anexos} documento(s) guardado(s)">📎 ${c.anexos}</span>` : ''}</div>
     <div class="btns fin-btns">
       <span class="fin-valor${finValorClass(finMoney(c.valor))}">${finMoney(c.valor)}</span>
       ${c.pagoEm
         ? `<button class="btn icon-btn square-btn" data-act="finUndo" data-id="${c.id}" title="Desfazer baixa" aria-label="Desfazer baixa">↩</button>`
         : `<button class="btn ok icon-btn square-btn" data-act="finBaixa" data-id="${c.id}" title="Dar baixa (${c.tipo === 'receber' ? 'recebido' : 'pago'})" aria-label="Dar baixa">✓</button>`}
       <button class="btn icon-btn square-btn" data-act="finEdit" data-id="${c.id}" title="Editar conta" aria-label="Editar conta">✎</button>
+      <button class="btn small" data-act="finDetalhes" data-id="${c.id}" title="Detalhes e comprovantes">Detalhes</button>
     </div>
     <div class="who fin-meta">${detalhe ? `${esc(detalhe)} · ` : ''}${c.vencimento ? `vence ${fmtDate(c.vencimento)}` : 'sem vencimento'}${vencido ? ` · <b class="fin-atraso">atrasado${dias ? ` há ${dias} dia${dias > 1 ? 's' : ''}` : ''}</b>` : ''}${c.pagoEm ? ` · ${c.tipo === 'receber' ? 'recebido' : 'pago'} em ${fmtDate(c.pagoEm)}${c.valorPago != null && c.valorPago !== c.valor ? ` (${finMoney(c.valorPago)})` : ''}${c.formaPagamento ? ` · ${esc(c.formaPagamento)}` : ''}` : ''}${c.observacoes ? ` · ${esc(c.observacoes)}` : ''}</div>
   </article>`;
@@ -5097,8 +5100,8 @@ function finCompraRow(c) {
   ].filter(Boolean).join(' · ');
   return `
   <article class="item compact list-row fin-row fin-compra-row">
-    <div class="name">${esc(c.item)} <span class="tag ${sitClass}">${sitLabel}</span></div>
-    <div class="btns fin-btns"><span class="fin-valor${finValorClass(finMoney(c.valor))}">${finMoney(c.valor)}</span></div>
+    <div class="name">${esc(c.item)} <span class="tag ${sitClass}">${sitLabel}</span>${c.anexos ? ` <span class="tag" title="${c.anexos} documento(s) guardado(s)">📎 ${c.anexos}</span>` : ''}</div>
+    <div class="btns fin-btns"><span class="fin-valor${finValorClass(finMoney(c.valor))}">${finMoney(c.valor)}</span>${c.contaId ? `<button class="btn small" data-act="finDetalhes" data-id="${c.contaId}" title="Detalhes e comprovantes">Detalhes</button>` : ''}</div>
     <div class="who fin-meta">${meta}</div>
   </article>`;
 }
@@ -5552,6 +5555,121 @@ Object.assign(ACT, {
       });
       await finReload();
     }, `Marcar ${verbo} ✓`);
+  },
+
+  // Detalhes da conta: dados completos + comprovantes/notas/boletos guardados.
+  finDetalhes: async (el) => {
+    const { conta: c, anexos } = await api('GET', `/api/admin/financeiro/${el.dataset.id}/detalhes`);
+    const linha = (rotulo, valor) => valor ? `<div class="fin-det-linha"><span>${rotulo}</span><b>${valor}</b></div>` : '';
+    const lista = anexos.length ? anexos.map((a) => `
+      <div class="fin-anexo" id="finAnexo-${a.id}">
+        <div class="name">${a.mime === 'application/pdf' ? '📄' : '🖼️'} ${esc(a.tipoRotulo)}${a.nome ? ` · ${esc(a.nome)}` : ''}</div>
+        <div class="min">${fmtDateTime(a.criadoEm)} · ${Math.max(1, Math.round(a.tamanho / 1024))} KB</div>
+        <div class="fin-anexo-view min">Carregando…</div>
+        <div class="btns">
+          <button type="button" class="btn small" data-act="finAnexoAbrir" data-conta="${c.id}" data-id="${a.id}">Abrir / baixar</button>
+          <button type="button" class="btn small danger" data-act="finAnexoExcluir" data-conta="${c.id}" data-id="${a.id}">Excluir anexo</button>
+        </div>
+      </div>`).join('') : '<p class="muted">Nenhum comprovante guardado nesta conta ainda.</p>';
+    openModal('Detalhes da conta', `
+      <div class="fin-det">
+        ${linha(c.tipo === 'receber' ? 'Cliente' : 'Fornecedor', esc(c.contraparte || '—'))}
+        ${linha('Descrição', esc(c.descricao || '—'))}
+        ${linha('Valor', finMoney(c.valor))}
+        ${linha('Titularidade', esc(c.titularidadeRotulo || ''))}
+        ${linha('Situação', esc((FIN_SIT[c.situacao] || [c.situacao])[0]))}
+        ${linha('Vencimento', c.vencimento ? fmtDate(c.vencimento) : 'sem vencimento')}
+        ${linha(c.tipo === 'receber' ? 'Recebido em' : 'Pago em', c.pagoEm ? `${fmtDate(c.pagoEm)}${c.valorPago != null ? ` · ${finMoney(c.valorPago)}` : ''}${c.formaPagamento ? ` · ${esc(c.formaPagamento)}` : ''}` : '')}
+        ${linha('Data da compra', c.dataCompra ? fmtDate(c.dataCompra) : '')}
+        ${linha('Observações', esc(c.observacoes || ''))}
+        ${linha('Lançada em', c.criadoEm ? fmtDateTime(c.criadoEm) : '')}
+      </div>
+      <fieldset>
+        <legend>Comprovantes e documentos (${anexos.length})</legend>
+        <div id="finAnexosLista">${lista}</div>
+        <label>Tipo do documento
+          <select id="finAnexoTipo">
+            <option value="comprovante">Comprovante de pagamento (Pix etc.)</option>
+            <option value="nota">Nota / notinha</option>
+            <option value="boleto">Boleto</option>
+            <option value="guia">Guia (DARF etc.)</option>
+            <option value="foto">Foto</option>
+            <option value="outro">Outro documento</option>
+          </select>
+        </label>
+        <div class="btns">
+          <button type="button" class="btn small" data-act="finAnexoPick" data-mode="camera" data-id="${c.id}">📷 Tirar foto</button>
+          <button type="button" class="btn small" data-act="finAnexoPick" data-mode="gallery" data-id="${c.id}">🖼️ Galeria</button>
+          <button type="button" class="btn small" data-act="finAnexoPick" data-mode="file" data-id="${c.id}">📎 Arquivo / PDF</button>
+        </div>
+        <p class="muted">Só administradores veem estes documentos. Foto é reduzida no celular antes de guardar.</p>
+      </fieldset>`, async () => { await finReload(); }, 'Fechar');
+    for (const a of anexos) {
+      const box = document.querySelector(`#finAnexo-${a.id} .fin-anexo-view`);
+      if (!box) continue;
+      if (a.mime === 'application/pdf') { box.textContent = 'Documento PDF — toque em Abrir / baixar.'; continue; }
+      try {
+        const { anexo } = await api('GET', `/api/admin/financeiro/${c.id}/anexos/${a.id}`);
+        box.innerHTML = `<img class="fin-anexo-img" src="${anexo.arquivo}" alt="${esc(a.tipoRotulo)}">`;
+      } catch { box.textContent = 'Não foi possível carregar esta imagem.'; }
+    }
+  },
+  finAnexoPick: (el) => {
+    const contaId = el.dataset.id;
+    const tipo = document.getElementById('finAnexoTipo')?.value || 'comprovante';
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = el.dataset.mode === 'file' ? 'image/*,application/pdf' : 'image/*';
+    if (el.dataset.mode === 'camera') inp.setAttribute('capture', 'environment');
+    inp.addEventListener('change', async () => {
+      const file = inp.files && inp.files[0];
+      if (!file) return;
+      try {
+        let arquivo;
+        if (file.type === 'application/pdf') {
+          if (file.size > 3 * 1024 * 1024) { toast('PDF muito grande (máximo 3 MB)', 'error'); return; }
+          arquivo = await new Promise((resolve, reject) => {
+            const r = new FileReader();
+            r.onload = () => resolve(r.result);
+            r.onerror = () => reject(new Error('Não foi possível ler o PDF'));
+            r.readAsDataURL(file);
+          });
+        } else {
+          arquivo = await resizeImage(file, 1600);
+        }
+        await api('POST', `/api/admin/financeiro/${contaId}/anexos`, { tipo, nome: file.name || '', arquivo });
+        toast('Documento guardado na conta 📎');
+        await finReload();
+        closeModal();
+        render();
+        // Reabre os detalhes já com o anexo novo
+        const btn = document.createElement('button');
+        btn.dataset.id = contaId;
+        await ACT.finDetalhes(btn);
+      } catch (err) { toast(err.message, 'error'); }
+    });
+    inp.click();
+  },
+  finAnexoAbrir: async (el) => {
+    const { anexo } = await api('GET', `/api/admin/financeiro/${el.dataset.conta}/anexos/${el.dataset.id}`);
+    const a = document.createElement('a');
+    a.href = anexo.arquivo;
+    a.download = anexo.nome || `documento${anexo.mime === 'application/pdf' ? '.pdf' : '.jpg'}`;
+    a.target = '_blank';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  },
+  finAnexoExcluir: async (el) => {
+    if (!confirm('Excluir este documento da conta? Não dá para desfazer.')) return;
+    await api('DELETE', `/api/admin/financeiro/${el.dataset.conta}/anexos/${el.dataset.id}`);
+    toast('Anexo excluído');
+    await finReload();
+    closeModal();
+    render();
+    const btn = document.createElement('button');
+    btn.dataset.id = el.dataset.conta;
+    await ACT.finDetalhes(btn);
   },
   finUndo: async (el) => {
     if (!confirm('Desfazer a baixa? A conta volta a ficar pendente.')) return;
