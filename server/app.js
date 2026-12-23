@@ -304,7 +304,11 @@ function createApp({ pool, mailer = createMailer() }) {
     const next = String(req.body.new || '');
     if (next.length < 6) throw httpError(400, 'A nova senha precisa ter pelo menos 6 caracteres');
     const { rows } = await pool.query('SELECT password_hash, must_change_password FROM users WHERE id = $1', [req.user.id]);
-    if (!verifyPassword(current, rows[0].password_hash)) throw httpError(400, 'Senha atual incorreta');
+    // Administrador já logado troca a própria senha sem digitar a antiga
+    // (pedido do Elvis: admin dentro do sistema nunca fica trancado fora).
+    // Funcionário/supervisor continuam confirmando com a senha atual.
+    const adminSemAntiga = ['admin', 'superadmin'].includes(req.user.role) && !current;
+    if (!adminSemAntiga && !verifyPassword(current, rows[0].password_hash)) throw httpError(400, 'Senha atual incorreta');
     if (rows[0].must_change_password && next === current) {
       throw httpError(400, 'Crie uma senha diferente da provisória');
     }
@@ -312,7 +316,10 @@ function createApp({ pool, mailer = createMailer() }) {
       'UPDATE users SET password_hash = $1, must_change_password = FALSE WHERE id = $2',
       [hashPassword(next), req.user.id]
     );
-    await audit(req.user, 'senha_alterada');
+    // Outras sessões abertas com a senha antiga são encerradas; esta continua.
+    await pool.query('DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2', [req.user.id, tokenHash(req.user.token)]);
+    await pool.query('UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [req.user.id]);
+    await audit(req.user, 'senha_alterada', adminSemAntiga ? 'Administrador trocou a própria senha sem digitar a antiga' : '');
     res.json({ ok: true });
   });
 
@@ -928,6 +935,52 @@ function createApp({ pool, mailer = createMailer() }) {
     }
     await audit(req.user, 'usuario_editado', v.name);
     res.json({ ok: true });
+  });
+
+  // Administrador logado redefine a senha de qualquer usuário da SUA empresa,
+  // sem digitar a senha antiga da pessoa nem a própria. A senha definida é
+  // provisória: a pessoa entra com ela e o sistema obriga a criar a dela.
+  // Sessões e links de recuperação antigos da pessoa são encerrados.
+  // Redefinindo a própria senha, ela já vale como definitiva e a sessão
+  // atual continua aberta (admin nunca se tranca fora por esta tela).
+  app.post('/api/admin/users/:id/reset-password', auth, requireRole('admin'), async (req, res) => {
+    requireCompany(req);
+    const password = String(req.body.password || '');
+    if (password.length < 6) throw httpError(400, 'A senha provisória precisa ter pelo menos 6 caracteres');
+    const isSelf = req.params.id === req.user.id;
+    const { rows } = await pool.query(
+      `UPDATE users SET password_hash = $1, must_change_password = $2
+        WHERE id = $3 AND company_id = $4 AND role IN ('admin','supervisor','user')
+        RETURNING username, name`,
+      [hashPassword(password), !isSelf, req.params.id, req.user.companyId]
+    );
+    if (!rows[0]) throw httpError(404, 'Usuário não encontrado nesta empresa');
+    if (isSelf) {
+      await pool.query('DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2', [req.params.id, tokenHash(req.user.token)]);
+    } else {
+      await pool.query('DELETE FROM sessions WHERE user_id = $1', [req.params.id]);
+    }
+    await pool.query('UPDATE password_resets SET used_at = now() WHERE user_id = $1 AND used_at IS NULL', [req.params.id]);
+    await audit(req.user, 'senha_redefinida_admin', `${rows[0].username} (${rows[0].name})${isSelf ? ' — própria senha' : ' — senha provisória, troca obrigatória no próximo acesso'}`);
+    res.json({ ok: true, username: rows[0].username, self: isSelf, mustChangePassword: !isSelf });
+  });
+
+  // Estado da recuperação por e-mail para o administrador enxergar na tela
+  // (só diz se está ativa e por qual provedor; nunca expõe chave/senha).
+  app.get('/api/admin/password-recovery', auth, requireRole('admin'), async (req, res) => {
+    requireCompany(req);
+    const { rows } = await pool.query(
+      `SELECT count(*)::int AS total,
+              count(*) FILTER (WHERE email <> '')::int AS com_email
+         FROM users WHERE company_id = $1 AND active AND role IN ('admin','supervisor','user')`,
+      [req.user.companyId]
+    );
+    res.json({
+      configured: !!mailer.configured,
+      provider: mailer.configured ? (mailer.kind || 'email') : null,
+      users: rows[0].total,
+      usersWithEmail: rows[0].com_email,
+    });
   });
 
   // Registros (log) da empresa
