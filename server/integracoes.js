@@ -589,7 +589,9 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
   // Financeiro): tudo que foi comprado no dia, PJ/PF separados, com total.
   app.get('/api/v1/financeiro/compras-dia', apiKeyAuth, needFinanceiro, async (req, res) => {
     res.json(await listPurchasesByDay(pool, req.integration.actor.companyId, {
-      date: req.query.data || req.query.date, today: todayISO(),
+      date: req.query.data || req.query.date,
+      de: req.query.de, ate: req.query.ate, inicio: req.query.inicio, fim: req.query.fim,
+      today: todayISO(),
     }));
   });
 
