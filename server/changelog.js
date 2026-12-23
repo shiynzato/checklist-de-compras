@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.51.0',
+    date: '2026-12-23',
+    time: '17:40',
+    changes: [
+      'Compras por data com período, pedido pelo Elvis: data início e data fim (hoje já vem nas duas) com botão Filtrar, sem deslizar dia a dia com Anterior e Seguinte. A lista mostra o total do período e as compras agrupadas por dia, com o total de cada dia, sempre só da aba aberta (PJ, PF ou Duvidoso, sem misturar) e só para administradores.',
+    ],
+  },
+  {
     version: '2.50.0',
     date: '2026-12-23',
     time: '17:05',
