@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.50.0',
+    date: '2026-12-23',
+    time: '17:05',
+    changes: [
+      'Logotipo oficial novo da Caldin Caldos (enviado pelo Elvis) em todo o sistema: tela de entrada, cabeçalho, ícone do app instalado e favicon, sem distorcer a imagem.',
+    ],
+  },
+  {
     version: '2.49.0',
     date: '2026-12-23',
     time: '17:30',
