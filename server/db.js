@@ -711,6 +711,69 @@ CREATE UNIQUE INDEX IF NOT EXISTS financial_attachments_hash
 CREATE UNIQUE INDEX IF NOT EXISTS financial_attachments_ref
   ON financial_attachments (entry_id, source_ref) WHERE source_ref <> '';
 
+-- Energia e água (23/12/2026): monitoramento mensal de consumo e custo,
+-- por empresa, somente administradores. Um lançamento por tipo e
+-- competência; dado desconhecido fica NULL, nunca zero inventado.
+CREATE TABLE IF NOT EXISTS utility_readings (
+  id                   TEXT PRIMARY KEY,
+  company_id           TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  kind                 TEXT NOT NULL CHECK (kind IN ('energia','agua')),
+  competence           TEXT NOT NULL CHECK (competence ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'),
+  unit_label           TEXT NOT NULL DEFAULT '',
+  consumption          NUMERIC(14,3) CHECK (consumption IS NULL OR consumption >= 0),
+  own_injection        NUMERIC(14,3) CHECK (own_injection IS NULL OR own_injection >= 0),
+  third_injection      NUMERIC(14,3) CHECK (third_injection IS NULL OR third_injection >= 0),
+  accumulated_balance  NUMERIC(14,3) CHECK (accumulated_balance IS NULL OR accumulated_balance >= 0),
+  bill_amount          NUMERIC(12,2) CHECK (bill_amount IS NULL OR bill_amount >= 0),
+  due_date             DATE,
+  paid_status          TEXT NOT NULL DEFAULT 'nao_confirmado'
+                       CHECK (paid_status IN ('pago','nao_confirmado','a_vencer')),
+  solar_pix_amount     NUMERIC(12,2) CHECK (solar_pix_amount IS NULL OR solar_pix_amount >= 0),
+  solar_tariff         NUMERIC(10,4) CHECK (solar_tariff IS NULL OR solar_tariff >= 0),
+  total_cost           NUMERIC(12,2) CHECK (total_cost IS NULL OR total_cost >= 0),
+  meter_reading        NUMERIC(14,3) CHECK (meter_reading IS NULL OR meter_reading >= 0),
+  solar_capacity_kwp   NUMERIC(10,3) CHECK (solar_capacity_kwp IS NULL OR solar_capacity_kwp >= 0),
+  estimated            BOOLEAN NOT NULL DEFAULT FALSE,
+  notes                TEXT NOT NULL DEFAULT '',
+  previous_reading     NUMERIC(14,3) CHECK (previous_reading IS NULL OR previous_reading >= 0),
+  current_reading      NUMERIC(14,3) CHECK (current_reading IS NULL OR current_reading >= 0),
+  informed_consumption NUMERIC(14,3) CHECK (informed_consumption IS NULL OR informed_consumption >= 0),
+  created_by           TEXT REFERENCES users(id) ON DELETE SET NULL,
+  updated_by           TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (company_id, kind, competence)
+);
+ALTER TABLE utility_readings ADD COLUMN IF NOT EXISTS previous_reading NUMERIC(14,3);
+ALTER TABLE utility_readings ADD COLUMN IF NOT EXISTS current_reading NUMERIC(14,3);
+ALTER TABLE utility_readings ADD COLUMN IF NOT EXISTS informed_consumption NUMERIC(14,3);
+CREATE INDEX IF NOT EXISTS utility_readings_company
+  ON utility_readings (company_id, competence DESC, kind);
+
+-- Fatura/comprovante do lançamento de energia/água: bytes no banco, sem URL
+-- pública; só administrador da mesma empresa lista, abre, anexa e exclui.
+CREATE TABLE IF NOT EXISTS utility_attachments (
+  id         TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  reading_id TEXT NOT NULL REFERENCES utility_readings(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL DEFAULT 'fatura'
+             CHECK (kind IN ('fatura','comprovante','foto','outro')),
+  filename   TEXT NOT NULL DEFAULT '',
+  mime       TEXT NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp','application/pdf')),
+  data       BYTEA NOT NULL,
+  size_bytes INTEGER NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 3145728),
+  sha256     TEXT NOT NULL DEFAULT '',
+  source_ref TEXT NOT NULL DEFAULT '',
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS utility_attachments_reading
+  ON utility_attachments (company_id, reading_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS utility_attachments_hash
+  ON utility_attachments (reading_id, sha256) WHERE sha256 <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS utility_attachments_ref
+  ON utility_attachments (reading_id, source_ref) WHERE source_ref <> '';
+
 `;
 
 function createPool(connectionString, { max = 10 } = {}) {
