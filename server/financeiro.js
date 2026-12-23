@@ -78,6 +78,7 @@ function entryJson(r, today) {
     titularidade: OWNERS.includes(r.owner) ? r.owner : 'pj',
     titularidadeRotulo: OWNER_LABEL[OWNERS.includes(r.owner) ? r.owner : 'pj'],
     criadoEm: r.created_at,
+    anexos: Number(r.anexo_count || 0),
   };
 }
 
@@ -263,8 +264,9 @@ async function findPendingEntry(db, companyId, ref, valor) {
 // (pendentes/vencidos/a_vencer/pagos/todos), busca (texto), mes (AAAA-MM do vencimento).
 async function listEntries(db, companyId, { today, tipo, situacao, busca, mes, titularidade } = {}) {
   const { rows } = await db.query(
-    `SELECT * FROM financial_entries WHERE company_id = $1
-      ORDER BY paid_at IS NOT NULL, due_date NULLS LAST, created_at`,
+    `SELECT e.*, (SELECT count(*) FROM financial_attachments a WHERE a.entry_id = e.id) AS anexo_count
+       FROM financial_entries e WHERE e.company_id = $1
+      ORDER BY e.paid_at IS NOT NULL, e.due_date NULLS LAST, e.created_at`,
     [companyId]
   );
   const all = rows.map((r) => entryJson(r, today));
@@ -361,7 +363,8 @@ async function listPurchasesByDay(db, companyId, { date, today } = {}) {
     criadoEm: r.created_at,
   }));
   const { rows: contas } = await db.query(
-    `SELECT *, (created_at AT TIME ZONE 'America/Campo_Grande')::date::text AS criado_dia
+    `SELECT financial_entries.*, (created_at AT TIME ZONE 'America/Campo_Grande')::date::text AS criado_dia,
+              (SELECT count(*) FROM financial_attachments a WHERE a.entry_id = financial_entries.id) AS anexo_count
        FROM financial_entries
       WHERE company_id = $1 AND kind = 'pagar' AND source <> 'compra'
         AND COALESCE(purchase_date,
@@ -399,6 +402,8 @@ async function listPurchasesByDay(db, companyId, { date, today } = {}) {
       vencimento: r.due_date || null,
       pagoEm: r.paid_at || null,
       formaPagamento: r.payment_method || '',
+      contaId: r.id,
+      anexos: Number(r.anexo_count || 0),
       criadoEm: r.created_at,
     });
   }
