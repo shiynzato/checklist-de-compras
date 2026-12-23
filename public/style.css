@@ -740,6 +740,44 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .fin-compras-totais { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 640px) { .fin-compras-totais { grid-template-columns: minmax(0, 1fr); } }
 .fin-compra-row .name { overflow-wrap: anywhere; }
+/* Total com fundo laranja (23/12/2026, pedido do Elvis): a linha do total
+   da nota em Compras por data não pode parecer linha de item. Mesmo padrão
+   nos cabeçalhos de bloco/dia e nos cartões de total do Financeiro.
+   Vencido continua vermelho e entrada continua verde. */
+.fin-compra-total {
+  background: linear-gradient(135deg, #c2410c, #ea580c 60%, #f97316);
+  color: #fff; border-bottom: 0; border-radius: 12px;
+  padding: 10px; margin: 4px 0; box-shadow: var(--shadow);
+}
+.fin-compra-total .name { color: #fff; font-weight: 700; }
+.fin-compra-total .fin-meta { color: rgba(255,255,255,.92); }
+.fin-compra-total .fin-valor { color: #fff; font-size: clamp(.9rem, 4vw, 1.02rem); }
+.fin-compra-total .tag { background: rgba(255,255,255,.22); color: #fff; }
+.fin-compra-total .fin-tag-total { background: #fff; color: #c2410c; font-weight: 800; }
+.fin-compra-total .btn { background: #fff; border-color: #fff; color: #c2410c; font-weight: 700; }
+.fin-bloco-titulo {
+  background: linear-gradient(135deg, #c2410c, #ea580c 60%, #f97316);
+  color: #fff; border-radius: 10px; padding: 7px 10px; margin: 8px 0 2px;
+}
+.fin-bloco-titulo span { color: rgba(255,255,255,.92); }
+.fin-bloco-titulo .fin-bloco-qtd { color: rgba(255,255,255,.85); font-weight: 600; }
+.fin-bloco-vencidos .fin-bloco-titulo { background: linear-gradient(135deg, #7f1d1d, #b91c1c 60%, #dc2626); }
+.fin-bloco-entradas .fin-bloco-titulo { background: linear-gradient(135deg, #14532d, #16a34a 60%, #22c55e); color: #fff; }
+.fin-total { background: #fed7aa; border: 1px solid #fdba74; border-radius: var(--radius-sm); }
+.fin-total span, .fin-total small { color: #7c2d12; }
+.fin-total b { color: #431407; }
+.fin-total.alert { background: var(--danger-soft); border-color: var(--danger); }
+.fin-total.alert span, .fin-total.alert small { color: var(--danger); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .fin-total { background: #7c2d12; border-color: #9a3412; }
+  :root:not([data-theme="light"]) .fin-total span, :root:not([data-theme="light"]) .fin-total small { color: #fed7aa; }
+  :root:not([data-theme="light"]) .fin-total b { color: #fff7ed; }
+  :root:not([data-theme="light"]) .fin-total.alert { background: var(--danger-soft); }
+}
+:root[data-theme="dark"] .fin-total { background: #7c2d12; border-color: #9a3412; }
+:root[data-theme="dark"] .fin-total span, :root[data-theme="dark"] .fin-total small { color: #fed7aa; }
+:root[data-theme="dark"] .fin-total b { color: #fff7ed; }
+:root[data-theme="dark"] .fin-total.alert { background: var(--danger-soft); }
 
 /* Lista final de preços (22/12/2026): Nome, Atual, Ideal, Margem do mercado */
 .lista-precos { overflow: hidden; }
