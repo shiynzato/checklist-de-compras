@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.52.0',
+    date: '2026-12-23',
+    time: '17:45',
+    changes: [
+      'Total com fundo laranja no Financeiro, pedido pelo Elvis: em Compras por data, a linha do total da nota (a que tem o botão Detalhes) agora tem fundo laranja forte e selo “total da nota”, bem diferente das linhas dos itens. Os cabeçalhos de bloco e de cada dia e os cartões de total seguem o mesmo padrão laranja; vencidos continuam vermelhos e entradas continuam verdes.',
+    ],
+  },
+  {
     version: '2.51.0',
     date: '2026-12-23',
     time: '17:40',
