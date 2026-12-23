@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const { dayBit } = require('./constants');
 
 const { validateTask, assertAssignee, upsertTaskType } = require('./tasks');
-const { ensureItem, registerPurchase, adjustStock, listStock, priceHistory, normalizeName, findByAlias, saveAlias, listAliases, setMarketPrice, updateItemUnit, setHistoricalCost } = require('./estoque');
+const { ensureItem, registerPurchase, adjustStock, listStock, priceHistory, normalizeName, findByAlias, saveAlias, listAliases, setMarketPrice, updateItemUnit, setHistoricalCost, setPackagingUnitCost } = require('./estoque');
 const { tempStatus, recordTemp, isValidDate } = require('./camara');
 const { loadFichas, createFicha, updateFicha, mergeFichaIngredients, setIfoodDiscount } = require('./fichas');
 const { loadProduction, upsertProduction, generateActions } = require('./producao');
@@ -288,6 +288,18 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     const actor = req.integration.actor;
     const r = await setHistoricalCost(pool, { companyId: actor.companyId, body: req.body });
     await audit(actor, 'custo_real_nota_antiga', `${r.nome}: R$ ${r.custo}/${r.unidade} · ${r.fornecedor} · nota de ${r.data} (sem entrada de estoque)`);
+    res.status(201).json({ ok: true, ...r });
+  });
+
+
+  // Custo de embalagem por unidade (compra por caixa/pacote já registrada):
+  // liga o custo/unidade ao item da ficha sem duplicar estoque nem compra.
+  // origem 'informado' = preço informado por Elvis sem compra confirmada,
+  // entra como estimativa marcada, nunca como compra.
+  app.post('/api/v1/itens/custo-embalagem', apiKeyAuth, needScope('compras'), async (req, res) => {
+    const actor = req.integration.actor;
+    const r = await setPackagingUnitCost(pool, { companyId: actor.companyId, body: req.body });
+    await audit(actor, 'custo_embalagem_unidade', `${r.nome}: R$ ${r.custoUnidade}/unidade · ${r.origem}`);
     res.status(201).json({ ok: true, ...r });
   });
 
