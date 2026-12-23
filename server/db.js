@@ -685,6 +685,32 @@ CREATE TABLE IF NOT EXISTS occurrence_photos (
 CREATE INDEX IF NOT EXISTS occurrence_photos_occurrence
   ON occurrence_photos (occurrence_id, created_at);
 
+-- Anexos do Financeiro (23/12/2026): comprovante de Pix/pagamento, notinha/
+-- nota, boleto e guia guardados junto da conta. Bytes no banco, sem URL
+-- pública; só administrador da mesma empresa lista, abre, anexa e exclui.
+-- Hash/referência evitam duplicar a mesma imagem na mesma conta.
+CREATE TABLE IF NOT EXISTS financial_attachments (
+  id         TEXT PRIMARY KEY,
+  company_id TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  entry_id   TEXT NOT NULL REFERENCES financial_entries(id) ON DELETE CASCADE,
+  kind       TEXT NOT NULL DEFAULT 'comprovante'
+             CHECK (kind IN ('comprovante','nota','boleto','guia','foto','outro')),
+  filename   TEXT NOT NULL DEFAULT '',
+  mime       TEXT NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp','application/pdf')),
+  data       BYTEA NOT NULL,
+  size_bytes INTEGER NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 3145728),
+  sha256     TEXT NOT NULL DEFAULT '',
+  source_ref TEXT NOT NULL DEFAULT '',
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS financial_attachments_entry
+  ON financial_attachments (company_id, entry_id, created_at);
+CREATE UNIQUE INDEX IF NOT EXISTS financial_attachments_hash
+  ON financial_attachments (entry_id, sha256) WHERE sha256 <> '';
+CREATE UNIQUE INDEX IF NOT EXISTS financial_attachments_ref
+  ON financial_attachments (entry_id, source_ref) WHERE source_ref <> '';
+
 `;
 
 function createPool(connectionString, { max = 10 } = {}) {
