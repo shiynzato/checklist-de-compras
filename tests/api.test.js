@@ -1933,6 +1933,52 @@ test('custo real de nota antiga e correção de unidade pela integração (sem e
   assert.equal(trocaRuim.status, 400);
 });
 
+
+test('custo de embalagem por unidade: caixa vira custo da ficha sem duplicar compra/estoque', async () => {
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, {
+    name: 'Muse custo embalagem', scopes: ['compras', 'checklist', 'financeiro'],
+  })).data.token;
+  const req = (path, opts = {}) => fetch(`${base}${path}`, {
+    ...opts, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' },
+  });
+  const post = async (path, body) => {
+    const r = await req(path, { method: 'POST', body: JSON.stringify(body) });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+  };
+  await post('/api/v1/itens', { item: 'Pote 1L (teste embalagem)', unidade: 'unidade', setor: 'recepcao', categoria: 'embalagens' });
+  const r = await post('/api/v1/itens/custo-embalagem', {
+    item: 'Pote 1L (teste embalagem)', precoEmbalagem: 196, unidadesPorEmbalagem: 120,
+    quantidadeEmbalagens: 4, embalagem: 'caixa', data: todayISO(), fornecedor: 'Seletiva (teste)',
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  assert.equal(r.data.custoUnidade, 1.6333);
+  assert.equal(r.data.estoque, 0, 'sem entrada de estoque');
+  assert.equal(r.data.estimado, false);
+  const deNovo = await post('/api/v1/itens/custo-embalagem', {
+    item: 'Pote 1L (teste embalagem)', precoEmbalagem: 196, unidadesPorEmbalagem: 120,
+    quantidadeEmbalagens: 4, embalagem: 'caixa', data: todayISO(), fornecedor: 'Seletiva (teste)',
+  });
+  assert.equal(deNovo.status, 201);
+  const precos = await (await req('/api/v1/precos?item=' + encodeURIComponent('Pote 1L (teste embalagem)'))).json();
+  assert.equal(precos.historico.length, 1, 'histórico sem duplicar');
+  assert.equal(precos.historico[0].origem, 'custo-embalagem');
+  // Não entra em Compras por data (a compra já foi registrada no item de caixa)
+  const dia = await (await req(`/api/v1/financeiro/compras-dia?data=${todayISO()}`)).json();
+  assert.ok(!dia.compras.some((c) => c.item === 'Pote 1L (teste embalagem)'), 'sem duplicar em compras por data');
+  // Preço informado sem compra confirmada: estimativa marcada, nunca compra
+  await post('/api/v1/itens', { item: 'Pote 500 (teste embalagem)', unidade: 'unidade', setor: 'recepcao', categoria: 'embalagens' });
+  const inf = await post('/api/v1/itens/custo-embalagem', {
+    item: 'Pote 500 (teste embalagem)', precoEmbalagem: 22.35, unidadesPorEmbalagem: 50,
+    embalagem: 'pacote', data: todayISO(), origem: 'informado',
+  });
+  assert.equal(inf.status, 201, JSON.stringify(inf.data));
+  assert.equal(inf.data.custoUnidade, 0.447);
+  assert.equal(inf.data.estimado, true);
+  assert.ok(inf.data.origem.includes('não confirmados'));
+  const precosInf = await (await req('/api/v1/precos?item=' + encodeURIComponent('Pote 500 (teste embalagem)'))).json();
+  assert.equal(precosInf.historico.length, 0, 'informado não vira histórico de compra');
+});
+
 // ---------- financeiro: contas a pagar e a receber (somente administradores) ----------
 test('financeiro: só administrador vê; supervisor e funcionário recebem 403', async () => {
   assert.equal((await call('GET', '/api/admin/financeiro', caldinAdmin)).status, 200);
