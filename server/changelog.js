@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.49.0',
+    date: '2026-12-23',
+    time: '17:30',
+    changes: [
+      'Embalagem no custo do produto, confirmado pelo Elvis: o custo por unidade das embalagens compradas por caixa/pacote (pote e tampa de 1 L, marmitex, colher, garfo, pote/tampa de 200 ml) entra nas fichas técnicas, então CMV, margem e preço ideal do iFood e do delivery direto passam a contar a embalagem. Nenhum preço de venda foi mudado (fase de relatórios).',
+      'Ligar o custo não duplica nada: estoque continua em caixas/pacotes no item da compra, a conta do Financeiro continua uma só e Compras por data não conta a mesma compra duas vezes. Preço informado pelo Elvis sem compra/fornecedor confirmados (pote/tampa HF500) entra marcado como estimativa, nunca como compra fingida; embalagem sem custo real continua "sem custo", sem número inventado.',
+    ],
+  },
+  {
     version: '2.48.0',
     date: '2026-12-23',
     time: '15:40',
