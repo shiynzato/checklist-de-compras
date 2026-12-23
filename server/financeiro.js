@@ -334,16 +334,21 @@ const NAO_COMPRA = [
 ];
 const normTxt = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
 
-async function listPurchasesByDay(db, companyId, { date, today } = {}) {
-  const dia = date || today;
-  if (!isValidDate(dia)) throw httpErr(400, 'Data inválida (use AAAA-MM-DD)');
+async function listPurchasesByDay(db, companyId, { date, de, ate, inicio, fim, today } = {}) {
+  // Período (23/12/2026, pedido do Elvis): data início e data fim, sem
+  // deslizar dia a dia. Sem período, vale o dia único de antes (data/hoje).
+  const dia = de || inicio || date || ate || fim || today;
+  const diaFim = ate || fim || date || de || inicio || today;
+  if (!isValidDate(dia) || !isValidDate(diaFim)) throw httpErr(400, 'Data inválida (use AAAA-MM-DD)');
+  if (dia > diaFim) throw httpErr(400, 'A data inicial está maior que a data final. Confira as datas.');
   const { rows: itens } = await db.query(
     `SELECT p.id, p.quantity, p.unit, p.unit_price, p.total_price, p.supplier,
-            p.source, p.owner, p.created_at, i.name AS item_name, i.sector
+            p.source, p.owner, p.created_at, p.bought_on::text AS bought_on,
+            i.name AS item_name, i.sector
        FROM price_history p JOIN items i ON i.id = p.item_id
-      WHERE p.company_id = $1 AND p.bought_on = $2 AND p.source <> 'custo-embalagem'
-      ORDER BY p.created_at, p.supplier, i.name`,
-    [companyId, dia]
+      WHERE p.company_id = $1 AND p.bought_on BETWEEN $2 AND $3 AND p.source <> 'custo-embalagem'
+      ORDER BY p.bought_on DESC, p.created_at, p.supplier, i.name`,
+    [companyId, dia, diaFim]
   );
   const compras = itens.map((r) => ({
     id: `item:${r.id}`,
@@ -360,18 +365,22 @@ async function listPurchasesByDay(db, companyId, { date, today } = {}) {
     situacao: 'registrada',
     vencimento: null,
     pagoEm: null,
+    dataCompra: r.bought_on,
     criadoEm: r.created_at,
   }));
   const { rows: contas } = await db.query(
-    `SELECT financial_entries.*, (created_at AT TIME ZONE 'America/Campo_Grande')::date::text AS criado_dia,
+    `SELECT financial_entries.*,
+              COALESCE(purchase_date,
+                       CASE WHEN source = 'compra-manual' AND paid_at IS NOT NULL THEN paid_at END,
+                       (created_at AT TIME ZONE 'America/Campo_Grande')::date)::text AS compra_dia,
               (SELECT count(*) FROM financial_attachments a WHERE a.entry_id = financial_entries.id) AS anexo_count
        FROM financial_entries
       WHERE company_id = $1 AND kind = 'pagar' AND source <> 'compra'
         AND COALESCE(purchase_date,
                      CASE WHEN source = 'compra-manual' AND paid_at IS NOT NULL THEN paid_at END,
-                     (created_at AT TIME ZONE 'America/Campo_Grande')::date) = $2::date
-      ORDER BY created_at`,
-    [companyId, dia]
+                     (created_at AT TIME ZONE 'America/Campo_Grande')::date) BETWEEN $2::date AND $3::date
+      ORDER BY compra_dia DESC, created_at`,
+    [companyId, dia, diaFim]
   );
   for (const r of contas) {
     const marcada = r.source === 'compra-manual';
@@ -381,7 +390,7 @@ async function listPurchasesByDay(db, companyId, { date, today } = {}) {
       if (NAO_COMPRA.some((k) => texto.includes(normTxt(k)))) continue;
       // Mesma compra já listada como item (mesmo fornecedor, valor e
       // titularidade no dia): não duplica.
-      const dup = compras.some((c) => c.titularidade === (r.owner || 'pj')
+      const dup = compras.some((c) => c.dataCompra === r.compra_dia && c.titularidade === (r.owner || 'pj')
         && Math.abs(c.valor - Number(r.amount)) < 0.005
         && normTxt(c.fornecedor) && normTxt(c.fornecedor) === normTxt(r.counterpart));
       if (dup) continue;
@@ -404,13 +413,28 @@ async function listPurchasesByDay(db, companyId, { date, today } = {}) {
       formaPagamento: r.payment_method || '',
       contaId: r.id,
       anexos: Number(r.anexo_count || 0),
+      dataCompra: r.compra_dia,
       criadoEm: r.created_at,
     });
   }
   const ordem = { pj: 0, pf: 1, duvidoso: 2 };
-  compras.sort((a, b) => (ordem[a.titularidade] - ordem[b.titularidade])
+  compras.sort((a, b) => String(b.dataCompra).localeCompare(String(a.dataCompra))
+    || (ordem[a.titularidade] - ordem[b.titularidade])
     || String(a.criadoEm).localeCompare(String(b.criadoEm))
     || a.item.localeCompare(b.item, 'pt-BR'));
+  // Agrupado por dia (mais recente primeiro), com total de cada dia.
+  const dias = [...new Set(compras.map((c) => c.dataCompra))].sort().reverse().map((data) => {
+    const doDia = compras.filter((c) => c.dataCompra === data);
+    return {
+      data,
+      total: round2(doDia.reduce((soma, c) => soma + c.valor, 0)),
+      qtd: doDia.length,
+      porTitularidade: Object.fromEntries(OWNERS.map((owner) => {
+        const doDono = doDia.filter((c) => c.titularidade === owner);
+        return [owner, { rotulo: OWNER_LABEL[owner], total: round2(doDono.reduce((soma, c) => soma + c.valor, 0)), qtd: doDono.length }];
+      })),
+    };
+  });
   const porTitularidade = Object.fromEntries(OWNERS.map((owner) => {
     const doDono = compras.filter((c) => c.titularidade === owner);
     return [owner, {
@@ -422,8 +446,11 @@ async function listPurchasesByDay(db, companyId, { date, today } = {}) {
   return {
     empresa: await companyInfo(db, companyId),
     data: dia,
+    de: dia,
+    ate: diaFim,
     hoje: today,
     compras,
+    dias,
     totais: {
       total: round2(compras.reduce((s, c) => s + c.valor, 0)),
       qtd: compras.length,
@@ -480,7 +507,9 @@ function registerFinanceiroRoutes(app, { pool, auth, requireRole, requireCompany
   app.get('/api/admin/financeiro/compras-dia', ...adminOnly, async (req, res) => {
     requireCompany(req);
     res.json(await listPurchasesByDay(pool, req.user.companyId, {
-      date: req.query.data || req.query.date, today: todayISO(),
+      date: req.query.data || req.query.date,
+      de: req.query.de, ate: req.query.ate, inicio: req.query.inicio, fim: req.query.fim,
+      today: todayISO(),
     }));
   });
 
