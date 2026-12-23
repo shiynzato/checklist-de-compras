@@ -2293,6 +2293,74 @@ test('recuperação de senha: pedido pelo e-mail, token vencido e troca do próp
   assert.equal(meAfter.data.user.email, 'novo@exemplo.com');
 });
 
+test('admin logado redefine senha sem senha antiga: provisória, sessões fora, isolamento', async () => {
+  const admin = (await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'nova-maria1' })).data.token;
+  const users = (await call('GET', '/api/admin/users', admin)).data.users;
+  const recupera = users.find((u) => u.username === 'recupera');
+  const maria = users.find((u) => u.username === 'maria');
+  assert.ok(recupera && maria);
+
+  // Estado da recuperação por e-mail para o admin (sem segredo)
+  const status = await call('GET', '/api/admin/password-recovery', admin);
+  assert.equal(status.status, 200);
+  assert.equal(status.data.configured, true);
+  assert.ok(status.data.usersWithEmail >= 1);
+
+  // Não-admin não redefine senha de ninguém
+  const userToken = (await call('POST', '/api/login', null, { company: 'caldin', username: 'recupera', password: 'novasenha9' })).data.token;
+  assert.equal((await call('POST', `/api/admin/users/${maria.id}/reset-password`, userToken, { password: 'hackeada1' })).status, 403);
+  assert.equal((await call('GET', '/api/admin/password-recovery', userToken)).status, 403);
+
+  // Admin de outra empresa não alcança usuário desta (isolamento)
+  assert.equal((await call('POST', `/api/admin/users/${recupera.id}/reset-password`, outraAdminToken, { password: 'provisoria9' })).status, 404);
+
+  // Senha provisória curta é recusada
+  assert.equal((await call('POST', `/api/admin/users/${recupera.id}/reset-password`, admin, { password: '123' })).status, 400);
+
+  // Admin redefine sem digitar senha antiga de ninguém
+  const reset = await call('POST', `/api/admin/users/${recupera.id}/reset-password`, admin, { password: 'provisoria9' });
+  assert.equal(reset.status, 200, JSON.stringify(reset.data));
+  assert.equal(reset.data.mustChangePassword, true);
+  // Sessão antiga da pessoa caiu; senha antiga não entra mais
+  assert.equal((await call('GET', '/api/me', userToken)).status, 401);
+  assert.equal((await call('POST', '/api/login', null, { company: 'caldin', username: 'recupera', password: 'novasenha9' })).status, 401);
+  // Entra com a provisória, mas só para criar a senha dela
+  const prov = await call('POST', '/api/login', null, { company: 'caldin', username: 'recupera', password: 'provisoria9' });
+  assert.equal(prov.status, 200);
+  assert.equal(prov.data.user.mustChangePassword, true);
+  assert.equal((await call('GET', '/api/checklist', prov.data.token)).status, 403);
+  const own = await call('POST', '/api/me/password', prov.data.token, { current: 'provisoria9', new: 'minhasenha9' });
+  assert.equal(own.status, 200, JSON.stringify(own.data));
+  assert.equal((await call('POST', '/api/login', null, { company: 'caldin', username: 'recupera', password: 'minhasenha9' })).status, 200);
+
+  // Auditoria registrou a redefinição pelo admin
+  const logs = (await call('GET', '/api/admin/logs?limit=50', admin)).data.logs;
+  assert.ok(logs.some((l) => l.action === 'senha_redefinida_admin' && /recupera/.test(l.detail)), 'auditoria da redefinição');
+
+  // Admin troca a PRÓPRIA senha sem digitar a antiga e continua dentro
+  const selfReset = await call('POST', `/api/admin/users/${maria.id}/reset-password`, admin, { password: 'maria-nova9' });
+  assert.equal(selfReset.status, 200, JSON.stringify(selfReset.data));
+  assert.equal(selfReset.data.self, true);
+  assert.equal(selfReset.data.mustChangePassword, false);
+  assert.equal((await call('GET', '/api/me', admin)).status, 200, 'sessão atual do admin continua');
+  assert.equal((await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'maria-nova9' })).status, 200);
+
+  // E em Minha conta o admin também troca sem a antiga (volta para a senha dos outros testes)
+  const back = await call('POST', '/api/me/password', admin, { new: 'nova-maria1' });
+  assert.equal(back.status, 200, JSON.stringify(back.data));
+  assert.equal((await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'nova-maria1' })).status, 200);
+
+  // Admin salva/remove e-mail de recuperação sem senha antiga; funcionário não
+  const mail = await call('POST', '/api/me/email', admin, { email: 'maria@exemplo.com' });
+  assert.equal(mail.status, 200, JSON.stringify(mail.data));
+  assert.equal((await call('POST', '/api/me/email', admin, { email: '' })).status, 200);
+  const func = (await call('POST', '/api/login', null, { company: 'caldin', username: 'recupera', password: 'minhasenha9' })).data.token;
+  assert.equal((await call('POST', '/api/me/password', func, { new: 'semantiga9' })).status, 400, 'funcionário continua precisando da senha atual');
+
+  // Trocar a senha encerrou as outras sessões da Maria: renova o token compartilhado
+  caldinAdmin = (await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'nova-maria1' })).data.token;
+});
+
 test('mensagem de acesso: botão nos usuários monta texto pronto sem senha, com copiar/WhatsApp', async () => {
   const fs = require('fs');
   const path = require('path');
