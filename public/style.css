@@ -440,6 +440,16 @@ input, select, textarea, button { font-family: var(--font); }
 .cmv-table > div:nth-child(3n+2), .cmv-table > div:nth-child(3n) { text-align: right; }
 .cmv-table > div:nth-last-child(-n+3) { border-bottom: 0; }
 .cmv-head { font-weight: 800; background: var(--primary-soft); }
+/* Respostas do questionário em colunas, igual ao formulário de preencher:
+   coluna do campo | coluna da resposta. */
+.qa-table { width: 100%; border-collapse: collapse; margin: 8px 0; border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm); overflow: hidden; font-size: .92rem; }
+.qa-table th, .qa-table td { border-bottom: 1px solid var(--line); padding: 9px 11px;
+  text-align: left; vertical-align: middle; overflow-wrap: anywhere; }
+.qa-table tr:last-child th, .qa-table tr:last-child td { border-bottom: 0; }
+.qa-table thead th { background: var(--primary); color: #fff; }
+.qa-table tbody th { width: 38%; font-weight: 600; background: var(--primary-soft);
+  border-right: 1px solid var(--line); }
 .cmv-rotulo { color: var(--muted); font-weight: 600; }
 .cmv-ideal { font-weight: 800; }
 .photo-box { display: flex; align-items: center; justify-content: center; min-height: 80px; margin: 8px 0; }
