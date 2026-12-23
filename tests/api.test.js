@@ -1373,6 +1373,74 @@ test('custos: unidade e custo dos itens, preço sugerido e CMV da ficha', async 
   assert.ok(!(await call('GET', '/api/admin/items', caldinAdmin)).data.items.some((i) => i.id === idNovo));
 });
 
+
+test('ficha técnica: preço do ingrediente visível, editável e recalcula o custo', async () => {
+  // Item sem compra e sem preço: campo vazio, sem número inventado
+  await call('POST', '/api/admin/items', caldinAdmin, {
+    sector: 'producao', kind: 'estoque', name: 'Tempero (teste preço ficha)', days: [0, 1, 2, 3, 4, 5, 6], unit: 'kg',
+  });
+  const itens0 = (await call('GET', '/api/fichas', caldinAdmin)).data.items;
+  const tempero = itens0.find((i) => i.name === 'Tempero (teste preço ficha)');
+  assert.ok(tempero);
+  assert.equal(tempero.preco, 0, 'sem compra, preço vem vazio/zero');
+  assert.equal(tempero.semCusto, true);
+  assert.equal(tempero.ultimaCompra, null);
+
+  // Funcionário não vê preço nenhum
+  const itensFunc = (await call('GET', '/api/fichas', joao)).data.items;
+  assert.ok(!('preco' in itensFunc.find((i) => i.id === tempero.id)), 'funcionário não vê o preço do ingrediente');
+
+  // Preço inválido é recusado
+  assert.equal((await call('POST', '/api/admin/fichas', caldinAdmin, {
+    name: 'Ficha preço inválido', ingredients: [{ itemId: tempero.id, qtyNum: 100, qtyUnit: 'g', precoUnitario: -5 }],
+  })).status, 400);
+
+  // Preencher o preço na ficha: vira preço lançado e entra no custo total
+  const ficha = await call('POST', '/api/admin/fichas', caldinAdmin, {
+    name: 'Prato preço ficha teste', yieldQty: 1, yieldUnit: 'kg', portionQty: 500, portionUnit: 'g', cmvTarget: 30,
+    salePrice: 20, salePriceIfood: 25,
+    ingredients: [{ itemId: tempero.id, qtyNum: 200, qtyUnit: 'g', precoUnitario: 50 }],
+  });
+  assert.equal(ficha.status, 201, JSON.stringify(ficha.data));
+  let dados = (await call('GET', '/api/fichas', caldinAdmin)).data;
+  let prato = dados.products.find((x) => x.name === 'Prato preço ficha teste');
+  assert.equal(prato.ingredients[0].itemCost, 50, 'preço digitado virou preço lançado');
+  assert.equal(prato.ingredients[0].cost, 10, '200 g x R$ 50/kg = R$ 10 na ficha');
+  assert.equal(prato.economics.total, 10);
+  assert.equal(prato.economics.costPerPortion, 5);
+  assert.equal(dados.items.find((i) => i.id === tempero.id).preco, 50);
+  assert.ok(String(dados.items.find((i) => i.id === tempero.id).custoOrigem).includes('ficha'));
+
+  // Editar o preço na ficha recalcula custo, CMV e ideal (iFood separado do direto)
+  assert.equal((await call('PUT', `/api/admin/fichas/${ficha.data.id}`, caldinAdmin, {
+    name: 'Prato preço ficha teste', yieldQty: 1, yieldUnit: 'kg', portionQty: 500, portionUnit: 'g', cmvTarget: 30,
+    salePrice: 20, salePriceIfood: 25,
+    ingredients: [{ itemId: tempero.id, qtyNum: 200, qtyUnit: 'g', precoUnitario: 60 }],
+  })).status, 200);
+  dados = (await call('GET', '/api/fichas', caldinAdmin)).data;
+  prato = dados.products.find((x) => x.name === 'Prato preço ficha teste');
+  assert.equal(prato.economics.total, 12);
+  assert.equal(prato.economics.costPerPortion, 6);
+  assert.equal(prato.canais.whatsapp.cmvPct, 30);
+  assert.ok(prato.canais.ifood.cmvPct > 30, 'iFood conta o desconto, separado do direto');
+
+  // Salvar sem tocar no preço não apaga o preço lançado
+  assert.equal((await call('PUT', `/api/admin/fichas/${ficha.data.id}`, caldinAdmin, {
+    name: 'Prato preço ficha teste', yieldQty: 1, yieldUnit: 'kg', portionQty: 500, portionUnit: 'g', cmvTarget: 30,
+    salePrice: 20, salePriceIfood: 25,
+    ingredients: [{ itemId: tempero.id, qtyNum: 100, qtyUnit: 'g' }],
+  })).status, 200);
+  prato = (await call('GET', '/api/fichas', caldinAdmin)).data.products.find((x) => x.name === 'Prato preço ficha teste');
+  assert.equal(prato.ingredients[0].itemCost, 60, 'sem editar, preço lançado continua');
+  assert.equal(prato.economics.total, 6);
+
+  // Endpoint direto do preço do item (mesmo campo), funcionário bloqueado
+  assert.equal((await call('PUT', `/api/admin/fichas/itens/${tempero.id}/preco`, joao, { preco: 70 })).status, 403);
+  assert.equal((await call('PUT', `/api/admin/fichas/itens/${tempero.id}/preco`, caldinAdmin, { preco: 70 })).status, 200);
+  prato = (await call('GET', '/api/fichas', caldinAdmin)).data.products.find((x) => x.name === 'Prato preço ficha teste');
+  assert.equal(prato.ingredients[0].itemCost, 70);
+});
+
 test('tarefa por período: fica em andamento até ser feita e alerta só no último dia', async () => {
   const hoje = todayISO();
   const p = await call('POST', '/api/admin/tasks', caldinAdmin, {
