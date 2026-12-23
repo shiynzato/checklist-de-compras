@@ -72,6 +72,10 @@ const ACTION_LABELS = {
   venda_excluida: 'Excluiu venda/repasse',
   dia_fechado: 'Fechou o dia (vendas)',
   dia_reaberto: 'Reabriu o dia (vendas)',
+  ocorrencia_criada: 'Registrou ocorrência',
+  ocorrencia_editada: 'Editou ocorrência',
+  ocorrencia_status: 'Mudou status de ocorrência',
+  ocorrencia_excluida: 'Excluiu ocorrência',
 };
 
 // ---------- estado ----------
@@ -146,6 +150,9 @@ const S = {
       duvidoso: { busca: '', mes: '', de: todayISO(), ate: todayISO(), deAplicado: todayISO(), ateAplicado: todayISO() },
     },
   },
+  ocorrencias: null, // administrador: livro de ocorrências
+  occFilter: { status: '', categoria: '', de: '', ate: '', busca: '' },
+  occSent: false, // funcionário: confirmação de relato enviado (sem histórico)
   helpPrevTab: null, // aba de onde a pessoa abriu a Ajuda (para o botão Voltar)
   helpOpen: null, // assunto aberto na Ajuda (um por vez; fechado por padrão)
   version: null, // versão mostrada na tela de entrada
@@ -219,6 +226,13 @@ async function loadTab(tab = S.tab) {
       break;
     case 'questionarios':
       S.forms = await api('GET', '/api/forms');
+      break;
+    case 'ocorrencias':
+      // Só administrador lê o livro; os demais veem apenas o formulário de relato
+      if (S.user.role === 'admin') {
+        const q = new URLSearchParams(Object.entries(S.occFilter).filter(([, v]) => v));
+        S.ocorrencias = await api('GET', `/api/ocorrencias${q.toString() ? `?${q}` : ''}`);
+      }
       break;
     case 'purchases': {
       const [pedidos, comprados] = await Promise.all([
@@ -372,6 +386,7 @@ function tabsFor(user) {
       ['hoje', 'Meu dia', '☀️'],
       ['checklist', 'Checklist', '✅'],
       ['purchases', 'Compras', '🛒'],
+      ['ocorrencias', 'Ocorrência', '📕'],
       ['account', 'Conta', '👤'],
     ];
   }
@@ -381,6 +396,7 @@ function tabsFor(user) {
   tabs.push(['checklist', 'Checklist', '✅'], ['purchases', 'Compras', '🛒']);
   if (hasPerm('itens', user)) tabs.push(['items', 'Itens', '🧩']);
   if (hasPerm('relatorios', user)) tabs.push(['reports', 'Relatórios', '📊']);
+  tabs.push(['ocorrencias', 'Ocorrências', '📕']);
   if (user.role === 'admin') {
     tabs.push(['financeiro', 'Financeiro', '💰'], ['questionarios', 'Questionários', '📝'], ['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
   }
@@ -924,7 +940,7 @@ function viewIntegrations() {
   const d = S.integrations;
   if (!d) return '';
   const lista = d.integrations || [];
-  const nomes = { compras: 'compras', checklist: 'checklist', presenca: 'presença (só leitura)', tarefas: 'tarefas', financeiro: 'financeiro (contas a pagar e a receber)' };
+  const nomes = { compras: 'compras', checklist: 'checklist', presenca: 'presença (só leitura)', tarefas: 'tarefas', financeiro: 'financeiro (contas a pagar e a receber)', ocorrencias: 'ocorrências (livro)' };
   return `
   <section class="card pad">
     <h3>Integrações (Muse)</h3>
@@ -1054,6 +1070,7 @@ const HOWTO = {
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
   financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia só da aba aberta (PJ ou PF), item por item, com fornecedor, quantidade, valor e o total do dia daquela aba, sem misturar com a outra. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
+  ocorrencias: 'Livro de Ocorrências: toda reclamação ou problema fica registrado, com fotos, para futuras reuniões. Funcionário e supervisor só relatam: preenchem o formulário, anexam foto se tiver, e enviam — depois do envio não leem o livro. Somente administradores leem as ocorrências, veem as fotos, editam, mudam o status e registram a providência tomada.',
 };
 
 function howTo(tab) {
@@ -1146,6 +1163,11 @@ const HELP_SECTIONS = [
     'Supervisor: gerencia conforme as permissões que o administrador ligar para ele (itens, preços e CMV, relatórios, tarefas, avisos, câmara fria, presença). Não vê Financeiro nem Usuários.',
     'Funcionário: vê o próprio dia, o checklist e a lista de compras do setor dele. Não vê valores, financeiro nem dados de outra empresa.',
     'Cada pessoa só enxerga a empresa em que entrou. Quem é administrador nas duas empresas escolhe a empresa na tela de entrada.',
+  ]],
+  ['Livro de Ocorrências', '', [
+    'Toda reclamação de cliente ou problema da operação deve ser relatado na aba Ocorrências, com foto quando houver. O registro fica guardado para futuras reuniões.',
+    'Funcionário e supervisor só enviam o relato: depois de enviar, não leem o livro, não veem fotos e não alteram nada.',
+    'Somente administradores leem as ocorrências, veem as fotos, editam, mudam o status (aberta, em apuração, resolvida, arquivada) e registram a providência tomada, o responsável e o prazo.',
   ]],
   ['Minha conta: senha e e-mail', '', [
     'Em Conta você troca a sua senha e cadastra o e-mail de recuperação: se esquecer a senha, o link para criar uma nova chega nesse e-mail, quando o envio estiver ativado.',
@@ -1466,6 +1488,7 @@ const ACT = {
         <label class="chk"><input type="checkbox" name="scopes" value="financeiro"> Financeiro (contas a pagar e a receber)</label>
         <label class="chk"><input type="checkbox" name="scopes" value="presenca"> Presença (só consultar quem está e quem faltou)</label>
         <label class="chk"><input type="checkbox" name="scopes" value="tarefas"> Tarefas (criar nova tarefa)</label>
+        <label class="chk"><input type="checkbox" name="scopes" value="ocorrencias"> Ocorrências (registrar e consultar o livro)</label>
       </fieldset>
       <p class="muted">Não é possível liberar usuários, senhas, relatórios ou questionários.</p>`;
     openModal('Nova integração', body, async (fd) => {
@@ -5600,6 +5623,276 @@ document.addEventListener('change', async (e) => {
     nota.innerHTML = 'Datas alteradas: toque em <b>Filtrar</b> para listar os pagamentos e recebimentos desse período.';
   }
 });
+
+
+// ---------- livro de ocorrências ----------
+// Administrador lê, vê fotos, edita e muda status. Funcionário/supervisor
+// só relata: formulário de envio, sem histórico depois de enviar.
+const OCC_CHANNELS = [['ifood', 'iFood'], ['whatsapp', 'WhatsApp'], ['saipos', 'Saipos'], ['anotaai', 'Anota Aí'], ['balcao', 'Balcão'], ['outro', 'Outro']];
+const OCC_CATEGORIES = [['qualidade', 'Qualidade / corpo estranho'], ['demora', 'Demora'], ['item_faltante', 'Item faltante'], ['embalagem', 'Embalagem'], ['atendimento', 'Atendimento'], ['outro', 'Outro']];
+const OCC_SEVERITIES = [['baixa', 'Baixa'], ['media', 'Média'], ['alta', 'Alta'], ['critica', 'Crítica']];
+const OCC_STATUSES = [['aberta', 'Aberta'], ['em_apuracao', 'Em apuração'], ['resolvida', 'Resolvida'], ['arquivada', 'Arquivada']];
+const occLabel = (list, key) => (list.find(([k]) => k === key) || [key, key])[1];
+const occOptions = (list, value, allLabel) =>
+  `${allLabel ? `<option value="">${allLabel}</option>` : ''}${list.map(([k, label]) =>
+    `<option value="${k}" ${value === k ? 'selected' : ''}>${label}</option>`).join('')}`;
+
+function occLocalInput(iso) {
+  if (!iso) return '';
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function occFormFields(o, admin) {
+  const v = o || {};
+  return `
+    <label>Data e hora da ocorrência
+      <input name="occurredAt" type="datetime-local" value="${esc(occLocalInput(v.occurredAt) || occLocalInput(new Date().toISOString()))}">
+    </label>
+    <div class="ing-row">
+      <label>Canal
+        <select name="channel">${occOptions(OCC_CHANNELS, v.channel || 'outro')}</select>
+      </label>
+      <label>Categoria / motivo
+        <select name="category">${occOptions(OCC_CATEGORIES, v.category || 'qualidade')}</select>
+      </label>
+    </div>
+    <div class="ing-row">
+      <label>Nº do pedido (se houver)
+        <input name="orderRef" maxlength="80" value="${esc(v.orderRef || '')}" placeholder="ex.: 8840">
+      </label>
+      <label>Cliente (se houver)
+        <input name="customerName" maxlength="120" value="${esc(v.customerName || '')}">
+      </label>
+    </div>
+    <label>Produto (se houver)
+      <input name="product" maxlength="200" value="${esc(v.product || '')}" placeholder="ex.: Yakisoba de Shitake">
+    </label>
+    <label>Descrição da ocorrência
+      <textarea name="description" required maxlength="4000" rows="4" placeholder="O que aconteceu, com as palavras do cliente quando for reclamação">${esc(v.description || '')}</textarea>
+    </label>
+    <div class="ing-row">
+      <label>Gravidade
+        <select name="severity">${occOptions(OCC_SEVERITIES, v.severity || 'media')}</select>
+      </label>
+      <label>Valor do pedido (R$, opcional)
+        <input name="amount" type="number" min="0" step="0.01" inputmode="decimal" value="${v.amount ?? ''}">
+      </label>
+    </div>
+    ${admin ? `
+    <div class="ing-row">
+      <label>Status
+        <select name="status">${occOptions(OCC_STATUSES, v.status || 'aberta')}</select>
+      </label>
+      <label>Responsável pela providência
+        <input name="responsible" maxlength="120" value="${esc(v.responsible || '')}">
+      </label>
+    </div>
+    <label>Providência tomada / pendente
+      <textarea name="actionTaken" maxlength="4000" rows="3" placeholder="Ex.: responder cliente, reembolsar, conferir produção do turno">${esc(v.actionTaken || '')}</textarea>
+    </label>
+    <label>Prazo para concluir
+      <input name="dueDate" type="date" value="${esc(v.dueDate || '')}">
+    </label>` : ''}
+    <fieldset>
+      <legend>Fotos (até 4)</legend>
+      <p class="muted">Anexe foto do prato, da embalagem ou do print da reclamação. As fotos ficam só para a administração.</p>
+      <div id="occPhotoBox" class="occ-photos"><span class="min">Sem foto anexada.</span></div>
+      <div class="btns">
+        <button type="button" class="btn small" data-act="occPickPhoto" data-mode="camera">📷 Tirar foto</button>
+        <button type="button" class="btn small" data-act="occPickPhoto" data-mode="gallery">🖼️ Galeria</button>
+      </div>
+      <input type="hidden" name="occPhotos" id="occPhotosData" value="[]">
+    </fieldset>`;
+}
+
+function occBody(fd) {
+  let photos = [];
+  try { photos = JSON.parse(fd.get('occPhotos') || '[]'); } catch { photos = []; }
+  return {
+    occurredAt: fd.get('occurredAt') || '',
+    channel: fd.get('channel'),
+    category: fd.get('category'),
+    orderRef: fd.get('orderRef') || '',
+    customerName: fd.get('customerName') || '',
+    product: fd.get('product') || '',
+    description: fd.get('description') || '',
+    severity: fd.get('severity'),
+    amount: fd.get('amount') || '',
+    status: fd.get('status') || undefined,
+    responsible: fd.get('responsible') || '',
+    actionTaken: fd.get('actionTaken') || '',
+    dueDate: fd.get('dueDate') || '',
+    photos,
+  };
+}
+
+function viewOcorrencias() {
+  if (S.user.role !== 'admin') {
+    return `
+    <div class="pad-top"><h2>📕 Relatar ocorrência</h2></div>
+    <p class="muted">Reclamação de cliente ou problema na operação: relate aqui, com foto se tiver.
+    O registro vai para o Livro de Ocorrências da administração, para futuras reuniões.
+    Depois de enviar, o histórico fica só com a administração.</p>
+    ${S.occSent ? '<div class="card pad center"><b>✅ Ocorrência registrada.</b><br><span class="muted">Obrigado pelo relato. A administração vai apurar.</span></div>' : ''}
+    <form id="occReportForm" class="card pad form">
+      ${occFormFields(null, false)}
+      <button class="btn primary block" type="submit">Enviar ocorrência</button>
+    </form>`;
+  }
+  const d = S.ocorrencias;
+  if (!d) return '<p class="muted pad">Carregando o livro de ocorrências…</p>';
+  const f = S.occFilter;
+  const r = d.resumo || {};
+  const statusTag = (s) => s === 'aberta' ? 'red' : s === 'em_apuracao' ? 'orange' : s === 'resolvida' ? 'green' : '';
+  return `
+  <div class="row-between pad-top">
+    <h2>📕 Livro de Ocorrências <span class="count">${r.total || 0}</span></h2>
+    <button class="btn primary small" data-act="occNew">+ Nova ocorrência</button>
+  </div>
+  <p class="muted">Somente administradores leem este livro e veem as fotos. Funcionário e supervisor só relatam.
+  Abertas: <b>${r.aberta || 0}</b> · Em apuração: <b>${r.em_apuracao || 0}</b> · Resolvidas: <b>${r.resolvida || 0}</b> · Arquivadas: <b>${r.arquivada || 0}</b></p>
+  <form id="occFilterForm" class="card pad form">
+    <div class="ing-row">
+      <label>Status <select name="status">${occOptions(OCC_STATUSES, f.status, 'Todos')}</select></label>
+      <label>Categoria <select name="categoria">${occOptions(OCC_CATEGORIES, f.categoria, 'Todas')}</select></label>
+    </div>
+    <div class="ing-row">
+      <label>De <input name="de" type="date" value="${esc(f.de)}"></label>
+      <label>Até <input name="ate" type="date" value="${esc(f.ate)}"></label>
+    </div>
+    <label>Buscar (cliente, pedido, produto ou descrição)
+      <input name="busca" maxlength="120" value="${esc(f.busca)}">
+    </label>
+    <button class="btn block" type="submit">Filtrar</button>
+  </form>
+  ${d.ocorrencias.length ? d.ocorrencias.map((o) => `
+    <article class="item">
+      <div class="name">${esc(occLabel(OCC_CATEGORIES, o.category))}
+        <span class="tag ${statusTag(o.status)}">${esc(occLabel(OCC_STATUSES, o.status))}</span>
+        <span class="tag ${o.severity === 'critica' || o.severity === 'alta' ? 'red' : o.severity === 'media' ? 'orange' : ''}">${esc(occLabel(OCC_SEVERITIES, o.severity))}</span>
+        ${o.photoCount ? `<span class="tag">📷 ${o.photoCount}</span>` : ''}
+      </div>
+      <div class="who">${fmtDateTime(o.occurredAt)} · ${esc(occLabel(OCC_CHANNELS, o.channel))}${o.orderRef ? ` · pedido ${esc(o.orderRef)}` : ''}${o.customerName ? ` · ${esc(o.customerName)}` : ''}${o.product ? ` · ${esc(o.product)}` : ''}${o.amount != null ? ` · ${money(o.amount)}` : ''}</div>
+      <div class="when">${esc(o.description)}</div>
+      ${o.actionTaken ? `<div class="min"><b>Providência:</b> ${esc(o.actionTaken)}</div>` : ''}
+      <div class="min">Relatado por ${esc(o.reportedBy || '—')} em ${fmtDateTime(o.reportedAt)}${o.responsible ? ` · responsável: ${esc(o.responsible)}` : ''}${o.dueDate ? ` · prazo: ${fmtDate(o.dueDate)}` : ''}</div>
+      <div class="btns">
+        <button class="btn small" data-act="occOpen" data-id="${o.id}">Abrir / editar</button>
+        <button class="btn small danger" data-act="occDelete" data-id="${o.id}">Excluir</button>
+      </div>
+    </article>`).join('') : '<div class="card pad center">Nenhuma ocorrência neste filtro.</div>'}`;
+}
+
+Object.assign(VIEWS, { ocorrencias: viewOcorrencias });
+
+async function occReload() {
+  await loadTab('ocorrencias');
+  render();
+}
+
+Object.assign(ACT, {
+  occPickPhoto: (el) => {
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*';
+    inp.multiple = true;
+    if (el.dataset.mode === 'camera') inp.setAttribute('capture', 'environment');
+    inp.addEventListener('change', async () => {
+      const files = [...(inp.files || [])];
+      if (!files.length) return;
+      const hidden = document.getElementById('occPhotosData');
+      const box = document.getElementById('occPhotoBox');
+      let photos = [];
+      try { photos = JSON.parse(hidden.value || '[]'); } catch { photos = []; }
+      try {
+        for (const file of files) {
+          if (photos.length >= 4) { toast('No máximo 4 fotos por ocorrência', 'error'); break; }
+          photos.push(await resizeImage(file, 1000));
+        }
+        hidden.value = JSON.stringify(photos);
+        box.innerHTML = photos.map((p) => `<img class="photo-preview" src="${p}" alt="Foto da ocorrência">`).join('')
+          + `<div class="min">${photos.length} foto(s) anexada(s)</div>`;
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    inp.click();
+  },
+
+  occNew: () => {
+    openModal('Nova ocorrência', occFormFields(null, true), async (fd) => {
+      await api('POST', '/api/ocorrencias', occBody(fd));
+      await occReload();
+    }, 'Registrar ocorrência');
+  },
+
+  occOpen: async (el) => {
+    const { ocorrencia: o } = await api('GET', `/api/ocorrencias/${el.dataset.id}`);
+    const existing = (o.photos || []).map((p) => `
+      <div class="occ-photo-item">
+        <div id="occPhoto-${p.id}" class="min">Carregando foto…</div>
+        <label class="chk"><input type="checkbox" name="removePhoto" value="${p.id}"> Remover esta foto</label>
+      </div>`).join('');
+    openModal('Ocorrência', `
+      <p class="muted">Relatado por ${esc(o.reportedBy || '—')} em ${fmtDateTime(o.reportedAt)}.
+      ${o.concludedAt ? `Concluída em ${fmtDateTime(o.concludedAt)}.` : ''}</p>
+      ${existing ? `<fieldset><legend>Fotos guardadas (${o.photos.length})</legend><div class="occ-photos">${existing}</div></fieldset>` : ''}
+      ${occFormFields(o, true)}`, async (fd) => {
+      await api('PUT', `/api/ocorrencias/${o.id}`, {
+        ...occBody(fd),
+        removePhotoIds: fd.getAll('removePhoto'),
+      });
+      await occReload();
+    }, 'Salvar ocorrência');
+    for (const p of o.photos || []) {
+      try {
+        const { photo } = await api('GET', `/api/ocorrencias/${o.id}/fotos/${p.id}`);
+        const box = document.getElementById(`occPhoto-${p.id}`);
+        if (box) box.innerHTML = `<img class="photo-preview occ-photo-full" src="${photo}" alt="Foto da ocorrência">`;
+      } catch {
+        const box = document.getElementById(`occPhoto-${p.id}`);
+        if (box) box.textContent = 'Não foi possível carregar esta foto.';
+      }
+    }
+  },
+
+  occDelete: async (el) => {
+    if (!confirm('Excluir esta ocorrência e as fotos dela? Para guardar o histórico, prefira arquivar.')) return;
+    await api('DELETE', `/api/ocorrencias/${el.dataset.id}`);
+    toast('Ocorrência excluída');
+    await occReload();
+  },
+});
+
+document.addEventListener('submit', async (e) => {
+  if (e.target.id === 'occReportForm') {
+    e.preventDefault();
+    const btn = e.target.querySelector('button[type=submit]');
+    btn.disabled = true;
+    try {
+      await api('POST', '/api/ocorrencias', occBody(new FormData(e.target)));
+      S.occSent = true;
+      toast('Ocorrência registrada');
+      render();
+    } catch (err) {
+      toast(err.message, 'error');
+      btn.disabled = false;
+    }
+  } else if (e.target.id === 'occFilterForm') {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    S.occFilter = {
+      status: fd.get('status') || '',
+      categoria: fd.get('categoria') || '',
+      de: fd.get('de') || '',
+      ate: fd.get('ate') || '',
+      busca: fd.get('busca') || '',
+    };
+    await occReload();
+  }
+});
+
 
 // ---------- início ----------
 async function start() {
