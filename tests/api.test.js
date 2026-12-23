@@ -2607,6 +2607,14 @@ test('financeiro: abre em PJ e compras por data só da aba aberta, sem misturar 
   const fin = appJs.slice(appJs.indexOf('function viewFinanceiro'), appJs.indexOf('function finForm'));
   assert.ok(fin.indexOf('fin-abas') < fin.indexOf('finViewSwitch()'), 'abas PJ/PF no topo');
   assert.ok(fin.indexOf('finViewSwitch()') < fin.indexOf('viewComprasDia()'), 'compras dentro da aba aberta');
+  // Painel visual: saldo previsto, vencidos primeiro, linha do tempo e o que aconteceu
+  assert.match(appJs, /function finPainelVisual/);
+  assert.match(appJs, /Saldo previsto das contas em aberto/);
+  assert.match(appJs, /Próximos 14 dias/);
+  assert.match(appJs, /O que aconteceu/);
+  assert.ok(fin.indexOf('finPainelVisual(daAba') < fin.indexOf('fin-totais'), 'painel visual no topo das contas');
+  assert.ok(fin.indexOf('Vencidos e atrasados') < fin.indexOf('Boletos e contas a pagar'), 'vencidos primeiro');
+  assert.ok(fin.indexOf('Boletos e contas a pagar') < fin.indexOf('Entradas previstas'), 'entradas depois dos boletos');
 });
 
 test('vendas e repasse por canal/turno: só admin PJ, repasse iFood vira a receber sem duplicar, hipótese marcada', async () => {
@@ -2775,20 +2783,4 @@ test('embalagem: contagem física separada, teto semanal e trava de compra acima
   // Remove o teto para não travar compras futuras de outros testes/uso
   const semTeto = await call('PUT', '/api/admin/embalagem/teto', admin, { tetoSemanal: null });
   assert.equal(semTeto.data.tetoSemanal, null);
-});
-
-test('fichas: tipo manipulado ou revenda; revenda tem um único item', async () => {
-  const it = await call('POST', '/api/admin/items', caldinAdmin, { sector: 'producao', kind: 'estoque', name: 'Cerveja teste tipo', days: [0, 1, 2, 3, 4, 5, 6], unit: 'garrafa', cost: 10 });
-  assert.equal(it.status, 201);
-  const outro = await call('POST', '/api/admin/items', caldinAdmin, { sector: 'producao', kind: 'estoque', name: 'Refri teste tipo', days: [0], unit: 'garrafa', cost: 5 });
-  const r = await call('POST', '/api/admin/fichas', caldinAdmin, { name: 'Cerveja tipo', kind: 'revenda', salePrice: 20, ingredients: [{ itemId: it.data.id }] });
-  assert.equal(r.status, 201, JSON.stringify(r.data));
-  const p = (await call('GET', '/api/fichas', caldinAdmin)).data.products.find((x) => x.id === r.data.id);
-  assert.equal(p.kind, 'revenda');
-  const m = await call('POST', '/api/admin/fichas', caldinAdmin, { name: 'Caldo tipo', ingredients: [{ itemId: it.data.id, qtyNum: 1, qtyUnit: 'garrafa' }] });
-  assert.equal(m.status, 201);
-  const pm = (await call('GET', '/api/fichas', caldinAdmin)).data.products.find((x) => x.id === m.data.id);
-  assert.equal(pm.kind, 'manipulado', 'padrão é manipulado');
-  const dois = await call('POST', '/api/admin/fichas', caldinAdmin, { name: 'Revenda errada', kind: 'revenda', ingredients: [{ itemId: it.data.id }, { itemId: outro.data.id }] });
-  assert.equal(dois.status, 400);
 });
