@@ -597,7 +597,9 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
   assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 200);
 
   const pend = (await call('GET', '/api/requests/feedback', joao)).data;
-  assert.ok(pend.pending.some((x) => x.name === item.name), 'aparece como pendente');
+  const pendente = pend.pending.find((x) => x.name === item.name);
+  assert.ok(pendente, 'aparece como pendente');
+  assert.ok(pendente.checkId, 'pendente traz o id para os botões Comprei/Excluir');
   assert.ok(!pend.bought.some((x) => x.name === item.name));
 
   // Recepção não vê pedidos da cozinha
@@ -612,6 +614,21 @@ test('retorno das compras: o setor vê o que foi comprado e o que ficou pendente
   assert.ok(comprado, 'aparece como comprado');
   assert.equal(comprado.boughtBy, 'João Cozinha');
   assert.ok(!done.pending.some((x) => x.name === item.name));
+
+  // Botão Excluir do pendente: remove só aquele pedido, sem ir para comprados
+  const jc2 = (await call('GET', `/api/checklist?date=${today}`, joao)).data;
+  const emPedido2 = (await call('GET', '/api/purchases', joao)).data.purchases.map((x) => x.itemId);
+  const item2 = jc2.items.find((i) => i.kind === 'estoque' && !i.personal && i.status === null && !emPedido2.includes(i.id) && i.id !== item.id);
+  assert.ok(item2, 'há outro item livre');
+  assert.equal((await call('PUT', '/api/checks', joao, { itemId: item2.id, date: today, status: 'comprar', qty: '2' })).status, 200);
+  assert.equal((await call('POST', '/api/requests/confirm', joao, {})).status, 200);
+  const pend2 = (await call('GET', '/api/requests/feedback', joao)).data.pending.find((x) => x.name === item2.name);
+  assert.ok(pend2?.checkId, 'segundo pendente com id');
+  assert.equal((await call('DELETE', `/api/purchases/${pend2.checkId}`, liaToken)).status, 403, 'sem permissão de baixa não exclui');
+  assert.equal((await call('DELETE', `/api/purchases/${pend2.checkId}`, joao)).status, 200);
+  const depois = (await call('GET', '/api/requests/feedback', joao)).data;
+  assert.ok(!depois.pending.some((x) => x.name === item2.name), 'excluído sai dos pendentes');
+  assert.ok(!depois.bought.some((x) => x.name === item2.name), 'excluído não vira comprado');
 });
 
 test('câmara fria: administrador corrige temperatura de dia anterior; funcionário não; dia futuro não', async () => {
