@@ -420,7 +420,7 @@ function viewLogin() {
   return `
   <div class="login">
     <div class="card login-card">
-      <img class="logo-img" src="logo.svg" alt="Caldin Caldos">
+      <img class="logo-img" src="logo.png" alt="Caldin Caldos">
       <h1>Checklist de Compras</h1>
       <form id="loginForm" class="form">
         ${companyField()}
@@ -458,7 +458,7 @@ function viewForgot() {
   return `
   <div class="login">
     <div class="card login-card">
-      <img class="logo-img" src="logo.svg" alt="Caldin Caldos">
+      <img class="logo-img" src="logo.png" alt="Caldin Caldos">
       <h1>Recuperar senha</h1>
       ${body}
       <p class="center"><button type="button" class="link-btn" data-act="backToLogin">Voltar para entrar</button></p>
@@ -472,7 +472,7 @@ function viewReset() {
   return `
   <div class="login">
     <div class="card login-card">
-      <img class="logo-img" src="logo.svg" alt="Caldin Caldos">
+      <img class="logo-img" src="logo.png" alt="Caldin Caldos">
       <h1>Criar senha nova</h1>
       <form id="resetForm" class="form">
         <label>Nova senha (mín. 6)
@@ -494,7 +494,7 @@ function viewMustChangePassword() {
   return `
   <div class="login">
     <div class="card login-card">
-      <img class="logo-img" src="logo.svg" alt="Caldin Caldos">
+      <img class="logo-img" src="logo.png" alt="Caldin Caldos">
       <h1>Crie sua senha</h1>
       <p class="muted">Olá, <b>${esc(u.name)}</b>. Você entrou em <b>${esc(u.companyName || 'sua empresa')}</b> com uma senha provisória. Para continuar, crie agora a sua senha. Ela vale só para esta empresa.</p>
       <form id="passForm" class="form">
@@ -1246,7 +1246,7 @@ function render() {
   S.lastTab = S.tab;
   app.innerHTML = `
     <header class="top">
-      <img class="top-logo" src="logo-mark.svg" alt="" aria-hidden="true">
+      <img class="top-logo" src="logo.png" alt="" aria-hidden="true">
       <div class="brand">
         <strong>${esc(S.user.companyName || 'Plataforma')}</strong>
         <span>${esc(S.user.name)}</span>
