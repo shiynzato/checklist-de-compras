@@ -341,7 +341,7 @@ async function listPurchasesByDay(db, companyId, { date, today } = {}) {
     `SELECT p.id, p.quantity, p.unit, p.unit_price, p.total_price, p.supplier,
             p.source, p.owner, p.created_at, i.name AS item_name, i.sector
        FROM price_history p JOIN items i ON i.id = p.item_id
-      WHERE p.company_id = $1 AND p.bought_on = $2
+      WHERE p.company_id = $1 AND p.bought_on = $2 AND p.source <> 'custo-embalagem'
       ORDER BY p.created_at, p.supplier, i.name`,
     [companyId, dia]
   );
