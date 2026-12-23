@@ -166,12 +166,15 @@ function registerSenhaRoutes(app, { pool, auth, audit, mailer }) {
     res.json({ ok: true });
   });
 
-  // Cadastrar/trocar o próprio e-mail de recuperação (exige a senha atual)
+  // Cadastrar/trocar o próprio e-mail de recuperação.
+  // Funcionário/supervisor confirmam com a senha atual; administrador já
+  // logado pode salvar sem digitar a senha antiga (mesma regra da troca de senha).
   app.post('/api/me/email', auth, async (req, res) => {
     const email = cleanEmail(req.body.email);
     const current = String(req.body.current || '');
     const { rows } = await pool.query('SELECT password_hash, company_id FROM users WHERE id = $1', [req.user.id]);
-    if (!verifyPassword(current, rows[0].password_hash)) throw httpErr(400, 'Senha atual incorreta');
+    const adminSemAntiga = ['admin', 'superadmin'].includes(req.user.role) && !current;
+    if (!adminSemAntiga && !verifyPassword(current, rows[0].password_hash)) throw httpErr(400, 'Senha atual incorreta');
     try {
       await pool.query('UPDATE users SET email = $1 WHERE id = $2', [email, req.user.id]);
     } catch (err) {
