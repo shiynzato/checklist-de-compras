@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.48.0',
+    date: '2026-12-23',
+    time: '15:40',
+    changes: [
+      'Energia e água, pedido pelo Elvis: nova aba só para administradores para monitorar o consumo e o custo mensal, separada por empresa (Brilhante e Carandá não se misturam). Funcionário e supervisor não veem valores nem contrato — a API nega.',
+      'Energia: competência, unidade, consumo kWh, injeção própria, injeção solar/de terceiro, saldo acumulado, fatura, vencimento, situação do pagamento, Pix ao fornecedor solar, tarifa do acordo, custo total, custo efetivo por kWh, leitura, potência dos painéis e fatura/comprovante anexados. Água: leitura anterior e atual do hidrômetro com consumo em m³ calculado automaticamente (atual − anterior) em destaque no histórico e no gráfico; leitura atual menor que a anterior é recusada para conferência e divergência com o m³ informado na fatura acende aviso sem apagar nenhum número.',
+      'Painel com o mês mais recente, custo energia + água, variação contra o mês anterior, média dos meses anteriores e gráfico mensal de consumo; subida maior que 20% acende alerta. Campo sem dado fica vazio, nunca zero inventado, e estimativa é marcada. Lançar o mesmo mês de novo atualiza, sem duplicar, e nada cria conta nova no Financeiro.',
+    ],
+  },
+  {
     version: '2.47.0',
     date: '2026-12-23',
     time: '13:20',
