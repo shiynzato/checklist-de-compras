@@ -104,7 +104,7 @@ const S = {
   prodDate: null, // data da produção (padrão: amanhã)
   notices: null, // gestor: avisos e quem leu
   // Abas agrupadas: qual tela está aberta dentro de cada aba
-  sub: { checklist: 'checklist', items: 'itens', reports: 'relatorios', logs: 'logs', taskView: 'pessoa', fichaTipo: 'manipulado' },
+  sub: { checklist: 'checklist', items: 'itens', reports: 'relatorios', logs: 'logs', taskView: 'pessoa' },
   camView: 'hoje', // câmara fria: hoje | producao | manut
   camHoje: null,
   camDate: todayISO(), // dia da temperatura que está na tela (o administrador pode voltar a dias anteriores)
@@ -1043,7 +1043,7 @@ const HOWTO = {
   presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela).',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
-  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. Contas a pagar, Contas a receber e Vencidos e atrasados (em vermelho) continuam mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia só da aba aberta (PJ ou PF), item por item, com fornecedor, quantidade, valor e o total do dia daquela aba, sem misturar com a outra. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
+  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia só da aba aberta (PJ ou PF), item por item, com fornecedor, quantidade, valor e o total do dia daquela aba, sem misturar com a outra. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
 };
 
@@ -2882,14 +2882,11 @@ function viewPainelCmv() {
       return '<b>Subir:</b> bem abaixo da média — deixando dinheiro na mesa.';
     return '<b>Manter:</b> perto da média e do ideal.';
   };
-  // Produtos separados: manipulados (fazemos e vendemos) e bebidas/revenda (compramos e vendemos)
-  const tipo = S.sub.fichaTipo || 'manipulado';
-  const prods = d.products.filter((p) => (p.kind || 'manipulado') === tipo);
   const lista = (titulo, canal, mercadoKey) => `
     <h3 class="pad-top">${titulo}</h3>
     <div class="card lista-precos">
       <div class="lp-head"><div>Nome do Produto</div><div>Valor Atual</div><div>Valor Ideal</div><div>Margem comparativa do Mercado</div><div>Abaixo/Acima da média</div><div>Opinião</div></div>
-      ${prods.length ? prods.map((p) => {
+      ${d.products.length ? d.products.map((p) => {
         const c = p.canais && p.canais[canal];
         const atual = c && c.preco ? c.preco : null;
         const ideal = c && c.precoIdeal != null ? c.precoIdeal : null;
@@ -2906,7 +2903,6 @@ function viewPainelCmv() {
     </div>`;
   return `
   <div class="row-between pad-top"><h2>Resultado e preços</h2></div>
-  ${groupSeg('fichaTipo', [['manipulado', 'Produtos manipulados'], ['revenda', 'Bebidas e outros']])}
   <p class="muted">Visualização final em lista, separada por canal. <b>Valor Ideal</b> é proposta para o CMV bater a meta — fase de relatórios, nenhum preço muda sem você mandar. <b>Margem comparativa do Mercado</b> compara o valor atual com a média do mesmo produto em 15 restaurantes da região com ótima reputação e estabelecidos (nada de restaurante que começou neste ano); produto ainda sem busca mostra “aguardando busca”, sem número inventado. Toque num produto para abrir a ficha.</p>
   <div class="card pad">
     <div class="name">Desconto total do iFood: ${String(cfg.ifoodDescontoPct).replace('.', ',')}%
@@ -3169,12 +3165,6 @@ function fichaForm(f) {
     ? v.ingredients.map((x) => ingRow(x.itemId, x.qtyNum, x.qtyUnit, x.perPortion)).join('')
     : ingRow('', '', 'g');
   return `
-    <label>Tipo
-      <select name="kind">
-        <option value="manipulado" ${v.kind !== 'revenda' ? 'selected' : ''}>Manipulado (fazemos e vendemos)</option>
-        <option value="revenda" ${v.kind === 'revenda' ? 'selected' : ''}>Revenda (compramos e vendemos, ex.: bebida)</option>
-      </select>
-    </label>
     <label>Nome do produto
       <input name="name" required maxlength="120" value="${esc(v.name)}" placeholder="ex.: Caldo de galinha">
     </label>
@@ -3213,7 +3203,6 @@ function fichaBody(fd) {
   const kinds = fd.getAll('ingKind');
   return {
     name: fd.get('name'),
-    kind: fd.get('kind') || 'manipulado',
     notes: fd.get('notes') || '',
     yieldQty: Number(fd.get('yieldQty') || 0),
     yieldUnit: fd.get('yieldUnit') || '',
@@ -3292,7 +3281,7 @@ Object.assign(ACT, {
     const p = x?.ficha || (S.fichas?.products || []).find((y) => y.id === el.dataset.id);
     if (!p) return;
     const f = {
-      id: p.id, name: p.name, kind: p.kind, yieldText: p.yieldText, notes: p.notes,
+      id: p.id, name: p.name, yieldText: p.yieldText, notes: p.notes,
       yieldQty: p.yieldQty, yieldUnit: p.yieldUnit,
       portionQty: p.portionQty, portionUnit: p.portionUnit,
       cmvTarget: p.cmvTarget, salePrice: p.salePrice, salePriceIfood: p.salePriceIfood,
@@ -5097,6 +5086,98 @@ function viewComprasDia() {
   </section>`;
 }
 
+
+// Painel visual do Financeiro (23/12/2026, pedido do Elvis): de relance,
+// o que aconteceu, quais boletos vencem e quais entradas caem na conta.
+// Só usa contas já lançadas da aba aberta — nenhum valor inventado e
+// nenhuma baixa presumida: aberto continua aberto até ele dar baixa.
+function finPainelVisual(daAba, rotuloAba) {
+  const hoje = S.financeiro?.hoje || todayISO();
+  const dia = (offset) => {
+    const d = new Date(`${hoje}T12:00:00`);
+    d.setDate(d.getDate() + offset);
+    return d.toISOString().slice(0, 10);
+  };
+  const amanha = dia(1);
+  const abertos = daAba.filter((c) => !c.pagoEm);
+  const pagar = abertos.filter((c) => c.tipo !== 'receber');
+  const receber = abertos.filter((c) => c.tipo === 'receber');
+  const vencidos = pagar.filter((c) => c.situacao === 'vencido');
+  const vencemHoje = pagar.filter((c) => c.vencimento === hoje);
+  const vencemAmanha = pagar.filter((c) => c.vencimento === amanha);
+  const proximos7 = pagar.filter((c) => c.vencimento > hoje && c.vencimento <= dia(7));
+  const entradas7 = receber.filter((c) => c.vencimento && c.vencimento <= dia(7));
+  const semData = abertos.filter((c) => !c.vencimento);
+  const saldoPrevisto = finSoma(receber) - finSoma(pagar);
+  const maior = Math.max(finSoma(pagar), finSoma(receber), 1);
+  const pctPagar = Math.round((finSoma(pagar) / maior) * 100);
+  const pctReceber = Math.round((finSoma(receber) / maior) * 100);
+  const kpi = (rotulo, lista, classe, nota) => `
+    <div class="fin-kpi ${classe}">
+      <span>${rotulo}</span>
+      <b class="${finValorClass(finMoney(finSoma(lista))).trim()}">${finMoney(finSoma(lista))}</b>
+      <small>${lista.length} conta(s)${nota ? ` · ${nota}` : ''}</small>
+    </div>`;
+  // Linha do tempo: próximos 14 dias, dia a dia, saída vermelha e
+  // entrada verde (repasse iFood e outras contas a receber lançadas).
+  const dias = [];
+  for (let i = 0; i < 14; i += 1) {
+    const data = dia(i);
+    const sai = pagar.filter((c) => c.vencimento === data);
+    const entra = receber.filter((c) => c.vencimento === data);
+    if (!sai.length && !entra.length) continue;
+    const rotulo = i === 0 ? 'Hoje' : i === 1 ? 'Amanhã' : fmtDate(data);
+    dias.push(`
+      <div class="fin-dia ${i === 0 ? 'hoje' : ''}">
+        <div class="fin-dia-data"><b>${rotulo}</b><small>${fmtDate(data)}</small></div>
+        <div class="fin-dia-valores">
+          ${sai.length ? `<span class="fin-sai">− ${finMoney(finSoma(sai))}<small>${sai.length} a pagar</small></span>` : ''}
+          ${entra.length ? `<span class="fin-entra">+ ${finMoney(finSoma(entra))}<small>${entra.length} entrada(s)</small></span>` : ''}
+        </div>
+      </div>`);
+  }
+  // O que aconteceu: últimas baixas da aba, da mais recente para a antiga.
+  const movimentos = daAba.filter((c) => c.pagoEm)
+    .sort((a, b) => (a.pagoEm < b.pagoEm ? 1 : -1)).slice(0, 8);
+  const movimento = (c) => `
+    <div class="fin-mov">
+      <span class="fin-mov-icone ${c.tipo === 'receber' ? 'entra' : 'sai'}">${c.tipo === 'receber' ? '↓' : '↑'}</span>
+      <span class="fin-mov-nome">${esc(c.contraparte || c.descricao)}<small>${c.tipo === 'receber' ? 'recebido' : 'pago'} em ${fmtDate(c.pagoEm)}${c.formaPagamento ? ` · ${esc(c.formaPagamento)}` : ''}</small></span>
+      <b class="${c.tipo === 'receber' ? 'fin-entra-txt' : 'fin-sai-txt'}">${c.tipo === 'receber' ? '+' : '−'} ${finMoney(c.valorPago != null ? c.valorPago : c.valor)}</b>
+    </div>`;
+  return `
+  <section class="fin-dashboard" aria-label="Resumo visual do financeiro de ${rotuloAba}">
+    <div class="fin-hero ${saldoPrevisto < 0 ? 'negativo' : ''}">
+      <span>Saldo previsto das contas em aberto · ${rotuloAba}</span>
+      <b class="${finValorClass(finMoney(Math.abs(saldoPrevisto))).trim()}">${saldoPrevisto < 0 ? '− ' : ''}${finMoney(Math.abs(saldoPrevisto))}</b>
+      <small>entradas previstas menos boletos a pagar já lançados — sem presumir pagamento</small>
+      <div class="fin-barras" aria-hidden="true">
+        <div class="fin-barra sai" style="width:${pctPagar}%"></div>
+        <div class="fin-barra entra" style="width:${pctReceber}%"></div>
+      </div>
+      <div class="fin-legenda"><span><i class="sai"></i>A pagar ${finMoney(finSoma(pagar))}</span><span><i class="entra"></i>A receber ${finMoney(finSoma(receber))}</span></div>
+    </div>
+    <div class="fin-kpis">
+      ${kpi('⚠ Vencidos', vencidos, 'vencido', 'pagar primeiro')}
+      ${kpi('Vence hoje', vencemHoje, 'hoje')}
+      ${kpi('Vence amanhã', vencemAmanha, 'amanha')}
+      ${kpi('Próximos 7 dias', proximos7, 'proximos')}
+      ${kpi('Entradas em 7 dias', entradas7, 'entradas', 'repasse e recebíveis')}
+      ${kpi('Sem vencimento', semData, 'semdata', 'confirmar a data')}
+    </div>
+    <div class="fin-colunas">
+      <section class="fin-cartao">
+        <h3>📅 Próximos 14 dias</h3>
+        ${dias.length ? dias.join('') : '<p class="muted">Nenhum vencimento nem entrada lançados nos próximos 14 dias.</p>'}
+      </section>
+      <section class="fin-cartao">
+        <h3>🧾 O que aconteceu</h3>
+        ${movimentos.length ? movimentos.map(movimento).join('') : '<p class="muted">Nenhum pagamento ou recebimento com baixa ainda nesta aba.</p>'}
+      </section>
+    </div>
+  </section>`;
+}
+
 function viewFinanceiro() {
   if (S.user.role !== 'admin') return '<div class="card pad center">Financeiro só para administradores.</div>';
   const d = S.financeiro;
@@ -5151,6 +5232,7 @@ function viewFinanceiro() {
   <div class="fin-painel" role="tabpanel" aria-label="Financeiro de ${rotuloAba}">
   ${finViewSwitch()}
   ${S.finView === 'vendas' && titularidade === 'pj' ? viewVendas() : S.finView === 'compras' ? viewComprasDia() : `
+  ${finPainelVisual(daAba, rotuloAba)}
   <div class="fin-totais">
     ${finTotal('A pagar', finSoma(pendentes.filter((c) => c.tipo !== 'receber')), `${pendentes.filter((c) => c.tipo !== 'receber').length} conta(s) em aberto`)}
     ${finTotal('Vencido / atrasado', finSoma(vencidos), `${vencidos.length} conta(s)`, vencidos.length > 0)}
@@ -5187,9 +5269,9 @@ function viewFinanceiro() {
     ${temFiltro ? '<button class="btn small fin-limpar" data-act="finClearFilters">Limpar filtros</button>' : ''}
   </div>
   <div class="search-box"><input id="finSearch" type="search" placeholder="Buscar fornecedor, cliente ou descrição…" value="${esc(f.busca || '')}"></div>
-  ${finBloco('Contas a pagar', aPagar, `Nenhuma conta a pagar de ${rotuloAba} neste filtro.`)}
-  ${finBloco('Contas a receber', aReceber, `Nenhuma conta a receber de ${rotuloAba} neste filtro.`)}
   ${finBloco('⚠ Vencidos e atrasados', vencidos, `Nenhuma conta vencida de ${rotuloAba}. 🎉`, 'fin-bloco-vencidos')}
+  ${finBloco('🧾 Boletos e contas a pagar', aPagar, `Nenhuma conta a pagar de ${rotuloAba} neste filtro.`)}
+  ${finBloco('💚 Entradas previstas — contas a receber', aReceber, `Nenhuma conta a receber de ${rotuloAba} neste filtro.`, 'fin-bloco-entradas')}
   ${finBloco('Pagamentos efetuados', pagamentos, `Nenhum pagamento efetuado de ${rotuloAba} em ${periodoTxt}.`, '', finSomaPago)}
   ${finBloco('Recebimentos', recebimentos, `Nenhum recebimento de ${rotuloAba} em ${periodoTxt}.`, '', finSomaPago)}
   `}
