@@ -142,8 +142,10 @@ const S = {
   finView: 'contas', // dentro do Financeiro: contas | compras (compras por data) | vendas (só PJ)
   vendasDate: todayISO(), // dia aberto em Vendas e repasse (abre em hoje)
   vendas: null, // administrador: vendas do dia por canal e turno (PJ)
-  comprasDiaDate: todayISO(), // dia aberto em Compras por data (abre em hoje)
-  comprasDia: null, // administrador: tudo que foi comprado no dia escolhido
+  // Compras por data: período com data início e data fim (abre hoje/hoje),
+  // aplicado no botão Filtrar — sem deslizar dia a dia (Elvis, 23/12/2026).
+  comprasPeriodo: { de: todayISO(), ate: todayISO(), deAplicado: todayISO(), ateAplicado: todayISO() },
+  comprasDia: null, // administrador: compras do período aplicado, agrupadas por dia
   // Financeiro: cada aba (PJ, PF, Duvidoso) é um financeiro próprio e completo,
   // com busca/mês/data só dela — nada de uma aba aparece nem filtra a outra.
   finFilter: {
@@ -355,7 +357,7 @@ async function loadTab(tab = S.tab) {
       // compras por data, que fica dentro do Financeiro)
       const [contas, comprasDia, vendas] = await Promise.all([
         api('GET', '/api/admin/financeiro?situacao=todos'),
-        api('GET', `/api/admin/financeiro/compras-dia?data=${S.comprasDiaDate}`),
+        api('GET', `/api/admin/financeiro/compras-dia?de=${S.comprasPeriodo.deAplicado}&ate=${S.comprasPeriodo.ateAplicado}`),
         api('GET', `/api/admin/vendas?data=${S.vendasDate}`),
       ]);
       S.financeiro = contas;
@@ -1079,7 +1081,7 @@ const HOWTO = {
   presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela). No botão Redefinir senha, o administrador logado define uma senha provisória para qualquer pessoa da empresa, sem precisar da senha antiga dela nem da própria; a pessoa cria a senha dela no próximo acesso.',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
-  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia só da aba aberta (PJ ou PF), item por item, com fornecedor, quantidade, valor e o total do dia daquela aba, sem misturar com a outra. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
+  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe a data início e a data fim (hoje já vem nas duas) e toca em Filtrar: vê tudo que foi comprado no período só da aba aberta (PJ ou PF), item por item, agrupado por dia, com fornecedor, quantidade, valor, total de cada dia e total do período daquela aba, sem misturar com a outra. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
   utilidades: 'Energia e água: monitoramento mensal de consumo e custo, só para administradores. Lance a fatura do mês em + Lançar energia ou + Lançar água. Na água, informe a leitura anterior e a atual do hidrômetro: o consumo em m³ é calculado automaticamente (atual − anterior) e aparece em destaque no histórico e no gráfico; leitura atual menor que a anterior é recusada para conferência, e se a fatura informar m³ direto diferente da diferença, o sistema avisa a divergência sem apagar nenhum número. Na energia, lance consumo kWh, injeção própria, injeção solar/de terceiro, saldo acumulado, fatura, Pix ao fornecedor solar e tarifa do acordo. O painel mostra o mês mais recente, custo energia + água, variação contra o mês anterior, média dos meses anteriores e gráfico mensal; subida maior que 20% acende alerta. Campo sem dado fica vazio, nunca zero inventado; estimativa é marcada. A fatura e o comprovante ficam guardados no botão Fatura/comprovante de cada mês.',
   ocorrencias: 'Livro de Ocorrências: toda reclamação ou problema fica registrado, com fotos, para futuras reuniões. Funcionário e supervisor só relatam: preenchem o formulário, anexam foto se tiver, e enviam — depois do envio não leem o livro. Somente administradores leem as ocorrências, veem as fotos, editam, mudam o status e registram a providência tomada.',
@@ -1160,8 +1162,8 @@ const HELP_SECTIONS = [
   ]],
   ['Compras por data', 'admin', [
     'Dentro do Financeiro, no botão Compras por data, só para administradores.',
-    'Hoje já vem selecionado; use Anterior e Seguinte para navegar dia a dia, ou escolha a data no campo.',
-    'Mostra tudo que foi comprado naquele dia, item por item, com fornecedor, quantidade, valor e o total do dia, separado PJ, PF e Duvidoso.',
+    'Data início e data fim já vêm com hoje: escolha o período e toque em Filtrar, sem deslizar dia a dia.',
+    'Mostra tudo que foi comprado no período, item por item, agrupado por dia, com fornecedor, quantidade, valor, total de cada dia e total do período, separado PJ, PF e Duvidoso.',
     'Compra a prazo aparece uma vez só, no dia da compra; a conta a pagar dela não entra de novo na lista.',
   ]],
   ['Usuários e mensagem de acesso', 'admin', [
@@ -5119,39 +5121,59 @@ function finCompraRow(c) {
 
 function viewComprasDia() {
   const d = S.comprasDia;
-  const data = S.comprasDiaDate;
+  const per = S.comprasPeriodo;
   const hoje = todayISO();
   // Compras por data vive dentro da aba aberta: na aba PJ só compras PJ, na
   // aba PF só compras PF, em Duvidoso só duvidosas. Nada da outra
   // titularidade aparece aqui, nem no total.
   const key = S.finFilter.titularidade;
   const rotulo = { pj: 'Pessoa Jurídica — PJ Caldos Caldin', pf: 'Pessoa Física — PF Elvis', duvidoso: 'Duvidoso — classificar' }[key];
+  const periodoTxt = per.deAplicado === per.ateAplicado
+    ? (per.deAplicado === hoje ? `hoje, ${fmtDate(per.deAplicado)}` : fmtDate(per.deAplicado))
+    : `${fmtDate(per.deAplicado)} a ${fmtDate(per.ateAplicado)}`;
+  const datasPendentes = per.de !== per.deAplicado || per.ate !== per.ateAplicado;
   const nav = `
-  <div class="fin-compras-nav" aria-label="Escolher o dia das compras">
-    <button class="btn fin-dia-btn" data-act="finComprasDay" data-delta="-1" aria-label="Dia anterior">‹ Anterior</button>
-    <label class="fin-dia-campo">Data
-      <input id="finComprasData" type="date" value="${esc(data)}" aria-label="Data das compras">
-    </label>
-    <button class="btn fin-dia-btn" data-act="finComprasDay" data-delta="1" aria-label="Dia seguinte">Seguinte ›</button>
-  </div>
-  ${data !== hoje ? '<button class="btn small fin-compras-hoje" data-act="finComprasToday">Voltar para hoje</button>' : ''}`;
-  if (!d || d.data !== data) {
-    return `${nav}<p class="muted pad">Carregando compras de ${fmtDate(data)}…</p>`;
+  <section class="fin-periodo" aria-label="Período das compras">
+    <h3 class="fin-periodo-titulo">Compras do período</h3>
+    <div class="fin-periodo-campos">
+      <label>Data início
+        <input id="finComprasDe" type="date" value="${esc(per.de)}" aria-label="Data início das compras">
+      </label>
+      <label>Data fim
+        <input id="finComprasAte" type="date" value="${esc(per.ate)}" aria-label="Data fim das compras">
+      </label>
+      <button class="btn primary fin-filtrar" data-act="finComprasFiltrar">Filtrar</button>
+      <button class="btn fin-hoje" data-act="finComprasHoje">Hoje</button>
+    </div>
+    <p class="muted fin-filtro-nota" id="finComprasPeriodoNota">${datasPendentes
+      ? 'Datas alteradas: toque em <b>Filtrar</b> para listar as compras desse período.'
+      : `Mostrando compras de <b>${periodoTxt}</b>, só de ${rotulo}.`}</p>
+  </section>`;
+  if (!d || d.de !== per.deAplicado || d.ate !== per.ateAplicado) {
+    return `${nav}<p class="muted pad">Carregando compras de ${periodoTxt}…</p>`;
   }
   const list = (d.compras || []).filter((c) => (c.titularidade || 'pj') === key);
-  const total = d.totais?.porTitularidade?.[key]?.total ?? list.reduce((sum, c) => sum + Number(c.valor || 0), 0);
+  const total = list.reduce((sum, c) => sum + Number(c.valor || 0), 0);
+  // Agrupado por dia, do mais recente para o mais antigo, com o total do dia.
+  const dias = [...new Set(list.map((c) => c.dataCompra || per.deAplicado))].sort().reverse();
+  const blocoDia = (data) => {
+    const doDia = list.filter((c) => (c.dataCompra || per.deAplicado) === data);
+    const totalDia = doDia.reduce((sum, c) => sum + Number(c.valor || 0), 0);
+    const titulo = data === hoje ? `Hoje · ${fmtDate(data)}` : fmtDate(data);
+    return `
+  <section class="group fin-bloco">
+    <h3 class="fin-bloco-titulo"><span>${titulo} <span class="fin-bloco-qtd">${doDia.length} compra(s)</span></span><b class="${finValorClass(finMoney(totalDia)).trim()}">${finMoney(totalDia)}</b></h3>
+    ${doDia.map(finCompraRow).join('')}
+  </section>`;
+  };
   return `
   ${nav}
   <div class="fin-totais fin-compras-totais">
-    ${finTotal(`Total comprado ${data === hoje ? 'hoje' : 'no dia'} — ${rotulo}`, total, `${list.length} compra(s) · ${fmtDate(data)}`)}
+    ${finTotal(`Total comprado no período — ${rotulo}`, total, `${list.length} compra(s) · ${periodoTxt}`)}
   </div>
-  <p class="muted fin-filtro-nota">Tudo que foi comprado em <b>${fmtDate(data)}</b> em <b>${rotulo}</b>, item por item. Compra a prazo aparece no dia da compra, sem duplicar quando a conta vencer ou for paga.</p>
-  <section class="group fin-bloco">
-    <h3 class="fin-bloco-titulo"><span>${rotulo} <span class="fin-bloco-qtd">${list.length}</span></span><b class="${finValorClass(finMoney(total)).trim()}">${finMoney(total)}</b></h3>
-    ${list.length ? list.map(finCompraRow).join('') : `<div class="card pad center">Nenhuma compra ${key === 'pj' ? 'da loja (PJ)' : key === 'pf' ? 'pessoal (PF)' : 'duvidosa'} neste dia.</div>`}
-  </section>`;
+  <p class="muted fin-filtro-nota">Tudo que foi comprado de <b>${fmtDate(per.deAplicado)}</b> a <b>${fmtDate(per.ateAplicado)}</b> em <b>${rotulo}</b>, item por item, agrupado por dia. Compra a prazo aparece no dia da compra, sem duplicar quando a conta vencer ou for paga.</p>
+  ${list.length ? dias.map(blocoDia).join('') : `<section class="group fin-bloco"><div class="card pad center">Nenhuma compra ${key === 'pj' ? 'da loja (PJ)' : key === 'pf' ? 'pessoal (PF)' : 'duvidosa'} neste período.</div></section>`}`;
 }
-
 
 // Painel visual do Financeiro (23/12/2026, pedido do Elvis): de relance,
 // o que aconteceu, quais boletos vencem e quais entradas caem na conta.
@@ -5399,7 +5421,7 @@ function finBody(fd) {
 async function finReload() {
   const [contas, comprasDia, vendas] = await Promise.all([
     api('GET', '/api/admin/financeiro?situacao=todos'),
-    api('GET', `/api/admin/financeiro/compras-dia?data=${S.comprasDiaDate}`),
+    api('GET', `/api/admin/financeiro/compras-dia?de=${S.comprasPeriodo.deAplicado}&ate=${S.comprasPeriodo.ateAplicado}`),
     api('GET', `/api/admin/vendas?data=${S.vendasDate}`),
   ]);
   S.financeiro = contas;
@@ -5408,7 +5430,7 @@ async function finReload() {
 }
 
 async function finComprasLoad() {
-  S.comprasDia = await api('GET', `/api/admin/financeiro/compras-dia?data=${S.comprasDiaDate}`);
+  S.comprasDia = await api('GET', `/api/admin/financeiro/compras-dia?de=${S.comprasPeriodo.deAplicado}&ate=${S.comprasPeriodo.ateAplicado}`);
 }
 
 Object.assign(VIEWS, { financeiro: viewFinanceiro });
@@ -5416,7 +5438,7 @@ Object.assign(ACT, {
   finView: async (el) => {
     S.finView = ['compras', 'vendas'].includes(el.dataset.key) ? el.dataset.key : 'contas';
     render();
-    if (S.finView === 'compras' && S.comprasDia?.data !== S.comprasDiaDate) {
+    if (S.finView === 'compras' && (S.comprasDia?.de !== S.comprasPeriodo.deAplicado || S.comprasDia?.ate !== S.comprasPeriodo.ateAplicado)) {
       await finComprasLoad();
       render();
     }
@@ -5475,18 +5497,26 @@ Object.assign(ACT, {
     toast('Dia reaberto');
     render();
   },
-  finComprasDay: async (el) => {
-    S.comprasDiaDate = shiftDate(S.comprasDiaDate, Number(el.dataset.delta) || 0);
+  // Botão Filtrar das Compras por data: só aqui o período passa a valer
+  finComprasFiltrar: async () => {
+    const per = S.comprasPeriodo;
+    const de = document.querySelector('#finComprasDe')?.value || per.de;
+    const ate = document.querySelector('#finComprasAte')?.value || per.ate;
+    if (!de || !ate) { toast('Preencha a data início e a data fim.', 'error'); return; }
+    if (de > ate) { toast('A data inicial está maior que a data final. Confira as datas.', 'error'); return; }
+    per.de = de; per.ate = ate; per.deAplicado = de; per.ateAplicado = ate;
     S.comprasDia = null;
     render();
-    await finComprasLoad();
+    try { await finComprasLoad(); } catch (err) { toast(err.message, 'error'); }
     render();
   },
-  finComprasToday: async () => {
-    S.comprasDiaDate = todayISO();
+  // Volta o período das compras para hoje (início e fim de hoje), já filtrado
+  finComprasHoje: async () => {
+    const hoje = todayISO();
+    S.comprasPeriodo = { de: hoje, ate: hoje, deAplicado: hoje, ateAplicado: hoje };
     S.comprasDia = null;
     render();
-    await finComprasLoad();
+    try { await finComprasLoad(); } catch (err) { toast(err.message, 'error'); }
     render();
   },
   finFilter: (el) => {
@@ -5729,17 +5759,15 @@ document.addEventListener('change', async (e) => {
     render();
     return;
   }
-  if (e.target.id === 'finComprasData') {
-    if (!e.target.value) return;
-    S.comprasDiaDate = e.target.value;
-    S.comprasDia = null;
-    render();
-    try {
-      await finComprasLoad();
-    } catch (err) {
-      toast(err.message, 'error');
+  if (e.target.id === 'finComprasDe' || e.target.id === 'finComprasAte') {
+    // Só guarda a escolha: o período só muda no botão Filtrar.
+    if (e.target.id === 'finComprasDe') S.comprasPeriodo.de = e.target.value;
+    else S.comprasPeriodo.ate = e.target.value;
+    const per = S.comprasPeriodo;
+    const nota = document.querySelector('#finComprasPeriodoNota');
+    if (nota && (per.de !== per.deAplicado || per.ate !== per.ateAplicado)) {
+      nota.innerHTML = 'Datas alteradas: toque em <b>Filtrar</b> para listar as compras desse período.';
     }
-    render();
     return;
   }
   const field = e.target.dataset && e.target.dataset.finField;
