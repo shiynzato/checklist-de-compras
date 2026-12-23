@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.53.0',
+    date: '2026-12-23',
+    time: '19:15',
+    changes: [
+      'Preço do ingrediente na ficha técnica, pedido pelo Elvis: cada ingrediente da ficha agora mostra o preço lançado de acordo com as compras (com data e fornecedor da última compra) em campo editável, ao lado da quantidade. O custo daquele ingrediente na ficha e o custo total do produto recalculam enquanto digita, com custo por porção e preço ideal direto (CMV alvo) no resumo da ficha.',
+      'Editou o preço e salvou, ele vira o preço lançado do produto (marcado como ajuste manual na ficha) e vale para todas as fichas que usam o ingrediente; compra nova registrada depois substitui pelo preço pago. Sem compra registrada, o campo vem vazio para preencher manual, sem número inventado; estimativa de mercado continua laranja e só vira preço lançado se Elvis digitar um valor.',
+    ],
+  },
+  {
     version: '2.52.0',
     date: '2026-12-23',
     time: '17:45',
