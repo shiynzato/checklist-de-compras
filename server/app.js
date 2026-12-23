@@ -34,6 +34,7 @@ const { registerEmbalagemRoutes } = require('./embalagem');
 const { createMailer } = require('./mailer');
 const { registerSenhaRoutes, cleanEmail } = require('./senha');
 const { registerOcorrenciaRoutes } = require('./ocorrencias');
+const { registerUtilidadeRoutes } = require('./utilidades');
 const { UNITS } = require('./custos');
 const { adjustStock, registerPurchase, parseNum } = require('./estoque');
 const { parsePerms, cleanPerms, hasPerm } = require('./permissions');
@@ -167,7 +168,7 @@ function createApp({ pool, mailer = createMailer() }) {
   // Ocorrência pode trazer até 4 fotos comprimidas; limite maior só nessas rotas
   app.use(['/api/ocorrencias', '/api/v1/ocorrencias'], express.json({ limit: '3mb' }));
   // Anexo do Financeiro (foto comprimida ou PDF de até 3 MB em base64)
-  app.use(['/api/admin/financeiro', '/api/v1/financeiro'], express.json({ limit: '5mb' }));
+  app.use(['/api/admin/financeiro', '/api/v1/financeiro', '/api/admin/utilidades', '/api/v1/utilidades'], express.json({ limit: '5mb' }));
   app.use(express.json({ limit: '600kb' }));
   app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 
@@ -1143,6 +1144,9 @@ function createApp({ pool, mailer = createMailer() }) {
 
   // ---------- livro de ocorrências (leitura só administradores) ----------
   registerOcorrenciaRoutes(app, { pool, auth, requireRole, requireCompany, audit });
+
+  // ---------- energia e água (somente administradores) ----------
+  registerUtilidadeRoutes(app, { pool, auth, requireRole, requireCompany, audit });
 
   // ---------- recuperação de senha por e-mail ("Esqueci minha senha") ----------
   registerSenhaRoutes(app, { pool, auth, audit, mailer });
