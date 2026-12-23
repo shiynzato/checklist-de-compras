@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.56.0',
+    date: '2026-12-23',
+    time: '19:14',
+    changes: [
+      'Energia e água dentro de Gestão, pedido pelo Elvis: saiu da barra principal e virou subaba da aba Gestão (Gestão → ⚡ Energia e água), ao lado das tarefas e alertas. Dados, lançamentos, gráficos e faturas/comprovantes continuam os mesmos, sem perder nada. Continua só para administradores: supervisor e funcionário não veem a subaba nem os valores, e o Financeiro segue só de administradores.',
+    ],
+  },
+  {
     version: '2.55.0',
     date: '2026-12-23',
     time: '20:15',
