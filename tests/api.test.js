@@ -2241,6 +2241,17 @@ test('financeiro compras por data: só admin, junta item e conta sem duplicar, P
   assert.equal(outroDia.compras.length, 0);
   assert.equal(outroDia.totais.total, 0);
 
+  // Período data início/data fim (Elvis, 23/12/2026): junta os dias, agrupa
+  // por dia com total do dia e mantém PJ/PF separados; início > fim recusa.
+  const periodo = (await call('GET', `/api/admin/financeiro/compras-dia?de=2000-01-01&ate=${hoje}`, caldinAdmin)).data;
+  assert.equal(periodo.de, '2000-01-01');
+  assert.equal(periodo.ate, hoje);
+  assert.ok(periodo.compras.some((c) => c.item === 'Item Teste Compras Dia' && c.dataCompra === hoje), 'período traz a compra com a data dela');
+  const diaHoje = periodo.dias.find((d) => d.data === hoje);
+  assert.ok(diaHoje && diaHoje.qtd >= 3 && diaHoje.porTitularidade.pj.total >= 100 && diaHoje.porTitularidade.pf.total >= 70, 'agrupado por dia com PJ/PF separados');
+  assert.equal((await call('GET', `/api/admin/financeiro/compras-dia?de=${hoje}&ate=2000-01-01`, caldinAdmin)).status, 400, 'início maior que fim é recusado');
+  assert.equal((await call('GET', `/api/admin/financeiro/compras-dia?de=2000-01-01&ate=${hoje}`, supervisorToken)).status, 403, 'período continua só para administrador');
+
   for (const id of [compraPf.data.conta.id, legada.data.conta.id, boleto.data.conta.id]) {
     await call('DELETE', `/api/admin/financeiro/${id}`, caldinAdmin);
   }
