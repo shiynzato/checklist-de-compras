@@ -452,8 +452,6 @@ CREATE INDEX IF NOT EXISTS item_aliases_item ON item_aliases (item_id);
 -- Painel de CMV por canal: preço iFood por prato (sale_price = preço WhatsApp/direto)
 -- e desconto total do iFood da empresa. 23% é só HIPÓTESE inicial até Elvis confirmar o real.
 ALTER TABLE products ADD COLUMN IF NOT EXISTS sale_price_ifood NUMERIC(12,2) NOT NULL DEFAULT 0;
--- Tipo da ficha: 'manipulado' (fazemos e vendemos) ou 'revenda' (compramos e vendemos, ex.: bebida)
-ALTER TABLE products ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'manipulado';
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS ifood_discount_pct NUMERIC(6,2) NOT NULL DEFAULT 23;
 ALTER TABLE companies ADD COLUMN IF NOT EXISTS ifood_discount_confirmed BOOLEAN NOT NULL DEFAULT FALSE;
 
@@ -635,6 +633,57 @@ CREATE TABLE IF NOT EXISTS packaging_counts (
 CREATE INDEX IF NOT EXISTS packaging_counts_company_day
   ON packaging_counts (company_id, count_date DESC);
 
+-- Livro de Ocorrências (23/12/2026): reclamações e ocorrências com fotos,
+-- para futuras reuniões. Leitura, fotos, edição e status só para
+-- administradores; funcionário/supervisor apenas relata. Por empresa.
+-- source_ref evita duplicar o mesmo caso relançado (ex.: reclamação do iFood).
+CREATE TABLE IF NOT EXISTS occurrences (
+  id            TEXT PRIMARY KEY,
+  company_id    TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  occurred_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  reported_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  reported_by   TEXT REFERENCES users(id) ON DELETE SET NULL,
+  channel       TEXT NOT NULL DEFAULT 'outro'
+                CHECK (channel IN ('ifood','whatsapp','saipos','anotaai','balcao','outro')),
+  order_ref     TEXT NOT NULL DEFAULT '',
+  customer_name TEXT NOT NULL DEFAULT '',
+  product       TEXT NOT NULL DEFAULT '',
+  category      TEXT NOT NULL DEFAULT 'outro'
+                CHECK (category IN ('qualidade','demora','item_faltante','embalagem','atendimento','outro')),
+  description   TEXT NOT NULL,
+  severity      TEXT NOT NULL DEFAULT 'media'
+                CHECK (severity IN ('baixa','media','alta','critica')),
+  status        TEXT NOT NULL DEFAULT 'aberta'
+                CHECK (status IN ('aberta','em_apuracao','resolvida','arquivada')),
+  action_taken  TEXT NOT NULL DEFAULT '',
+  responsible   TEXT NOT NULL DEFAULT '',
+  due_date      DATE,
+  concluded_at  TIMESTAMPTZ,
+  amount        NUMERIC(12,2) CHECK (amount IS NULL OR amount >= 0),
+  source_ref    TEXT NOT NULL DEFAULT '',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS occurrences_company
+  ON occurrences (company_id, occurred_at DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS occurrences_source_ref
+  ON occurrences (company_id, source_ref) WHERE source_ref <> '';
+
+-- Fotos da ocorrência: bytes no banco (limite validado na API), sem URL
+-- pública; só administrador da mesma empresa consegue abrir.
+CREATE TABLE IF NOT EXISTS occurrence_photos (
+  id            TEXT PRIMARY KEY,
+  occurrence_id TEXT NOT NULL REFERENCES occurrences(id) ON DELETE CASCADE,
+  company_id    TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  mime          TEXT NOT NULL CHECK (mime IN ('image/jpeg','image/png','image/webp')),
+  data          BYTEA NOT NULL,
+  size_bytes    INTEGER NOT NULL CHECK (size_bytes > 0 AND size_bytes <= 358400),
+  sha256        TEXT NOT NULL DEFAULT '',
+  created_by    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS occurrence_photos_occurrence
+  ON occurrence_photos (occurrence_id, created_at);
 
 `;
 
