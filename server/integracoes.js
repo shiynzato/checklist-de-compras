@@ -14,10 +14,11 @@ const { addDays } = require('./tasks');
 const { createEntry, updateEntry, editAuditText, listEntries, listPurchasesByDay, settleEntry, unsettleEntry, findPendingEntry, entryJson } = require('./financeiro');
 const { listSales, createSale } = require('./vendas');
 const { createOccurrence, listOccurrences } = require('./ocorrencias');
+const { listReadings, upsertReading, addAnexo: addUtilidadeAnexo, listAnexos: listUtilidadeAnexos } = require('./utilidades');
 const { addAnexo, listAnexos, findEntry: findFinanceiroEntry, KIND_LABEL: ANEXO_LABEL } = require('./financeiro-anexos');
 
 // compras e checklist: lançar e dar baixa. presenca: ler e marcar presença. tarefas: criar tarefa.
-const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro', 'ocorrencias'];
+const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro', 'ocorrencias', 'utilidades'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function httpErr(status, msg) {
@@ -77,6 +78,17 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
   const needOcorrencias = (req, res, next) => {
     if (!req.integration.scopes.includes('ocorrencias') && !req.integration.scopes.includes('compras')) {
       throw httpErr(403, 'Esta chave não tem permissão de ocorrências');
+    }
+    next();
+  };
+
+  // Energia e água da integração: escopo "utilidades", "financeiro" ou "compras"
+  // (a chave atual do Muse, criada pelo administrador, registra as faturas).
+  const needUtilidades = (req, res, next) => {
+    if (!req.integration.scopes.includes('utilidades')
+      && !req.integration.scopes.includes('financeiro')
+      && !req.integration.scopes.includes('compras')) {
+      throw httpErr(403, 'Esta chave não tem permissão de energia e água');
     }
     next();
   };
@@ -855,6 +867,33 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
 
   app.get('/api/v1/ocorrencias', apiKeyAuth, needOcorrencias, async (req, res) => {
     res.json(await listOccurrences(pool, req.integration.actor.companyId, req.query));
+  });
+
+  // ----- energia e água: monitoramento mensal (administração) -----
+  // Idempotente por empresa + tipo + competência: relançar o mês atualiza.
+  app.get('/api/v1/utilidades', apiKeyAuth, needUtilidades, async (req, res) => {
+    res.json(await listReadings(pool, req.integration.actor.companyId, req.query));
+  });
+
+  app.post('/api/v1/utilidades', apiKeyAuth, needUtilidades, async (req, res) => {
+    const actor = req.integration.actor;
+    const { lancamento, jaExistia } = await upsertReading(pool, actor, req.body || {}, audit);
+    res.status(jaExistia ? 200 : 201).json({ ok: true, jaExistia, lancamento });
+  });
+
+  app.get('/api/v1/utilidades/:id/anexos', apiKeyAuth, needUtilidades, async (req, res) => {
+    const actor = req.integration.actor;
+    res.json({ lancamentoId: req.params.id, anexos: await listUtilidadeAnexos(pool, actor.companyId, req.params.id) });
+  });
+
+  app.post('/api/v1/utilidades/:id/anexos', apiKeyAuth, needUtilidades, async (req, res) => {
+    const actor = req.integration.actor;
+    const { anexo, jaExistia } = await addUtilidadeAnexo(pool, {
+      companyId: actor.companyId, actorId: actor.id,
+      readingId: req.params.id, body: req.body || {},
+    });
+    if (!jaExistia) await audit(actor, 'utilidade_anexo', `${anexo.tipo} anexado em lançamento de energia/água (via integração)`);
+    res.status(jaExistia ? 200 : 201).json({ ok: true, jaExistia, anexo });
   });
 }
 
