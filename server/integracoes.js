@@ -14,6 +14,7 @@ const { addDays } = require('./tasks');
 const { createEntry, updateEntry, editAuditText, listEntries, listPurchasesByDay, settleEntry, unsettleEntry, findPendingEntry, entryJson } = require('./financeiro');
 const { listSales, createSale } = require('./vendas');
 const { createOccurrence, listOccurrences } = require('./ocorrencias');
+const { addAnexo, listAnexos, findEntry: findFinanceiroEntry, KIND_LABEL: ANEXO_LABEL } = require('./financeiro-anexos');
 
 // compras e checklist: lançar e dar baixa. presenca: ler e marcar presença. tarefas: criar tarefa.
 const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro', 'ocorrencias'];
@@ -627,6 +628,27 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
   };
   app.put('/api/v1/financeiro/:id', apiKeyAuth, needFinanceiro, editarConta);
   app.patch('/api/v1/financeiro/:id', apiKeyAuth, needFinanceiro, editarConta);
+
+  // Anexos da conta (comprovante/nota/boleto/guia): o Muse anexa a imagem que
+  // Elvis mandou à conta lançada/baixada. Id ou referência estável da conta;
+  // mesma imagem/referência não duplica.
+  app.get('/api/v1/financeiro/:id/anexos', apiKeyAuth, needFinanceiro, async (req, res) => {
+    const actor = req.integration.actor;
+    const entry = await findFinanceiroEntry(pool, actor.companyId, req.params.id);
+    res.json({ contaId: entry.id, anexos: await listAnexos(pool, actor.companyId, entry.id) });
+  });
+
+  app.post('/api/v1/financeiro/:id/anexos', apiKeyAuth, needFinanceiro, async (req, res) => {
+    const actor = req.integration.actor;
+    const { entry, anexo, jaExistia } = await addAnexo(pool, {
+      companyId: actor.companyId, actorId: actor.id,
+      entryRef: req.params.id, body: req.body || {},
+    });
+    if (!jaExistia) {
+      await audit(actor, 'conta_anexo', `${ANEXO_LABEL[anexo.tipo] || anexo.tipo} anexado: ${entry.counterpart || entry.description} R$ ${Number(entry.amount).toFixed(2)} (via integração)`);
+    }
+    res.status(jaExistia ? 200 : 201).json({ ok: true, jaExistia, contaId: entry.id, anexo });
+  });
 
   // ----- vendas/repasse (Saipos, Anota Aí, iFood): ler o dia e lançar
   // fechamento sem duplicar. Com "referencia" estável (ex.:
