@@ -78,6 +78,11 @@ const ACTION_LABELS = {
   ocorrencia_editada: 'Editou ocorrência',
   ocorrencia_status: 'Mudou status de ocorrência',
   ocorrencia_excluida: 'Excluiu ocorrência',
+  utilidade_lancada: 'Lançou energia/água do mês',
+  utilidade_atualizada: 'Atualizou energia/água do mês',
+  utilidade_excluida: 'Excluiu lançamento de energia/água',
+  utilidade_anexo: 'Anexou fatura/comprovante de energia/água',
+  utilidade_anexo_excluido: 'Excluiu anexo de energia/água',
 };
 
 // ---------- estado ----------
@@ -153,6 +158,7 @@ const S = {
     },
   },
   ocorrencias: null, // administrador: livro de ocorrências
+  utilidades: null, // administrador: energia e água (consumo mensal)
   occFilter: { status: '', categoria: '', de: '', ate: '', busca: '' },
   occSent: false, // funcionário: confirmação de relato enviado (sem histórico)
   helpPrevTab: null, // aba de onde a pessoa abriu a Ajuda (para o botão Voltar)
@@ -228,6 +234,9 @@ async function loadTab(tab = S.tab) {
       break;
     case 'questionarios':
       S.forms = await api('GET', '/api/forms');
+      break;
+    case 'utilidades':
+      S.utilidades = await api('GET', '/api/admin/utilidades');
       break;
     case 'ocorrencias':
       // Só administrador lê o livro; os demais veem apenas o formulário de relato
@@ -400,7 +409,7 @@ function tabsFor(user) {
   if (hasPerm('relatorios', user)) tabs.push(['reports', 'Relatórios', '📊']);
   tabs.push(['ocorrencias', 'Ocorrências', '📕']);
   if (user.role === 'admin') {
-    tabs.push(['financeiro', 'Financeiro', '💰'], ['questionarios', 'Questionários', '📝'], ['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
+    tabs.push(['financeiro', 'Financeiro', '💰'], ['utilidades', 'Energia e água', '⚡'], ['questionarios', 'Questionários', '📝'], ['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
   }
   tabs.push(['account', 'Conta', '👤']);
   return tabs;
@@ -942,7 +951,7 @@ function viewIntegrations() {
   const d = S.integrations;
   if (!d) return '';
   const lista = d.integrations || [];
-  const nomes = { compras: 'compras', checklist: 'checklist', presenca: 'presença (só leitura)', tarefas: 'tarefas', financeiro: 'financeiro (contas a pagar e a receber)', ocorrencias: 'ocorrências (livro)' };
+  const nomes = { compras: 'compras', checklist: 'checklist', presenca: 'presença (só leitura)', tarefas: 'tarefas', financeiro: 'financeiro (contas a pagar e a receber)', ocorrencias: 'ocorrências (livro)', utilidades: 'energia e água (consumo mensal)' };
   return `
   <section class="card pad">
     <h3>Integrações (Muse)</h3>
@@ -1072,6 +1081,7 @@ const HOWTO = {
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa.',
   financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe o dia (hoje já vem selecionado, com Anterior e Seguinte para navegar) e vê tudo que foi comprado naquele dia só da aba aberta (PJ ou PF), item por item, com fornecedor, quantidade, valor e o total do dia daquela aba, sem misturar com a outra. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
+  utilidades: 'Energia e água: monitoramento mensal de consumo e custo, só para administradores. Lance a fatura do mês em + Lançar energia ou + Lançar água. Na água, informe a leitura anterior e a atual do hidrômetro: o consumo em m³ é calculado automaticamente (atual − anterior) e aparece em destaque no histórico e no gráfico; leitura atual menor que a anterior é recusada para conferência, e se a fatura informar m³ direto diferente da diferença, o sistema avisa a divergência sem apagar nenhum número. Na energia, lance consumo kWh, injeção própria, injeção solar/de terceiro, saldo acumulado, fatura, Pix ao fornecedor solar e tarifa do acordo. O painel mostra o mês mais recente, custo energia + água, variação contra o mês anterior, média dos meses anteriores e gráfico mensal; subida maior que 20% acende alerta. Campo sem dado fica vazio, nunca zero inventado; estimativa é marcada. A fatura e o comprovante ficam guardados no botão Fatura/comprovante de cada mês.',
   ocorrencias: 'Livro de Ocorrências: toda reclamação ou problema fica registrado, com fotos, para futuras reuniões. Funcionário e supervisor só relatam: preenchem o formulário, anexam foto se tiver, e enviam — depois do envio não leem o livro. Somente administradores leem as ocorrências, veem as fotos, editam, mudam o status e registram a providência tomada.',
 };
 
@@ -1491,6 +1501,7 @@ const ACT = {
         <label class="chk"><input type="checkbox" name="scopes" value="presenca"> Presença (só consultar quem está e quem faltou)</label>
         <label class="chk"><input type="checkbox" name="scopes" value="tarefas"> Tarefas (criar nova tarefa)</label>
         <label class="chk"><input type="checkbox" name="scopes" value="ocorrencias"> Ocorrências (registrar e consultar o livro)</label>
+        <label class="chk"><input type="checkbox" name="scopes" value="utilidades"> Energia e água (consumo mensal)</label>
       </fieldset>
       <p class="muted">Não é possível liberar usuários, senhas, relatórios ou questionários.</p>`;
     openModal('Nova integração', body, async (fd) => {
@@ -6009,6 +6020,323 @@ document.addEventListener('submit', async (e) => {
     };
     await occReload();
   }
+});
+
+
+
+// ---------- energia e água (somente administradores) ----------
+const UTIL_PAGO = { pago: 'Pago', nao_confirmado: 'Pagamento não confirmado', a_vencer: 'A vencer' };
+const utilNum = (v, dec = 0) => v === null || v === undefined
+  ? '—'
+  : Number(v).toLocaleString('pt-BR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+const utilPct = (v) => v === null || v === undefined ? '' : ` (${v > 0 ? '+' : ''}${String(v).replace('.', ',')}% vs mês anterior)`;
+const utilComp = (c) => { const [y, m] = String(c).split('-'); return `${m}/${y}`; };
+
+function utilFormFields(v, tipoFixo) {
+  v = v || {};
+  const tipo = tipoFixo || v.tipo || 'energia';
+  const val = (x) => x === null || x === undefined ? '' : esc(x);
+  return `
+    <input type="hidden" name="tipo" value="${esc(tipo)}">
+    <div class="ing-row">
+      <label>Competência (mês da fatura)
+        <input name="competencia" type="month" required value="${esc(v.competencia || todayISO().slice(0, 7))}" ${v.id ? 'readonly' : ''}>
+      </label>
+      <label>Unidade / instalação
+        <input name="unidade" maxlength="120" value="${val(v.unidade)}" placeholder="${tipo === 'energia' ? 'Ex.: Brilhante' : 'Ex.: Brilhante — instalação'}">
+      </label>
+    </div>
+    ${tipo === 'agua' ? `
+    <div class="ing-row">
+      <label>Leitura anterior do hidrômetro (m³)
+        <input name="leituraAnterior" type="number" step="0.001" min="0" inputmode="decimal" value="${val(v.leituraAnterior)}">
+      </label>
+      <label>Leitura atual do hidrômetro (m³)
+        <input name="leituraAtual" type="number" step="0.001" min="0" inputmode="decimal" value="${val(v.leituraAtual)}">
+      </label>
+    </div>
+    <p class="muted">O consumo em m³ é calculado automaticamente: leitura atual − leitura anterior.
+    Se a fatura informar o consumo direto, lance abaixo para conferir com a diferença.</p>
+    <label>Consumo informado na fatura (m³, se houver)
+      <input name="consumoInformado" type="number" step="0.001" min="0" inputmode="decimal" value="${val(v.consumoInformado)}">
+    </label>` : `
+    <label>Consumo total (kWh)
+      <input name="consumo" type="number" step="0.001" min="0" inputmode="decimal" value="${val(v.consumo)}">
+    </label>
+    <div class="ing-row">
+      <label>Energia injetada própria (kWh)
+        <input name="injecaoPropria" type="number" step="0.001" min="0" inputmode="decimal" value="${val(v.injecaoPropria)}">
+      </label>
+      <label>Energia injetada de terceiro / solar (kWh)
+        <input name="injecaoTerceiro" type="number" step="0.001" min="0" inputmode="decimal" value="${val(v.injecaoTerceiro)}">
+      </label>
+    </div>
+    <div class="ing-row">
+      <label>Saldo acumulado (kWh)
+        <input name="saldoAcumulado" type="number" step="0.001" min="0" inputmode="decimal" value="${val(v.saldoAcumulado)}">
+      </label>
+      <label>Potência dos painéis próprios (kWp)
+        <input name="potenciaPaineisKwp" type="number" step="0.001" min="0" inputmode="decimal" value="${val(v.potenciaPaineisKwp)}" placeholder="Ex.: 12,3">
+      </label>
+    </div>`}
+    <div class="ing-row">
+      <label>Valor da fatura (R$)
+        <input name="valorFatura" type="number" step="0.01" min="0" inputmode="decimal" value="${val(v.valorFatura)}">
+      </label>
+      <label>Vencimento
+        <input name="vencimento" type="date" value="${val(v.vencimento)}">
+      </label>
+    </div>
+    <label>Situação do pagamento
+      <select name="situacaoPagamento">
+        ${Object.entries(UTIL_PAGO).map(([k, label]) => `<option value="${k}" ${(v.situacaoPagamento || 'nao_confirmado') === k ? 'selected' : ''}>${label}</option>`).join('')}
+      </select>
+    </label>
+    ${tipo === 'energia' ? `
+    <div class="ing-row">
+      <label>Pix ao fornecedor solar (R$)
+        <input name="valorPixSolar" type="number" step="0.01" min="0" inputmode="decimal" value="${val(v.valorPixSolar)}">
+      </label>
+      <label>Tarifa do acordo solar (R$/kWh)
+        <input name="tarifaSolar" type="number" step="0.0001" min="0" inputmode="decimal" value="${val(v.tarifaSolar)}" placeholder="Ex.: 0,88">
+      </label>
+    </div>` : ''}
+    <div class="ing-row">
+      <label>Custo total do mês (R$, vazio = fatura${tipo === 'energia' ? ' + Pix solar' : ''})
+        <input name="custoTotal" type="number" step="0.01" min="0" inputmode="decimal" value="${val(v.custoTotal)}">
+      </label>
+      <label>Leitura do medidor
+        <input name="leitura" type="number" step="0.001" min="0" inputmode="decimal" value="${val(v.leitura)}">
+      </label>
+    </div>
+    <label class="chk"><input type="checkbox" name="estimativa" ${v.estimativa ? 'checked' : ''}> Valor estimado (ainda não é a fatura real)</label>
+    <label>Observações
+      <textarea name="observacoes" maxlength="4000" rows="3">${esc(v.observacoes || '')}</textarea>
+    </label>
+    <p class="muted">Campo que você ainda não tem, deixe vazio: fica registrado como “sem dado”, nunca como zero.</p>`;
+}
+
+function utilBody(fd) {
+  const num = (name) => { const x = fd.get(name); return x === null || x === '' ? null : Number(x); };
+  return {
+    tipo: fd.get('tipo'),
+    competencia: fd.get('competencia'),
+    unidade: fd.get('unidade') || '',
+    consumo: num('consumo'),
+    consumoInformado: num('consumoInformado'),
+    leituraAnterior: num('leituraAnterior'),
+    leituraAtual: num('leituraAtual'),
+    injecaoPropria: num('injecaoPropria'),
+    injecaoTerceiro: num('injecaoTerceiro'),
+    saldoAcumulado: num('saldoAcumulado'),
+    potenciaPaineisKwp: num('potenciaPaineisKwp'),
+    valorFatura: num('valorFatura'),
+    vencimento: fd.get('vencimento') || null,
+    situacaoPagamento: fd.get('situacaoPagamento'),
+    valorPixSolar: num('valorPixSolar'),
+    tarifaSolar: num('tarifaSolar'),
+    custoTotal: num('custoTotal'),
+    leitura: num('leitura'),
+    estimativa: fd.has('estimativa'),
+    observacoes: fd.get('observacoes') || '',
+  };
+}
+
+function utilChart(list, tipo) {
+  const series = list.filter((r) => r.tipo === tipo && r.consumo !== null)
+    .sort((a, b) => a.competencia.localeCompare(b.competencia)).slice(-12);
+  if (!series.length) return '<p class="muted">Sem consumo lançado ainda para o gráfico.</p>';
+  const max = Math.max(...series.map((r) => r.consumo), 1);
+  const unit = tipo === 'energia' ? 'kWh' : 'm³';
+  return `<div class="util-chart" role="img" aria-label="Gráfico mensal de consumo de ${tipo === 'energia' ? 'energia' : 'água'}">
+    ${series.map((r) => `
+      <div class="util-bar-wrap" title="${utilComp(r.competencia)}: ${utilNum(r.consumo)} ${unit}${r.custoTotal !== null ? ` · ${money(r.custoTotal)}` : ''}">
+        <div class="util-bar-val">${utilNum(r.consumo)}</div>
+        <div class="util-bar ${r.alertaConsumo ? 'alert' : ''}" style="height:${Math.max(4, Math.round((r.consumo / max) * 100))}%"></div>
+        <div class="util-bar-label">${utilComp(r.competencia)}</div>
+      </div>`).join('')}
+  </div>`;
+}
+
+function utilCard(r) {
+  if (!r) return '<div class="card pad center">Nenhum lançamento ainda.</div>';
+  const unit = r.tipo === 'energia' ? 'kWh' : 'm³';
+  return `<div class="card pad">
+    <div class="name">${r.tipo === 'energia' ? '⚡ Energia' : '💧 Água'} · ${utilComp(r.competencia)}${r.estimativa ? ' <span class="tag orange">estimativa</span>' : ''}</div>
+    <div class="util-big">${utilNum(r.consumo)} ${unit}</div>
+    <div class="who">Consumo${utilPct(r.variacaoConsumoPct)}${r.mediaConsumoMesesAnteriores ? ` · média meses anteriores: ${utilNum(Math.round(r.mediaConsumoMesesAnteriores))} ${unit}` : ''}</div>
+    <div class="who">Custo total: <b>${r.custoTotal !== null ? money(r.custoTotal) : '—'}</b>${utilPct(r.variacaoCustoPct)}${r.custoPorUnidade !== null ? ` · ${money(r.custoPorUnidade)}/${unit}` : ''}</div>
+    ${r.alertaConsumo || r.alertaCusto ? '<div class="tag red">⚠️ Subiu mais de 20% vs mês anterior: conferir vazamento, equipamento ou leitura</div>' : ''}
+    ${r.divergenciaConsumo ? `<div class="tag red">⚠️ Fatura informa ${utilNum(r.consumoInformado)} m³, diferença das leituras é ${utilNum(r.consumo)} m³</div>` : ''}
+  </div>`;
+}
+
+function viewUtilidades() {
+  const d = S.utilidades;
+  if (!d) return '<p class="muted pad">Carregando energia e água…</p>';
+  const r = d.resumo || {};
+  const list = d.lancamentos || [];
+  return `
+  <div class="row-between pad-top">
+    <h2>⚡💧 Energia e água</h2>
+  </div>
+  <p class="muted">Monitoramento mensal de consumo e custo, só para administradores.
+  ${r.ultimaCompetencia ? `Última competência lançada: <b>${utilComp(r.ultimaCompetencia)}</b> · custo energia + água: <b>${r.custoTotalUltimaCompetencia !== null ? money(r.custoTotalUltimaCompetencia) : '—'}</b>.` : 'Nenhum mês lançado ainda.'}</p>
+  <div class="btns">
+    <button class="btn primary small" data-act="utilNew" data-tipo="energia">+ Lançar energia</button>
+    <button class="btn primary small" data-act="utilNew" data-tipo="agua">+ Lançar água</button>
+  </div>
+  <div class="util-grid">${utilCard(r.energia && r.energia.atual)}${utilCard(r.agua && r.agua.atual)}</div>
+  <div class="card pad"><h3>⚡ Consumo de energia (kWh/mês)</h3>${utilChart(list, 'energia')}</div>
+  <div class="card pad"><h3>💧 Consumo de água (m³/mês)</h3>${utilChart(list, 'agua')}</div>
+  <h3 class="pad-top">Histórico mensal</h3>
+  ${list.length ? list.map((x) => `
+    <article class="item">
+      <div class="name">${x.tipo === 'energia' ? '⚡ Energia' : '💧 Água'} · ${utilComp(x.competencia)}
+        <span class="tag ${x.situacaoPagamento === 'pago' ? 'green' : 'orange'}">${esc(UTIL_PAGO[x.situacaoPagamento] || x.situacaoPagamento)}</span>
+        ${x.estimativa ? '<span class="tag orange">estimativa</span>' : ''}
+        ${x.anexos ? `<span class="tag">📎 ${x.anexos}</span>` : ''}
+        ${x.alertaConsumo || x.alertaCusto ? '<span class="tag red">⚠️ +20%</span>' : ''}
+      </div>
+      <div class="util-big-sm">${utilNum(x.consumo)} ${x.unidadeConsumo}${x.custoTotal !== null ? ` · ${money(x.custoTotal)}` : ''}${x.custoPorUnidade !== null ? ` · ${money(x.custoPorUnidade)}/${x.unidadeConsumo}` : ''}</div>
+      <div class="who">${x.unidade ? `${esc(x.unidade)} · ` : ''}fatura ${x.valorFatura !== null ? money(x.valorFatura) : '—'}${x.vencimento ? ` · vence ${fmtDate(x.vencimento)}` : ''}${utilPct(x.variacaoConsumoPct)}</div>
+      ${x.tipo === 'agua' && (x.leituraAnterior !== null || x.leituraAtual !== null) ? `<div class="when">Hidrômetro: leitura anterior <b>${utilNum(x.leituraAnterior)}</b> → atual <b>${utilNum(x.leituraAtual)}</b> = <b>${utilNum(x.consumo)} m³</b>${x.consumoInformado !== null ? ` · fatura informa ${utilNum(x.consumoInformado)} m³` : ''}${x.divergenciaConsumo ? ' <span class="tag red">divergência: conferir</span>' : ''}</div>` : ''}
+      ${x.tipo === 'energia' ? `<div class="when">Injeção própria ${utilNum(x.injecaoPropria)} kWh · injeção solar/terceiro ${utilNum(x.injecaoTerceiro)} kWh · saldo acumulado ${utilNum(x.saldoAcumulado)} kWh${x.valorPixSolar !== null ? ` · Pix solar ${money(x.valorPixSolar)}` : ''}${x.tarifaSolar !== null ? ` a R$ ${String(x.tarifaSolar).replace('.', ',')}/kWh` : ''}${x.potenciaPaineisKwp !== null ? ` · painéis próprios ${utilNum(x.potenciaPaineisKwp, 1)} kWp` : ''}</div>` : ''}
+      ${x.observacoes ? `<div class="min">${esc(x.observacoes)}</div>` : ''}
+      <div class="btns">
+        <button class="btn small" data-act="utilEdit" data-id="${x.id}">Editar</button>
+        <button class="btn small" data-act="utilAnexos" data-id="${x.id}">📎 Fatura/comprovante</button>
+        <button class="btn small danger" data-act="utilDelete" data-id="${x.id}">Excluir</button>
+      </div>
+    </article>`).join('') : '<div class="card pad center">Nenhum lançamento de energia ou água ainda.</div>'}`;
+}
+
+Object.assign(VIEWS, { utilidades: viewUtilidades });
+
+async function utilReload() {
+  await loadTab('utilidades');
+  render();
+}
+
+Object.assign(ACT, {
+  utilNew: (el) => {
+    const tipo = el.dataset.tipo;
+    openModal(tipo === 'energia' ? 'Lançar energia do mês' : 'Lançar água do mês',
+      utilFormFields(null, tipo), async (fd) => {
+        await api('POST', '/api/admin/utilidades', utilBody(fd));
+        await utilReload();
+      }, 'Salvar lançamento');
+  },
+  utilEdit: (el) => {
+    const x = (S.utilidades.lancamentos || []).find((r) => r.id === el.dataset.id);
+    if (!x) return;
+    openModal(`${x.tipo === 'energia' ? 'Energia' : 'Água'} · ${utilComp(x.competencia)}`,
+      utilFormFields(x, x.tipo), async (fd) => {
+        await api('PUT', `/api/admin/utilidades/${x.id}`, utilBody(fd));
+        await utilReload();
+      }, 'Salvar lançamento');
+  },
+  utilDelete: async (el) => {
+    if (!confirm('Excluir este lançamento mensal e os anexos dele?')) return;
+    await api('DELETE', `/api/admin/utilidades/${el.dataset.id}`);
+    toast('Lançamento excluído');
+    await utilReload();
+  },
+  utilAnexos: async (el) => {
+    const id = el.dataset.id;
+    const { anexos } = await api('GET', `/api/admin/utilidades/${id}/anexos`);
+    openModal('Fatura e comprovantes', `
+      <div id="utilAnexoBox">
+        ${anexos.length ? anexos.map((a) => `
+          <div class="occ-photo-item">
+            <div class="min">${esc(a.tipo)} · ${esc(a.nome)} · ${Math.round(a.tamanho / 1024)} KB</div>
+            <div id="utilAnexo-${a.id}" class="min">Carregando…</div>
+            <div class="btns">
+              <button type="button" class="btn small" data-act="utilAnexoOpen" data-id="${id}" data-anexo="${a.id}">Abrir</button>
+              <button type="button" class="btn small danger" data-act="utilAnexoDelete" data-id="${id}" data-anexo="${a.id}">Excluir</button>
+            </div>
+          </div>`).join('') : '<p class="muted">Nenhum documento guardado neste lançamento.</p>'}
+      </div>
+      <label>Tipo do documento
+        <select name="utilAnexoTipo">
+          <option value="fatura">Fatura</option>
+          <option value="comprovante">Comprovante de pagamento</option>
+          <option value="foto">Foto do medidor</option>
+          <option value="outro">Outro</option>
+        </select>
+      </label>
+      <div class="btns">
+        <button type="button" class="btn small" data-act="utilAnexoPick" data-id="${id}" data-mode="camera">📷 Tirar foto</button>
+        <button type="button" class="btn small" data-act="utilAnexoPick" data-id="${id}" data-mode="gallery">🖼️ Galeria</button>
+        <button type="button" class="btn small" data-act="utilAnexoPick" data-id="${id}" data-mode="file">📎 Arquivo / PDF</button>
+      </div>`, async () => { await utilReload(); }, 'Fechar');
+    for (const a of anexos) {
+      if (!a.mime.startsWith('image/')) {
+        const box = document.getElementById(`utilAnexo-${a.id}`);
+        if (box) box.textContent = 'PDF guardado — toque em Abrir.';
+        continue;
+      }
+      try {
+        const { anexo } = await api('GET', `/api/admin/utilidades/${id}/anexos/${a.id}`);
+        const box = document.getElementById(`utilAnexo-${a.id}`);
+        if (box) box.innerHTML = `<img class="photo-preview occ-photo-full" src="${anexo.arquivo}" alt="Documento do lançamento">`;
+      } catch {
+        const box = document.getElementById(`utilAnexo-${a.id}`);
+        if (box) box.textContent = 'Não foi possível carregar.';
+      }
+    }
+  },
+  utilAnexoPick: (el) => {
+    const id = el.dataset.id;
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = el.dataset.mode === 'file' ? 'image/*,application/pdf' : 'image/*';
+    if (el.dataset.mode === 'camera') inp.setAttribute('capture', 'environment');
+    inp.addEventListener('change', async () => {
+      const file = inp.files && inp.files[0];
+      if (!file) return;
+      try {
+        let arquivo;
+        if (file.type === 'application/pdf') {
+          arquivo = await new Promise((resolve, reject) => {
+            const rd = new FileReader();
+            rd.onload = () => resolve(rd.result);
+            rd.onerror = () => reject(new Error('Não foi possível ler o arquivo'));
+            rd.readAsDataURL(file);
+          });
+        } else {
+          arquivo = await resizeImage(file, 1400);
+        }
+        const tipoSel = document.querySelector('select[name="utilAnexoTipo"]');
+        await api('POST', `/api/admin/utilidades/${id}/anexos`, {
+          tipo: tipoSel ? tipoSel.value : 'fatura', nome: file.name, arquivo,
+        });
+        toast('Documento guardado');
+        closeModal();
+        await utilReload();
+      } catch (err) {
+        toast(err.message, 'error');
+      }
+    });
+    inp.click();
+  },
+  utilAnexoOpen: async (el) => {
+    const { anexo } = await api('GET', `/api/admin/utilidades/${el.dataset.id}/anexos/${el.dataset.anexo}`);
+    const w = window.open();
+    if (w) {
+      w.document.write(anexo.mime === 'application/pdf'
+        ? `<iframe src="${anexo.arquivo}" style="border:0;width:100%;height:100vh"></iframe>`
+        : `<img src="${anexo.arquivo}" style="max-width:100%">`);
+      w.document.close();
+    }
+  },
+  utilAnexoDelete: async (el) => {
+    if (!confirm('Excluir este documento guardado?')) return;
+    await api('DELETE', `/api/admin/utilidades/${el.dataset.id}/anexos/${el.dataset.anexo}`);
+    toast('Documento excluído');
+    closeModal();
+    await utilReload();
+  },
 });
 
 
