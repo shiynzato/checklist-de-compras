@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.57.0',
+    date: '2026-12-23',
+    time: '19:16',
+    changes: [
+      'Questionários dentro de Registros, pedido pelo Elvis: saiu da barra principal e virou subaba da aba Registros (Registros → 📝 Questionários), ao lado de Registros, Presença e Ocorrências, porque cadastramos os freelancers e pedimos para preencher o questionário. O fluxo continua o mesmo: criar o questionário de cadastro do freelancer, copiar o link ou enviar no WhatsApp, a pessoa responde pelo celular sem login e as respostas ficam só para a administração. Nenhum questionário nem resposta foi perdido.',
+    ],
+  },
+  {
     version: '2.56.0',
     date: '2026-12-23',
     time: '19:14',
