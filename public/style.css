@@ -820,3 +820,8 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .fin-bloco-entradas h3 { color: #16a34a; }
 .fin-bloco-entradas .fin-row { border-left: 4px solid #16a34a; }
 .fin-bloco-entradas .fin-valor { color: #16a34a; }
+
+/* Livro de Ocorrências: fotos anexadas e guardadas */
+.occ-photos { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; margin: 8px 0; }
+.occ-photo-item { display: flex; flex-direction: column; gap: 4px; }
+.occ-photo-full { width: 160px; height: 160px; }
