@@ -2944,3 +2944,92 @@ test('livro de ocorrências: funcionário relata com foto, só administrador lê
   assert.ok(logs.some((l) => l.action === 'ocorrencia_criada'));
   assert.ok(logs.some((l) => l.action === 'ocorrencia_status'));
 });
+
+test('anexos do financeiro: detalhes com comprovante, só administrador, sem duplicar', async () => {
+  const jpeg = 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////2wBDAf//////////////////////////////////////////////////////////////////////////////////////wAARCAABAAEDASIAAhEBAxEB/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/xAAUAQEAAAAAAAAAAAAAAAAAAAAA/8QAFBEBAAAAAAAAAAAAAAAAAAAAAP/aAAwDAQACEQMRAD8AvwH/2Q==';
+  const pdf = 'data:application/pdf;base64,' + Buffer.from('%PDF-1.4 teste').toString('base64');
+  const hoje = todayISO();
+  const conta = await call('POST', '/api/admin/financeiro', caldinAdmin, {
+    tipo: 'pagar', fornecedor: 'Fornecedor Anexo', descricao: 'PJ - compra com comprovante',
+    valor: 55.86, vencimento: hoje, compra: true, dataCompra: hoje,
+    pagoEm: hoje, formaPagamento: 'Pix', referencia: 'teste-anexo-55.86',
+  });
+  assert.ok([200, 201].includes(conta.status), JSON.stringify(conta.data));
+  const contaId = conta.data.conta.id;
+
+  // Administrador anexa comprovante e PDF; mesma imagem não duplica
+  const a1 = await call('POST', `/api/admin/financeiro/${contaId}/anexos`, caldinAdmin,
+    { tipo: 'comprovante', nome: 'pix.jpg', arquivo: jpeg, referencia: 'pix-teste-1' });
+  assert.equal(a1.status, 201, JSON.stringify(a1.data));
+  const a2 = await call('POST', `/api/admin/financeiro/${contaId}/anexos`, caldinAdmin,
+    { tipo: 'comprovante', nome: 'pix.jpg', arquivo: jpeg, referencia: 'pix-teste-1' });
+  assert.equal(a2.status, 200);
+  assert.equal(a2.data.jaExistia, true);
+  assert.equal(a2.data.anexo.id, a1.data.anexo.id, 'mesma imagem não duplica');
+  const a3 = await call('POST', `/api/admin/financeiro/${contaId}/anexos`, caldinAdmin,
+    { tipo: 'guia', nome: 'guia.pdf', arquivo: pdf });
+  assert.equal(a3.status, 201, JSON.stringify(a3.data));
+
+  // Detalhes: dados da conta + anexos; lista mostra o clipe (contagem)
+  const det = await call('GET', `/api/admin/financeiro/${contaId}/detalhes`, caldinAdmin);
+  assert.equal(det.status, 200);
+  assert.equal(det.data.conta.id, contaId);
+  assert.equal(det.data.conta.anexos, 2);
+  assert.equal(det.data.anexos.length, 2);
+  const lista = (await call('GET', '/api/admin/financeiro?situacao=todos&busca=Fornecedor%20Anexo', caldinAdmin)).data;
+  assert.equal(lista.contas.find((c) => c.id === contaId).anexos, 2);
+  const comprasDia = (await call('GET', `/api/admin/financeiro/compras-dia?data=${hoje}`, caldinAdmin)).data;
+  const linha = comprasDia.compras.find((c) => c.contaId === contaId);
+  assert.ok(linha, 'compra aparece em Compras por data');
+  assert.equal(linha.anexos, 2);
+
+  // Abrir anexo devolve o arquivo; inválido e grande demais são negados
+  const aberto = await call('GET', `/api/admin/financeiro/${contaId}/anexos/${a1.data.anexo.id}`, caldinAdmin);
+  assert.equal(aberto.status, 200);
+  assert.ok(aberto.data.anexo.arquivo.startsWith('data:image/jpeg;base64,'));
+  assert.equal((await call('POST', `/api/admin/financeiro/${contaId}/anexos`, caldinAdmin,
+    { tipo: 'nota', arquivo: 'data:image/jpeg;base64,AAAA' })).status, 400);
+  assert.equal((await call('POST', `/api/admin/financeiro/${contaId}/anexos`, caldinAdmin,
+    { tipo: 'nota', arquivo: 'data:text/plain;base64,AAAA' })).status, 400);
+
+  // Não-admin: 403 em listar, detalhe, abrir, anexar e excluir
+  for (const token of [joao, supervisorToken]) {
+    assert.equal((await call('GET', `/api/admin/financeiro/${contaId}/detalhes`, token)).status, 403);
+    assert.equal((await call('GET', `/api/admin/financeiro/${contaId}/anexos`, token)).status, 403);
+    assert.equal((await call('GET', `/api/admin/financeiro/${contaId}/anexos/${a1.data.anexo.id}`, token)).status, 403);
+    assert.equal((await call('POST', `/api/admin/financeiro/${contaId}/anexos`, token,
+      { tipo: 'nota', arquivo: jpeg })).status, 403);
+    assert.equal((await call('DELETE', `/api/admin/financeiro/${contaId}/anexos/${a1.data.anexo.id}`, token)).status, 403);
+  }
+
+  // Isolamento: admin de outra empresa não vê a conta nem os anexos
+  assert.equal((await call('GET', `/api/admin/financeiro/${contaId}/detalhes`, outraAdminToken)).status, 404);
+  assert.equal((await call('GET', `/api/admin/financeiro/${contaId}/anexos`, outraAdminToken)).status, 404);
+  assert.equal((await call('POST', `/api/admin/financeiro/${contaId}/anexos`, outraAdminToken,
+    { tipo: 'nota', arquivo: jpeg })).status, 404);
+
+  // Integração (Muse) anexa pela referência estável da conta, sem duplicar
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Muse anexos', scopes: ['financeiro'] })).data.token;
+  const api = async (method, url, body) => {
+    const res = await fetch(base + url, { method, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  const viaRef = await api('POST', '/api/v1/financeiro/teste-anexo-55.86/anexos',
+    { tipo: 'nota', nome: 'notinha.jpg', arquivo: jpeg, referencia: 'nota-teste-1' });
+  assert.ok([200, 201].includes(viaRef.status), JSON.stringify(viaRef.data));
+  const viaRef2 = await api('POST', `/api/v1/financeiro/${contaId}/anexos`,
+    { tipo: 'nota', nome: 'notinha.jpg', arquivo: jpeg, referencia: 'nota-teste-1' });
+  assert.equal(viaRef2.data.jaExistia, true);
+  const listaApi = await api('GET', `/api/v1/financeiro/${contaId}/anexos`);
+  assert.equal(listaApi.status, 200);
+  assert.equal(listaApi.data.anexos.length, 2, 'integração não duplicou anexo');
+
+  // Excluir anexo (admin) e auditoria
+  const del = await call('DELETE', `/api/admin/financeiro/${contaId}/anexos/${a3.data.anexo.id}`, caldinAdmin);
+  assert.equal(del.status, 200);
+  const det2 = await call('GET', `/api/admin/financeiro/${contaId}/detalhes`, caldinAdmin);
+  assert.equal(det2.data.anexos.length, 1);
+  const logs = (await call('GET', '/api/admin/logs?limit=300', caldinAdmin)).data.logs;
+  assert.ok(logs.some((l) => l.action === 'conta_anexo'));
+  assert.ok(logs.some((l) => l.action === 'conta_anexo_excluido'));
+});
