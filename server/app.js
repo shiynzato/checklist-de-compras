@@ -32,6 +32,7 @@ const { registerVendasRoutes } = require('./vendas');
 const { registerEmbalagemRoutes } = require('./embalagem');
 const { createMailer } = require('./mailer');
 const { registerSenhaRoutes, cleanEmail } = require('./senha');
+const { registerOcorrenciaRoutes } = require('./ocorrencias');
 const { UNITS } = require('./custos');
 const { adjustStock, registerPurchase, parseNum } = require('./estoque');
 const { parsePerms, cleanPerms, hasPerm } = require('./permissions');
@@ -162,6 +163,8 @@ function createApp({ pool, mailer = createMailer() }) {
   const app = express();
   // Foto comprimida no celular pode chegar a ~400 KB em base64; o limite precisa cobrir isso
   app.set('trust proxy', 1); // o Render fica na frente do app: o endereço real vem no cabeçalho do proxy
+  // Ocorrência pode trazer até 4 fotos comprimidas; limite maior só nessas rotas
+  app.use(['/api/ocorrencias', '/api/v1/ocorrencias'], express.json({ limit: '3mb' }));
   app.use(express.json({ limit: '600kb' }));
   app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 
@@ -1133,6 +1136,9 @@ function createApp({ pool, mailer = createMailer() }) {
   registerFinanceiroRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
   registerVendasRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
   registerEmbalagemRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
+
+  // ---------- livro de ocorrências (leitura só administradores) ----------
+  registerOcorrenciaRoutes(app, { pool, auth, requireRole, requireCompany, audit });
 
   // ---------- recuperação de senha por e-mail ("Esqueci minha senha") ----------
   registerSenhaRoutes(app, { pool, auth, audit, mailer });
