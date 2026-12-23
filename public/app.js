@@ -1143,7 +1143,7 @@ const HELP_SECTIONS = [
   ['Fichas técnicas', '', [
     'Cada ficha é a receita de um produto: ingredientes com quantidade, rendimento, porção e preço de venda no WhatsApp e no iFood. Os produtos do cardápio iFood já estão nas fichas das duas empresas, para abastecer quantidades e rendimento.',
     'Embalagem entra por porção (pote, tampa, sacola, talher/hashi): o custo dela soma no custo de cada pote e no CMV. Sem compra registrada da embalagem, a ficha mostra "embalagem sem custo" — registre a compra em unidades para o custo entrar.',
-    'O custo de cada ingrediente vem da última compra registrada: comprou, a ficha recalcula custo, CMV, preço ideal e margem sozinha, sem clique de confirmação.',
+    'O custo de cada ingrediente vem da última compra registrada: comprou, a ficha recalcula custo, CMV, preço ideal e margem sozinha, sem clique de confirmação. Na edição da ficha, cada ingrediente mostra o preço lançado (com data e fornecedor da última compra) em campo editável: editou e salvou, vira o preço lançado do produto; sem compra registrada, o campo vem vazio para preencher.',
     'Ficha sem quantidade, sem custo, sem rendimento ou sem porção mostra o que falta e fica sem CMV e sem preço ideal: nenhum número é inventado.',
     'Na produção de amanhã, escolha os produtos e as quantidades: o sistema explode os ingredientes, cruza com o estoque e mostra o que falta comprar ou produzir.',
   ]],
@@ -1285,6 +1285,7 @@ function openModal(title, bodyHtml, onSave, saveLabel = 'Salvar') {
       </form>
     </div>`;
   document.body.appendChild(m);
+  if (m.querySelector('#ingList')) recalcFichaForm();
   m.querySelector('form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector('button[type=submit]');
@@ -3174,9 +3175,34 @@ function ingOptions(filter) {
     .join('') || '<div class="ing-empty">Nenhum item encontrado</div>';
 }
 
+// Preço lançado do ingrediente (das compras), visível e editável na ficha.
+// Sem compra registrada o campo vem vazio para preencher manual — sem inventar.
+const ING_FATORES = { mg: 0.001, g: 1, kg: 1000, ml: 1, litro: 1000 };
+function ingConverte(qty, de, para) {
+  if (de === para) return qty;
+  const massa = ['mg', 'g', 'kg']; const volume = ['ml', 'litro'];
+  if ((massa.includes(de) && massa.includes(para)) || (volume.includes(de) && volume.includes(para))) {
+    return (qty * ING_FATORES[de]) / ING_FATORES[para];
+  }
+  return null;
+}
+function ingPrecoInfo(item) {
+  if (!item) return 'escolha o ingrediente para ver o preço lançado das compras';
+  const un = item.unit || 'unidade';
+  if (item.custoEstimado) return `preço de mercado (estimativa)${item.mercadoFonte ? `: ${item.mercadoFonte}` : ''} — sem compra registrada; edite se quiser lançar o preço real`;
+  if (item.ultimaCompra) {
+    const u = item.ultimaCompra;
+    return `última compra ${fmtDate(u.data)}${u.fornecedor ? ` · ${u.fornecedor}` : ''} · ${money(u.precoUnitario)}/${u.unidade || un}`;
+  }
+  if (Number(item.preco ?? item.cost) > 0) return `preço lançado${item.custoOrigem ? ` · origem: ${item.custoOrigem}` : ''} · nenhuma compra registrada`;
+  return 'sem compra registrada — preencha o preço para calcular o custo';
+}
 function ingRow(itemId, qtyNum, qtyUnit, perPortion) {
   const selected = (S.fichas.items || []).find((i) => i.id === itemId);
+  const preco = selected ? Number(selected.preco ?? selected.cost ?? 0) : 0;
+  const un = selected?.unit || 'unidade';
   return `
+    <div class="ing-block">
     <div class="ing-row ing-item-row">
       <div class="ing-picker">
         <input class="ing-search" type="search" autocomplete="off" value="${selected ? esc(ingLabel(selected)) : ''}" placeholder="Buscar ingrediente…" aria-label="Buscar ingrediente">
@@ -3189,11 +3215,62 @@ function ingRow(itemId, qtyNum, qtyUnit, perPortion) {
         <option value="receita" ${perPortion ? '' : 'selected'}>receita</option>
         <option value="embalagem" ${perPortion ? 'selected' : ''}>embalagem/porção</option>
       </select>
+    </div>
+    <div class="ing-price-row">
+      <label class="ing-price-label">Preço R$
+        <input name="ingPreco" class="ing-preco${selected?.custoEstimado ? ' estimativa' : ''}" type="number" min="0" step="0.01" inputmode="decimal"
+          value="${preco > 0 ? preco : ''}" placeholder="sem preço" data-item-unit="${esc(un)}" aria-label="Preço do ingrediente por ${esc(un)}">
+      </label>
+      <span class="ing-price-unit">/ <span class="ing-unit-name">${esc(un)}</span></span>
+      <span class="ing-cost">custo na ficha: <b class="ing-cost-value">—</b></span>
+    </div>
+    <div class="min ing-price-info${selected?.custoEstimado ? ' estimativa' : ''}">${esc(ingPrecoInfo(selected))}</div>
     </div>`;
+}
+// Recalcula custo de cada ingrediente e o total da ficha enquanto digita
+function recalcFichaForm() {
+  const list = document.querySelector('#ingList');
+  if (!list) return;
+  let receita = 0; let embalagem = 0; let incompleto = false;
+  list.querySelectorAll('.ing-block').forEach((block) => {
+    const itemId = block.querySelector('input[name="ingItem"]')?.value;
+    const qty = Number(block.querySelector('input[name="ingQtyNum"]')?.value || 0);
+    const qtyUnit = block.querySelector('select[name="ingQtyUnit"]')?.value || '';
+    const kind = block.querySelector('select[name="ingKind"]')?.value;
+    const precoInput = block.querySelector('.ing-preco');
+    const preco = Number(String(precoInput?.value || '').replace(',', '.')) || 0;
+    const itemUnit = precoInput?.dataset.itemUnit || '';
+    const out = block.querySelector('.ing-cost-value');
+    if (!itemId) { if (out) out.textContent = '—'; return; }
+    const convertido = qty > 0 ? ingConverte(qty, qtyUnit, itemUnit) : null;
+    if (!(qty > 0)) { if (out) out.textContent = 'sem quantidade'; incompleto = true; return; }
+    if (!(preco > 0)) { if (out) out.textContent = 'sem preço'; incompleto = true; return; }
+    if (convertido == null) { if (out) out.textContent = 'unidade incompatível'; incompleto = true; return; }
+    const custo = convertido * preco;
+    if (out) out.textContent = money(custo);
+    if (kind === 'embalagem') embalagem += custo; else receita += custo;
+  });
+  const resumo = document.querySelector('#fichaCustoResumo');
+  if (!resumo) return;
+  const form = list.closest('form') || document;
+  const yieldQty = Number(form.querySelector('input[name="yieldQty"]')?.value || 0);
+  const yieldUnit = form.querySelector('select[name="yieldUnit"]')?.value || '';
+  const portionQty = Number(form.querySelector('input[name="portionQty"]')?.value || 0);
+  const portionUnit = form.querySelector('select[name="portionUnit"]')?.value || '';
+  const cmv = Number(form.querySelector('input[name="cmvTarget"]')?.value || 30) || 30;
+  const rendimento = yieldQty > 0 ? ingConverte(yieldQty, yieldUnit, portionUnit) : null;
+  const porcoes = rendimento && portionQty > 0 ? rendimento / portionQty : null;
+  const custoPorcao = porcoes ? receita / porcoes + embalagem : null;
+  resumo.innerHTML = `
+    <div class="econ-row"><span>Custo total da receita${incompleto ? ' (parcial — falta quantidade/preço)' : ''}</span><b>${money(receita)}</b></div>
+    <div class="econ-row"><span>Embalagem por porção</span><b>${money(embalagem)}</b></div>
+    <div class="econ-row"><span>Custo por porção (receita + embalagem)</span><b>${custoPorcao == null ? '— informe rendimento e porção' : money(custoPorcao)}</b></div>
+    ${custoPorcao != null && !incompleto ? `<div class="econ-row"><span>Preço ideal direto (CMV ${String(cmv).replace('.', ',')}%)</span><b>${money(custoPorcao / (cmv / 100))}</b></div>` : ''}`;
 }
 
 // Lista de ingredientes com pesquisa: tamanho fixo, fonte menor, sempre do mesmo jeito
 document.addEventListener('change', async (e) => {
+  if (e.target.closest?.('#ingList') || ['yieldUnit', 'portionUnit'].includes(e.target.name)) recalcFichaForm();
   if (e.target.id !== 'prodDate') return;
   S.prodDate = e.target.value;
   await loadTab();
@@ -3205,6 +3282,8 @@ document.addEventListener('focusin', (e) => {
   if (list) { list.innerHTML = ingOptions(''); list.hidden = false; }
 });
 document.addEventListener('input', (e) => {
+  if (e.target.classList?.contains('ing-preco')) e.target.dataset.editado = '1';
+  if (e.target.closest?.('#ingList') || ['yieldQty', 'portionQty', 'cmvTarget'].includes(e.target.name)) recalcFichaForm();
   if (!e.target.classList?.contains('ing-search')) return;
   const picker = e.target.closest('.ing-picker');
   const list = picker?.querySelector('.ing-list');
@@ -3219,6 +3298,21 @@ document.addEventListener('click', (e) => {
     picker.querySelector('.ing-search').value = option.dataset.ingLabel;
     picker.querySelector('input[name="ingItem"]').value = option.dataset.ingId;
     picker.querySelector('.ing-list').hidden = true;
+    const block = option.closest('.ing-block');
+    const item = (S.fichas?.items || []).find((i) => i.id === option.dataset.ingId);
+    if (block && item) {
+      const precoInput = block.querySelector('.ing-preco');
+      const preco = Number(item.preco ?? item.cost ?? 0);
+      precoInput.value = preco > 0 ? preco : '';
+      delete precoInput.dataset.editado;
+      precoInput.dataset.itemUnit = item.unit || 'unidade';
+      precoInput.classList.toggle('estimativa', !!item.custoEstimado);
+      const unName = block.querySelector('.ing-unit-name');
+      if (unName) unName.textContent = item.unit || 'unidade';
+      const info = block.querySelector('.ing-price-info');
+      if (info) { info.textContent = ingPrecoInfo(item); info.classList.toggle('estimativa', !!item.custoEstimado); }
+    }
+    recalcFichaForm();
     return;
   }
   if (!e.target.closest?.('.ing-picker')) {
@@ -3255,9 +3349,11 @@ function fichaForm(f) {
       <input name="notes" maxlength="500" value="${esc(v.notes)}">
     </label>
     <fieldset>
-      <legend>Ingredientes e embalagem (embalagem/porção = pote, tampa, sacola, talher de cada pote)</legend>
+      <legend>Ingredientes e embalagem — preço lançado das compras, editável (embalagem/porção = pote, tampa, sacola, talher de cada pote)</legend>
       <div id="ingList">${rows}</div>
       <button type="button" class="btn small" data-act="addIng">+ Ingrediente</button>
+      <p class="min">O preço de cada ingrediente vem da última compra registrada e pode ser editado aqui: ao salvar, o preço editado vira o preço lançado do produto e recalcula o custo de todas as fichas que usam ele. Compra nova registrada depois substitui pelo preço pago. Sem compra, o campo vem vazio para preencher.</p>
+      <div class="econ" id="fichaCustoResumo"></div>
     </fieldset>
     ${f ? `<button type="button" class="btn danger block" data-act="deleteFicha" data-id="${f.id}">🗑 Excluir ficha</button>` : ''}
   `;
@@ -3268,6 +3364,7 @@ function fichaBody(fd) {
   const nums = fd.getAll('ingQtyNum');
   const units = fd.getAll('ingQtyUnit');
   const kinds = fd.getAll('ingKind');
+  const precoInputs = [...document.querySelectorAll('#ingList .ing-preco')];
   return {
     name: fd.get('name'),
     notes: fd.get('notes') || '',
@@ -3278,7 +3375,12 @@ function fichaBody(fd) {
     cmvTarget: Number(fd.get('cmvTarget') || 30),
     salePrice: Number(fd.get('salePrice') || 0),
     salePriceIfood: Number(fd.get('salePriceIfood') || 0),
-    ingredients: ids.map((itemId, i) => ({ itemId, qtyNum: Number(nums[i] || 0), qtyUnit: units[i] || '', perPortion: kinds[i] === 'embalagem' })).filter((x) => x.itemId),
+    ingredients: ids.map((itemId, i) => ({
+      itemId, qtyNum: Number(nums[i] || 0), qtyUnit: units[i] || '', perPortion: kinds[i] === 'embalagem',
+      // Só manda o preço quando Elvis digitou no campo; sem tocar, vale o das compras
+      ...(precoInputs[i]?.dataset.editado && Number(String(precoInputs[i].value).replace(',', '.')) > 0
+        ? { precoUnitario: Number(String(precoInputs[i].value).replace(',', '.')) } : {}),
+    })).filter((x) => x.itemId),
   };
 }
 
@@ -3363,6 +3465,7 @@ Object.assign(ACT, {
       S.guiado = r.guiado;
       await loadTab('fichas');
     }, 'Salvar abastecimento');
+    setTimeout(recalcFichaForm, 0);
   },
 
   embTetoSalvar: async () => {
@@ -3482,6 +3585,7 @@ Object.assign(ACT, {
 
   addIng: () => {
     document.querySelector('#ingList')?.insertAdjacentHTML('beforeend', ingRow('', '', 'g'));
+    recalcFichaForm();
   },
 
   produceFicha: async (el) => {
