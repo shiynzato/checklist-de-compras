@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.45.0',
+    date: '2026-12-23',
+    time: '10:05',
+    changes: [
+      'Administrador nunca fica trancado fora, pedido pelo Elvis: em Usuários, cada pessoa ganhou o botão Redefinir senha. O administrador já logado define uma senha provisória para qualquer usuário da própria empresa sem digitar a senha antiga da pessoa nem a dele, com confirmação na tela. A pessoa entra com a provisória e o sistema obriga a criar a senha dela; as sessões abertas e links de recuperação antigos dela são encerrados, e a redefinição fica registrada em Registros.',
+      'Redefinindo a própria senha, o administrador continua dentro do sistema na mesma sessão. Em Minha conta, administrador também troca a própria senha e salva o e-mail de recuperação sem digitar a senha antiga. Funcionário e supervisor continuam confirmando com a senha atual.',
+      'Recuperação por e-mail ("Esqueci minha senha"): o link de uso único válido por 30 minutos já funciona quando o envio de e-mail está configurado no servidor (Resend ou SMTP nas variáveis do Render). Enquanto não estiver configurado, a tela de entrada e a aba Usuários avisam honestamente que ainda não está ativada e que o administrador redefine a senha pelo botão novo — o sistema não finge que enviou e-mail.',
+    ],
+  },
+  {
     version: '2.44.0',
     date: '2026-12-23',
     time: '01:45',
