@@ -470,4 +470,79 @@ async function setHistoricalCost(pool, { companyId, body }) {
   }
 }
 
-module.exports = { parseNum, ensureItem, registerPurchase, adjustStock, listStock, priceHistory, priceStats, itemSummary, normalizeName, findByAlias, saveAlias, listAliases, setMarketPrice, updateItemUnit, setHistoricalCost };
+// Custo de embalagem por unidade a partir de compra por caixa/pacote: a compra
+// já foi registrada no item de compra (estoque em caixas/pacotes e conta no
+// Financeiro). Aqui só liga o custo por unidade ao item usado na ficha técnica,
+// para CMV/margem dos canais (iFood e delivery direto) incluírem a embalagem.
+// Não soma estoque, não cria compra nem conta: o histórico entra com
+// source='custo-embalagem' e fica fora de Compras por data e do gasto semanal
+// de embalagem, para não contar a mesma compra duas vezes.
+// origem 'informado' (preço que Elvis informou, compra/fornecedor não
+// confirmados) vira estimativa marcada (laranja), nunca compra fingida.
+async function setPackagingUnitCost(pool, { companyId, body }) {
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const { item } = await ensureItem(client, companyId, body, { create: false });
+    if (item.unit !== 'unidade') throw httpErr(400, `Item da ficha (${item.name}) está em ${item.unit}, não em unidade; corrija a unidade antes`);
+    const precoEmbalagem = parseNum(body.precoEmbalagem ?? body.precoCaixa ?? body.precoPacote);
+    const unidades = parseNum(body.unidadesPorEmbalagem ?? body.unidades);
+    if (!(precoEmbalagem > 0)) throw httpErr(400, 'Informe o preço da caixa/pacote (maior que zero)');
+    if (!(unidades > 0)) throw httpErr(400, 'Informe quantas unidades vêm na caixa/pacote');
+    const qtdEmbalagens = parseNum(body.quantidadeEmbalagens ?? body.quantidade) ?? 1;
+    if (!(qtdEmbalagens > 0)) throw httpErr(400, 'Quantidade de caixas/pacotes inválida');
+    const data = /^\d{4}-\d{2}-\d{2}$/.test(body.data || '') ? body.data : null;
+    if (!data) throw httpErr(400, 'Informe a data da compra/preço (AAAA-MM-DD)');
+    const fornecedor = String(body.fornecedor || body.supplier || '').trim().slice(0, 120);
+    const origemTipo = body.origem === 'informado' ? 'informado' : 'compra';
+    if (origemTipo === 'compra' && !fornecedor) throw httpErr(400, 'Informe o fornecedor da compra');
+    const custoUnidade = round4(precoEmbalagem / unidades);
+    const rotulo = String(body.embalagem || 'caixa/pacote').trim().slice(0, 60);
+    let updated; let origem; let estimado = false;
+    if (origemTipo === 'informado') {
+      estimado = true;
+      origem = `preço informado por Elvis em ${data} · ${rotulo} com ${unidades} un a R$ ${precoEmbalagem.toFixed(2)} (compra/fornecedor não confirmados)`;
+      const { rows } = await client.query(
+        `UPDATE items SET market_cost = $2, market_cost_source = $3, market_cost_updated_at = now()
+          WHERE id = $1 RETURNING *`, [item.id, custoUnidade, origem]);
+      updated = rows[0];
+    } else {
+      origem = `compra ${data} · ${fornecedor} · ${rotulo} com ${unidades} un a R$ ${precoEmbalagem.toFixed(2)} (custo por unidade para a ficha, sem duplicar estoque/compra)`;
+      const { rows } = await client.query(
+        `UPDATE items SET cost = $2, cost_updated_at = now(), cost_source = $3,
+                market_cost = 0, market_cost_source = '', market_cost_updated_at = NULL
+          WHERE id = $1 RETURNING *`, [item.id, custoUnidade, origem]);
+      updated = rows[0];
+      const total = round4(precoEmbalagem * qtdEmbalagens);
+      const { rows: existe } = await client.query(
+        `SELECT id FROM price_history WHERE item_id = $1 AND bought_on = $2 AND unit_price = $3
+           AND supplier = $4 AND source = 'custo-embalagem' AND total_price = $5 LIMIT 1`,
+        [item.id, data, custoUnidade, fornecedor, total]);
+      if (!existe[0]) {
+        await client.query(
+          `INSERT INTO price_history (id, company_id, item_id, bought_on, quantity, unit, unit_price, total_price, supplier, source)
+           VALUES ($1,$2,$3,$4,$5,'unidade',$6,$7,$8,'custo-embalagem')`,
+          [crypto.randomUUID(), companyId, item.id, data, unidades * qtdEmbalagens, custoUnidade, total, fornecedor]);
+      }
+    }
+    const { rows: fichas } = await client.query(
+      `SELECT DISTINCT p.name FROM product_ingredients pi JOIN products p ON p.id = pi.product_id
+        WHERE pi.item_id = $1 AND p.company_id = $2 AND p.active ORDER BY p.name`,
+      [item.id, companyId]);
+    await client.query('COMMIT');
+    return {
+      nome: updated.name, unidade: updated.unit, custoUnidade, estimado, origem,
+      precoEmbalagem, unidadesPorEmbalagem: unidades, quantidadeEmbalagens: qtdEmbalagens,
+      data, fornecedor, estoque: Number(updated.stock_qty || 0), entradaEstoque: false,
+      fichasAfetadas: fichas.map((f) => f.name),
+    };
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+
+module.exports = { parseNum, ensureItem, registerPurchase, adjustStock, listStock, priceHistory, priceStats, itemSummary, normalizeName, findByAlias, saveAlias, listAliases, setMarketPrice, updateItemUnit, setHistoricalCost, setPackagingUnitCost };
