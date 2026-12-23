@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.55.0',
+    date: '2026-12-23',
+    time: '20:15',
+    changes: [
+      'Ocorrências dentro de Registros, pedido pelo Elvis: o Livro de Ocorrências saiu da barra principal do administrador e virou subaba da aba Registros (Registros → 📕 Ocorrências), ao lado de Registros e Presença, porque ocorrência faz parte dos registros. Nenhum registro foi perdido e as regras continuam as mesmas: administrador lê e edita o livro da empresa dele, com fotos; funcionário e supervisor só relatam na aba Ocorrência deles, sem ler nem o próprio relato.',
+    ],
+  },
+  {
     version: '2.54.0',
     date: '2026-12-23',
     time: '19:20',
