@@ -214,9 +214,11 @@ async function seedCompany(client, company) {
       const id = newId();
       await client.query(
         `INSERT INTO products (id, company_id, name, yield_text, notes, active,
-           yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price, sale_price_ifood)
-         VALUES ($1,$2,$3,'',$4,TRUE,0,'',$5,$6,30,0,$7)`,
-        [id, company.id, prod.nome, notaBase, prod.porcaoQtd || 0, prod.porcaoUnidade || '', prod.precoIfood || 0]
+           yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price, sale_price_ifood, product_kind)
+         VALUES ($1,$2,$3,'',$4,TRUE,0,'',$5,$6,30,0,$7,$8)`,
+        [id, company.id, prod.nome, notaBase, prod.porcaoQtd || 0, prod.porcaoUnidade || '', prod.precoIfood || 0,
+         // Comprado pronto (bebida de revenda e pururuca): industrializado, sem receita
+         (prod.revenda || norm(prod.nome).startsWith('pururuca')) ? 'industrializado' : 'manipulado']
       );
       ficha = { id, name: prod.nome, notes: notaBase, portion_qty: prod.porcaoQtd || 0, sale_price_ifood: prod.precoIfood || 0 };
       fichasCriadas += 1;

@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.59.0',
+    date: '2026-12-24',
+    time: '09:39',
+    changes: [
+      'Manipulados x Industrializados separados de verdade, pedido pelo Elvis: produto comprado pronto (água, Coca, bebidas, pururuca) não tem fabricação nem receita, então saiu da lista de fichas e ganhou visão própria com contador — só preço de compra, preço de venda, margem e preço ideal por canal (direto e iFood com o desconto confirmado), com margem alvo editável (padrão 40% sobre o líquido). Não aparece mais como "ficha incompleta" com ingrediente e custo R$ 0,00: sem compra registrada é pendência nomeada "sem preço de compra". Manipulados continuam com receita, rendimento, porção e CMV; Preparações ficam em grupo próprio, fora dos vendáveis. A classificação é explícita no cadastro e editável no formulário (Tipo do produto); os conhecidos já entraram marcados e escolha manual nunca é desfeita. Industrializado também não entra na produção planejada. Resultado e preços separa os dois grupos, e nenhum produto some nem duplica entre as visões.',
+      'Bloco do desconto total do iFood compacto, pedido pelo Elvis: fonte menor e mais fina, campo do percentual estreito, checkbox "valor real confirmado" e botão Salvar discretos, ocupando bem menos altura. Valor, cálculo, confirmação e comportamento de salvar continuam os mesmos.',
+    ],
+  },
+  {
     version: '2.58.0',
     date: '2026-12-23',
     time: '19:17',

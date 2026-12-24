@@ -1961,6 +1961,81 @@ test('ficha abastecida pela compra: custo recalcula, incompleta sinalizada, apel
 });
 
 
+test('industrializado separado do manipulado: sem receita, sem custo zero, margem por canal', async () => {
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, {
+    name: 'Muse industrializado', scopes: ['compras', 'checklist'],
+  })).data.token;
+  const req = (path, opts = {}) => fetch(`${base}${path}`, {
+    ...opts, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' },
+  });
+  const post = async (path, body, method = 'POST') => {
+    const r = await req(path, { method, body: JSON.stringify(body) });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+  };
+
+  // Água comprada pronta, ainda sem compra registrada: pendência nomeada,
+  // nunca ficha incompleta com custo R$ 0,00 nem falta de rendimento/porção.
+  await post('/api/v1/itens', { item: 'Água sem gás (teste industrializado)', unidade: 'unidade', setor: 'recepcao' });
+  const criada = await post('/api/v1/fichas', {
+    nome: 'Água Mineral Crystal 500 ml (teste industrializado)', tipo: 'industrializado',
+    margemAlvo: 40, precoWhatsApp: 4.9, precoIfood: 5.9,
+    ingredientes: [{ item: 'Água sem gás (teste industrializado)', quantidade: 1, unidade: 'unidade' }],
+  });
+  assert.equal(criada.status, 201, JSON.stringify(criada.data));
+  let fichas = await (await req('/api/v1/fichas')).json();
+  let agua = fichas.fichas.find((f) => f.nome.includes('(teste industrializado)'));
+  assert.equal(agua.tipo, 'industrializado');
+  assert.equal(agua.industrializado, true);
+  assert.equal(agua.custoCompra, null, 'sem compra não inventa custo zero');
+  assert.equal(agua.custoPorPorcao, null);
+  assert.ok(agua.faltas.some((x) => x.includes('sem preço de compra')), 'pendência nomeada');
+  assert.ok(!agua.faltas.some((x) => x.includes('rendimento') || x.includes('porção')),
+    'industrializado não cobra rendimento/porção de receita');
+  // Contadores separados: soma dos grupos = total, sem sumir nem duplicar
+  const r0 = fichas.resumo;
+  assert.equal(r0.manipulados + r0.industrializados + r0.preparacoes, r0.totalProdutos);
+  assert.ok(r0.industrializados >= 1);
+  assert.equal(r0.fichas, r0.manipulados, 'fichas = manipulados');
+
+  // Compra registrada: custo de compra entra e a margem/ideal recalculam.
+  // Compra 24 un por R$ 48 = R$ 2,00/un; margem alvo 40% sobre o líquido:
+  // ideal direto 2/0,60 = 3,33; iFood com desconto confirmado de 27% (teste
+  // anterior) 2/0,60/0,73 = 4,57. Margem direta: 4,90-2,00 = 2,90.
+  const compra = await post('/api/v1/compras/registro', {
+    item: 'Água sem gás (teste industrializado)', quantidade: 24, precoTotal: 48,
+    fornecedor: 'Bebidas (teste)', unidade: 'unidade', data: todayISO(),
+  });
+  assert.equal(compra.status, 201, JSON.stringify(compra.data));
+  fichas = await (await req('/api/v1/fichas')).json();
+  agua = fichas.fichas.find((f) => f.nome.includes('(teste industrializado)'));
+  assert.equal(agua.completa, true, JSON.stringify(agua.faltas));
+  assert.equal(agua.custoCompra, 2);
+  assert.equal(agua.custoPorPorcao, 2);
+  assert.equal(agua.margemPorPorcao, 2.9);
+  assert.equal(agua.precoIdealWhatsApp, 3.33);
+  const painel = await (await req('/api/v1/fichas/painel-cmv')).json();
+  const prato = painel.pratos.find((x) => x.nome.includes('(teste industrializado)'));
+  assert.equal(prato.tipo, 'industrializado');
+  assert.equal(prato.whatsapp.margemPct, 59.2, '2,90 / 4,90');
+  assert.equal(prato.ifood.precoIdeal, 4.57, '2 / 0,60 / 0,73');
+
+  // Industrializado não entra na produção planejada
+  const prod = await post('/api/v1/producao', {
+    data: shiftDays(3),
+    itens: [{ produto: 'Água Mineral Crystal 500 ml (teste industrializado)', quantidade: 1 }],
+  }, 'PUT');
+  assert.equal(prod.status, 400, JSON.stringify(prod.data));
+
+  // Classificação editável: virar manipulado volta a cobrar rendimento/porção
+  const virou = await post(`/api/v1/fichas/${agua.id}/ingredientes`, { tipo: 'manipulado' }, 'PUT');
+  assert.equal(virou.status, 200, JSON.stringify(virou.data));
+  assert.equal(virou.data.ficha.tipo, 'manipulado');
+  assert.ok(virou.data.ficha.faltas.some((x) => x.includes('sem rendimento')));
+  const voltou = await post(`/api/v1/fichas/${agua.id}/ingredientes`, { tipo: 'industrializado' }, 'PUT');
+  assert.equal(voltou.data.ficha.tipo, 'industrializado');
+  assert.equal(voltou.data.ficha.completa, true);
+});
+
 test('custo real de nota antiga e correção de unidade pela integração (sem entrada de estoque)', async () => {
   const chave = (await call('POST', '/api/integrations', caldinAdmin, {
     name: 'Muse custo real', scopes: ['compras', 'checklist'],
@@ -2766,6 +2841,15 @@ test('fichas do cardápio iFood nas duas empresas, com embalagem por porção no
     assert.ok(embalagens.length >= 5, 'pote, tampa, sacola, colher e guardanapo por porção');
     assert.ok(costela.faltas.some((f) => f.includes('embalagem sem custo')), 'sem compra registrada, falta custo da embalagem');
     assert.equal(costela.economics.custoCompleto, false, 'sem abastecer, sem CMV inventado');
+    // Industrializados do cardápio separados: água/Coca/pururuca sem receita,
+    // sem falta de rendimento/porção e sem custo R$ 0,00 escondido
+    const agua = data.products.find((p) => p.name === 'Água Mineral Crystal 500 ml');
+    assert.equal(agua.kind, 'industrializado');
+    assert.ok(!agua.faltas.some((f) => f.includes('rendimento') || f.includes('porção')));
+    assert.ok(data.resumo.industrializados >= 12, '10 bebidas de revenda + 2 pururucas');
+    assert.equal(
+      data.resumo.manipulados + data.resumo.industrializados + data.resumo.preparacoes,
+      data.resumo.totalProdutos, 'nenhum produto some nem duplica entre os grupos');
     const canja = data.products.find((p) => p.name === 'Caldo Canja de Galinha');
     assert.equal(canja.salePriceIfood, 0, 'preço não registrado entra a confirmar, sem inventar');
     assert.match(canja.notes, /a confirmar/);

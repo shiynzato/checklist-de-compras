@@ -387,7 +387,9 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
   // Consultar fichas com custo/CMV/margem; criar ficha ditando os ingredientes pelo nome;
   // consultar/montar a produção de uma data e gerar tarefas/compras das faltas.
   const fichaJson = (p) => ({
-    id: p.id, nome: p.name, completa: p.completa, faltas: p.faltas, temEstimativa: p.temEstimativa, ingredientesEstimados: p.ingredientesEstimados,
+    id: p.id, nome: p.name, tipo: p.kind, industrializado: !!p.industrializado,
+    margemAlvo: p.marginTarget ?? null, custoCompra: p.economics.custoCompra ?? null,
+    completa: p.completa, faltas: p.faltas, temEstimativa: p.temEstimativa, ingredientesEstimados: p.ingredientesEstimados,
     rendimento: p.yieldText, rendimentoQtd: p.yieldQty, rendimentoUnidade: p.yieldUnit,
     porcaoQtd: p.portionQty, porcaoUnidade: p.portionUnit,
     precoVenda: p.salePrice, precoWhatsApp: p.salePrice, precoIfood: p.salePriceIfood, cmvAlvo: p.cmvTarget,
@@ -423,8 +425,9 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
       aviso: data.painelCmv.ifoodDescontoConfirmado ? null
         : 'Desconto do iFood ainda é HIPÓTESE (não confirmado por Elvis); CMV/margem do canal iFood são estimativa.',
       resumo: data.resumo,
-      pratos: data.products.map((p) => ({
-        id: p.id, nome: p.name, completa: p.completa, faltas: p.faltas, temEstimativa: p.temEstimativa, ingredientesEstimados: p.ingredientesEstimados, cmvAlvo: p.cmvTarget,
+      pratos: data.products.filter((p) => !p.preparacao).map((p) => ({
+        id: p.id, nome: p.name, tipo: p.kind, industrializado: !!p.industrializado, margemAlvo: p.marginTarget ?? null,
+        completa: p.completa, faltas: p.faltas, temEstimativa: p.temEstimativa, ingredientesEstimados: p.ingredientesEstimados, cmvAlvo: p.cmvTarget,
         custoTotal: p.economics.total, custoPorPorcao: p.economics.costPerPortion, custoCompleto: p.economics.custoCompleto,
     custoEmbalagemPorPorcao: p.economics.custoEmbalagemPorPorcao ?? null,
         precoIdealWhatsApp: p.canais.whatsapp.precoIdeal, precoIdealIfood: p.canais.ifood.precoIdeal,
@@ -468,6 +471,8 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     portionQty: body.porcaoQtd ?? body.portionQty,
     portionUnit: body.porcaoUnidade || body.portionUnit,
     cmvTarget: body.cmvAlvo ?? body.cmvTarget,
+    kind: body.tipo ?? body.kind ?? body.productKind,
+    marginTarget: body.margemAlvo ?? body.marginTarget,
     salePrice: body.precoWhatsApp ?? body.precoVenda ?? body.salePrice,
     salePriceIfood: body.precoIfood ?? body.precoVendaIfood ?? body.salePriceIfood,
     ingredients: await ingredientesDitados(companyId, body),
@@ -518,6 +523,8 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
       portionQty: req.body.porcaoQtd ?? req.body.portionQty,
       portionUnit: req.body.porcaoUnidade || req.body.portionUnit,
       cmvTarget: req.body.cmvAlvo ?? req.body.cmvTarget,
+      kind: req.body.tipo ?? req.body.kind ?? req.body.productKind,
+      marginTarget: req.body.margemAlvo ?? req.body.marginTarget,
       salePrice: req.body.precoWhatsApp ?? req.body.precoVenda ?? req.body.salePrice,
       salePriceIfood: req.body.precoIfood ?? req.body.precoVendaIfood ?? req.body.salePriceIfood,
       ingredients: await ingredientesDitados(actor.companyId, req.body),

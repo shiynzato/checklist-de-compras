@@ -109,6 +109,7 @@ const S = {
   taskReport: null,
   fichas: null, // fichas técnicas e itens disponíveis
   fichaView: 'fichas', // fichas | guiado | painel | producao
+  fichaGrupo: 'manipulado', // manipulado | industrializado | preparacao
   guiado: null, // abastecer guiado dos 5 pratos principais + embalagens
   embalagem: null, // contagem física, teto semanal e gasto de embalagem
   embalagemDate: todayISO(),
@@ -2915,15 +2916,15 @@ function cmvComparativo(p) {
     `<div class="cmv-rotulo">${rotulo}</div><div>${fw(w)}</div><div>${fi(i)}</div>`;
   const meta = String(p.cmvTarget || 30).replace('.', ',');
   return `<div class="cmv-table">
-    <div class="cmv-head">Resultado por pote</div><div class="cmv-head">WhatsApp</div>
+    <div class="cmv-head">Resultado por ${p.industrializado ? 'unidade' : 'pote'}</div><div class="cmv-head">WhatsApp</div>
     <div class="cmv-head">iFood${i && !i.descontoConfirmado ? ' <span class="tag orange">hipótese</span>' : ''}</div>
     ${linha('Preço de venda', (c) => (c && c.preco ? money(c.preco) : '—'), (c) => (c && c.preco ? money(c.preco) : '—'))}
     ${linha('Receita líquida', (c) => val(c && c.receitaLiquida), (c) => (c && c.receitaLiquida != null ? `${money(c.receitaLiquida)}<br><span class="min">−${String(c.descontoPct).replace('.', ',')}%${c.descontoConfirmado ? '' : ' (hipótese)'}</span>` : '—'))}
-    ${linha('Custo da ficha', (c) => (c && c.custo != null ? est(money(c.custo)) : '—'), (c) => (c && c.custo != null ? est(money(c.custo)) : '—'))}
-    ${linha(`CMV atual (meta ${meta}%)`, cmvCel, cmvCel)}
-    ${linha(`Preço ideal (CMV ${meta}%)`, (c) => (c && c.precoIdeal != null ? `<span class="cmv-ideal">${est(money(c.precoIdeal))}</span><br>${difCel(c)}` : '—'),
+    ${linha(p.industrializado ? 'Custo da unidade' : 'Custo da ficha', (c) => (c && c.custo != null ? est(money(c.custo)) : '—'), (c) => (c && c.custo != null ? est(money(c.custo)) : '—'))}
+    ${linha(p.industrializado ? `Custo sobre o líquido (alvo ${100 - (p.marginTarget || 40)}%)` : `CMV atual (meta ${meta}%)`, cmvCel, cmvCel)}
+    ${linha(p.industrializado ? `Preço ideal (margem ${p.marginTarget || 40}%)` : `Preço ideal (CMV ${meta}%)`, (c) => (c && c.precoIdeal != null ? `<span class="cmv-ideal">${est(money(c.precoIdeal))}</span><br>${difCel(c)}` : '—'),
       (c) => (c && c.precoIdeal != null ? `<span class="cmv-ideal">${est(money(c.precoIdeal))}</span><br>${difCel(c)}` : '—'))}
-    ${linha('Margem por pote', (c) => (c && c.margem != null ? `${est(money(c.margem))}<br><span class="min">${est(pct(c.margemPct))}</span>` : '—'),
+    ${linha(p.industrializado ? 'Margem por unidade' : 'Margem por pote', (c) => (c && c.margem != null ? `${est(money(c.margem))}<br><span class="min">${est(pct(c.margemPct))}</span>` : '—'),
       (c) => (c && c.margem != null ? `${est(money(c.margem))}<br><span class="min">${est(pct(c.margemPct))}</span>` : '—'))}
   </div>`;
 }
@@ -2973,40 +2974,48 @@ function viewPainelCmv() {
       return '<b>Subir:</b> bem abaixo da média — deixando dinheiro na mesa.';
     return '<b>Manter:</b> perto da média e do ideal.';
   };
-  const lista = (titulo, canal, mercadoKey) => `
+  const lista = (titulo, canal, mercadoKey, produtos) => `
     <h3 class="pad-top">${titulo}</h3>
     <div class="card lista-precos">
       <div class="lp-head"><div>Nome do Produto</div><div>Valor Atual</div><div>Valor Ideal</div><div>Margem comparativa do Mercado</div><div>Abaixo/Acima da média</div><div>Opinião</div></div>
-      ${d.products.length ? d.products.map((p) => {
+      ${produtos.length ? produtos.map((p) => {
         const c = p.canais && p.canais[canal];
         const atual = c && c.preco ? c.preco : null;
         const ideal = c && c.precoIdeal != null ? c.precoIdeal : null;
         const mercado = p.mercado ? p.mercado[mercadoKey] : null;
         return `<div class="lp-row" data-act="openFicha" data-id="${p.id}" title="Abrir ficha">
-          <div class="lp-nome">${esc(p.name)}${p.completa ? '' : ' <span class="tag orange">incompleta</span>'}${p.temEstimativa ? ' <span class="tag estimativa">custo estimado</span>' : ''}${c && c.cmvPct != null ? `<br><span class="min">CMV ${pct1(c.cmvPct)} (meta ${p.cmvTarget}%)</span>` : `<br><span class="min">sem CMV — falta: ${p.faltas.map(esc).join(' · ')}</span>`}</div>
+          <div class="lp-nome">${esc(p.name)}${p.industrializado ? ' <span class="tag">industrializado</span>' : ''}${p.completa ? '' : ` <span class="tag orange">${p.industrializado ? 'sem preço de compra' : 'incompleta'}</span>`}${p.temEstimativa ? ' <span class="tag estimativa">custo estimado</span>' : ''}${c && c.margemPct != null && p.industrializado ? `<br><span class="min">margem ${pct1(c.margemPct)} (alvo ${p.marginTarget}%) · compra ${p.economics && p.economics.custoCompra != null ? money(p.economics.custoCompra) : '—'}</span>` : c && c.cmvPct != null ? `<br><span class="min">CMV ${pct1(c.cmvPct)} (meta ${p.cmvTarget}%)</span>` : `<br><span class="min">${p.industrializado ? 'sem margem — falta' : 'sem CMV — falta'}: ${p.faltas.map(esc).join(' · ')}</span>`}</div>
           <div>${atual ? money(atual) : '<span class="min">a confirmar</span>'}</div>
           <div>${ideal != null ? `<span class="cmv-ideal">${money(ideal)}</span>` : '<span class="min">—</span>'}</div>
           <div>${margemMercado(atual, mercado)}${mercado && p.mercado.fonte ? `<br><span class="min">${esc(p.mercado.fonte)}</span>` : ''}</div>
           <div>${abaixoAcima(atual, mercado)}</div>
           <div class="lp-opiniao">${opiniao(atual, ideal, mercado)}</div>
         </div>`;
-      }).join('') : '<div class="pad center">Nenhuma ficha cadastrada ainda.</div>'}
+      }).join('') : '<div class="pad center">Nenhum produto neste grupo ainda.</div>'}
     </div>`;
+  const manipulados = d.products.filter((x) => !x.industrializado && !x.preparacao);
+  const industrializados = d.products.filter((x) => x.industrializado);
   return `
   <div class="row-between pad-top"><h2>Resultado e preços</h2></div>
   <p class="muted">Visualização final em lista, separada por canal. <b>Valor Ideal</b> é proposta para o CMV bater a meta — fase de relatórios, nenhum preço muda sem você mandar. <b>Margem comparativa do Mercado</b> compara o valor atual com a média do mesmo produto em 15 restaurantes da região com ótima reputação e estabelecidos (nada de restaurante que começou neste ano); produto ainda sem busca mostra “aguardando busca”, sem número inventado. Toque num produto para abrir a ficha.</p>
-  <div class="card pad">
-    <div class="name">Desconto total do iFood: ${String(cfg.ifoodDescontoPct).replace('.', ',')}%
-      ${cfg.ifoodDescontoConfirmado ? '<span class="tag green">confirmado</span>' : '<span class="tag orange">⚠ hipótese — ainda não confirmado</span>'}</div>
-    <div class="min">Comissão + pagamento + imposto + promoção/cupom, somados. ${cfg.ifoodDescontoConfirmado ? '' : 'Enquanto for hipótese, o valor ideal do iFood é estimativa.'}</div>
-    <div class="ing-row" style="margin-top:8px">
-      <input id="ifoodDesconto" type="number" min="0" max="90" step="any" inputmode="decimal" value="${cfg.ifoodDescontoPct}" aria-label="Desconto total do iFood em %">
-      <label class="min" style="align-self:center"><input id="ifoodConfirmado" type="checkbox" ${cfg.ifoodDescontoConfirmado ? 'checked' : ''}> valor real confirmado</label>
-      <button class="btn primary small" data-act="saveIfoodDesconto">Salvar</button>
+  <div class="card ifood-desconto">
+    <div class="ifood-desconto-linha">
+      <span>Desconto total do iFood: <b>${String(cfg.ifoodDescontoPct).replace('.', ',')}%</b>
+      ${cfg.ifoodDescontoConfirmado ? '<span class="tag green">confirmado</span>' : '<span class="tag orange">⚠ hipótese</span>'}</span>
+      <span class="ifood-desconto-form">
+        <input id="ifoodDesconto" type="number" min="0" max="90" step="any" inputmode="decimal" value="${cfg.ifoodDescontoPct}" aria-label="Desconto total do iFood em %"><span aria-hidden="true">%</span>
+        <label><input id="ifoodConfirmado" type="checkbox" ${cfg.ifoodDescontoConfirmado ? 'checked' : ''}> valor real confirmado</label>
+        <button class="btn primary ifood-desconto-salvar" data-act="saveIfoodDesconto">Salvar</button>
+      </span>
     </div>
+    <div class="ifood-desconto-nota">Comissão + pagamento + imposto + promoção/cupom, somados.${cfg.ifoodDescontoConfirmado ? '' : ' Enquanto for hipótese, o valor ideal do iFood é estimativa.'}</div>
   </div>
-  ${lista('Preço para iFood', 'ifood', 'ifood')}
-  ${lista('Preço para WhatsApp, Anota Aí e Saipos', 'whatsapp', 'direto')}
+  <h3 class="pad-top">Manipulados (${manipulados.length}) — a cozinha faz, com receita e CMV</h3>
+  ${lista('Preço para iFood', 'ifood', 'ifood', manipulados)}
+  ${lista('Preço para WhatsApp, Anota Aí e Saipos', 'whatsapp', 'direto', manipulados)}
+  <h3 class="pad-top">Industrializados (${industrializados.length}) — comprado pronto, sem receita: compra, venda e margem</h3>
+  ${lista('Preço para iFood', 'ifood', 'ifood', industrializados)}
+  ${lista('Preço para WhatsApp, Anota Aí e Saipos', 'whatsapp', 'direto', industrializados)}
   `;
 }
 
@@ -3060,34 +3069,84 @@ function viewFichas() {
   if (!d) return '<p class="muted pad">Carregando fichas…</p>';
   const manager = hasPerm('precos');
   const r = d.resumo;
-  return `
-  ${fichaSeg()}
-  <div class="row-between pad-top">
-    <h2>Fichas técnicas</h2>
-    ${manager ? '<button class="btn primary small" data-act="newFicha">+ Nova</button>' : ''}
-  </div>
-  <p class="muted">O custo de cada ingrediente vem da última compra registrada: comprou, a ficha recalcula custo, CMV, preço ideal e margem sozinha. Na aba Resultado e preços, ao lado, o resultado de todos os produtos. Toque em um produto para ver o que falta abastecer.</p>
-  ${manager && r ? `<div class="card pad">
-    <div class="name">${r.fichasCompletas} de ${r.fichas} ficha(s) completa(s)${r.fichasIncompletas ? ` · <span class="tag orange">${r.fichasIncompletas} incompleta(s)</span>` : ' · <span class="tag green">tudo abastecido</span>'}</div>
-    <div class="min">Itens do catálogo com custo: ${r.itensComCusto} de ${r.itensTotal}${r.itensComCustoEstimado ? ` (${r.itensComCustoEstimado} por preço de mercado, estimativa)` : ''}. Ingrediente sem custo = sem compra e sem preço de mercado.</div>
-  </div>` : ''}
-  ${d.products.length
-    ? d.products.map((p) => {
-        const e = p.economics;
-        const est = (v) => (p.temEstimativa ? `<span class="estimativa">${v}</span>` : v);
-        const econ = manager && e ? ` · custo ${est(money(e.total))}${e.costPerPortion != null ? ` · pote ${est(money(e.costPerPortion))}` : ''}${e.cmvNow != null ? ` · CMV ${est(e.cmvNow.toFixed(1).replace('.', ',') + '%')}` : ''}${e.marginNow != null ? ` · margem ${est(money(e.marginNow))}` : ''}${p.canais && p.canais.whatsapp && p.canais.whatsapp.precoIdeal != null ? ` · ideal WhatsApp ${est(money(p.canais.whatsapp.precoIdeal))}` : ''}${p.canais && p.canais.ifood && p.canais.ifood.precoIdeal != null ? ` · ideal iFood ${est(money(p.canais.ifood.precoIdeal))}` : ''}` : '';
-        const selo = manager
-          ? (p.completa ? '<span class="tag green">✓ completa</span>' : `<span class="tag orange">⚠ incompleta · ${p.faltas.length} falta(s)</span>`)
-          : ((p.faltas || []).length ? `<span class="tag orange">⚠ ${p.faltas.length} falta(s)</span>` : '');
-        return `
+  // Manipulados x Industrializados x Preparações: visões separadas, com
+  // contador. Água/Coca (comprado pronto) não aparece como ficha incompleta
+  // nem com ingrediente/custo R$ 0,00: só compra, venda, margem e ideal.
+  const grupos = [
+    ['manipulado', 'Manipulados'],
+    ['industrializado', 'Industrializados'],
+    ['preparacao', 'Preparações'],
+  ];
+  const doGrupo = (k) => d.products.filter((x) => (x.kind || 'manipulado') === k);
+  if (!grupos.some(([k]) => k === S.fichaGrupo)) S.fichaGrupo = 'manipulado';
+  const grupo = S.fichaGrupo;
+  const produtos = doGrupo(grupo);
+  const segGrupos = `<div class="seg wrap ficha-grupos">${grupos.map(([k, l]) =>
+    `<button class="${grupo === k ? 'on' : ''}" data-act="fichaGrupo" data-key="${k}">${l} (${doGrupo(k).length})</button>`).join('')}</div>`;
+  const intro = grupo === 'industrializado'
+    ? 'Produto comprado pronto e só revendido (água, Coca, bebidas, pururuca): sem fabricação e sem receita. Aqui só preço de compra, preço de venda, margem e preço ideal por canal. Sem preço de compra fica como pendência nomeada, nunca R$ 0,00.'
+    : grupo === 'preparacao'
+      ? 'Componentes que entram nas receitas dos manipulados (molho, caldo principal, recheio). Não são vendidos sozinhos: sem preço de venda.'
+      : 'O que a cozinha faz seguindo receita. O custo de cada ingrediente vem da última compra registrada: comprou, a ficha recalcula custo, CMV, preço ideal e margem sozinha. Na aba Resultado e preços, ao lado, o resultado de todos os produtos. Toque em um produto para ver o que falta abastecer.';
+  const resumo = manager && r ? (grupo === 'industrializado'
+    ? `<div class="card pad">
+        <div class="name">${r.industrializados} industrializado(s)${r.industrializadosSemPrecoCompra ? ` · <span class="tag orange">${r.industrializadosSemPrecoCompra} sem preço de compra</span>` : ' · <span class="tag green">todos com preço de compra</span>'}</div>
+        <div class="min">Preço de compra vem da última compra registrada do item; sem compra, é pendência — não entra como custo zero.</div>
+      </div>`
+    : grupo === 'preparacao'
+      ? `<div class="card pad"><div class="name">${r.preparacoes} preparação(ões)</div>
+          <div class="min">Componente de receita, fora da lista de vendáveis e da produção de industrializados.</div></div>`
+      : `<div class="card pad">
+          <div class="name">${r.fichasCompletas} de ${r.fichas} ficha(s) completa(s)${r.fichasIncompletas ? ` · <span class="tag orange">${r.fichasIncompletas} incompleta(s)</span>` : ' · <span class="tag green">tudo abastecido</span>'}</div>
+          <div class="min">Itens do catálogo com custo: ${r.itensComCusto} de ${r.itensTotal}${r.itensComCustoEstimado ? ` (${r.itensComCustoEstimado} por preço de mercado, estimativa)` : ''}. Ingrediente sem custo = sem compra e sem preço de mercado.</div>
+        </div>`) : '';
+  const linha = (p) => {
+    const e = p.economics;
+    const est = (v) => (p.temEstimativa ? `<span class="estimativa">${v}</span>` : v);
+    if (p.industrializado) {
+      const compra = manager && e
+        ? (e.custoCompra != null ? `compra ${est(money(e.custoCompra))}` : '<span class="tag orange">sem preço de compra</span>')
+          + (e.costPerPortion != null ? ` · custo un. ${est(money(e.costPerPortion))}` : '')
+          + (p.salePrice > 0 ? ` · venda WhatsApp ${money(p.salePrice)}` : ' · sem preço WhatsApp')
+          + (p.salePriceIfood > 0 ? ` · iFood ${money(p.salePriceIfood)}` : ' · sem preço iFood')
+          + (e.marginNow != null ? ` · margem ${est(money(e.marginNow))}${e.marginPctNow != null ? ` (${String(e.marginPctNow).replace('.', ',')}%)` : ''}` : '')
+          + (p.canais?.whatsapp?.precoIdeal != null ? ` · ideal WhatsApp ${est(money(p.canais.whatsapp.precoIdeal))}` : '')
+          + (p.canais?.ifood?.precoIdeal != null ? ` · ideal iFood ${est(money(p.canais.ifood.precoIdeal))}` : '')
+        : 'comprado pronto, sem receita';
+      const selo = manager && !p.completa
+        ? `<span class="tag orange">⚠ ${p.faltas.length} pendência(s)</span>` : '';
+      return `
+      <div class="row" data-act="openFicha" data-id="${p.id}">
+        <div>
+          <div class="name">${esc(p.name)} ${selo}</div>
+          <div class="min">${compra}</div>
+        </div>
+      </div>`;
+    }
+    const econ = manager && e ? ` · custo ${est(money(e.total))}${e.costPerPortion != null ? ` · pote ${est(money(e.costPerPortion))}` : ''}${e.cmvNow != null ? ` · CMV ${est(e.cmvNow.toFixed(1).replace('.', ',') + '%')}` : ''}${e.marginNow != null ? ` · margem ${est(money(e.marginNow))}` : ''}${p.canais && p.canais.whatsapp && p.canais.whatsapp.precoIdeal != null ? ` · ideal WhatsApp ${est(money(p.canais.whatsapp.precoIdeal))}` : ''}${p.canais && p.canais.ifood && p.canais.ifood.precoIdeal != null ? ` · ideal iFood ${est(money(p.canais.ifood.precoIdeal))}` : ''}` : '';
+    const selo = manager
+      ? (p.completa ? '<span class="tag green">✓ completa</span>' : `<span class="tag orange">⚠ incompleta · ${p.faltas.length} falta(s)</span>`)
+      : ((p.faltas || []).length ? `<span class="tag orange">⚠ ${p.faltas.length} falta(s)</span>` : '');
+    return `
       <div class="row" data-act="openFicha" data-id="${p.id}">
         <div>
           <div class="name">${esc(p.name)} ${selo}</div>
           <div class="min">${p.ingredients.length} ingrediente(s)${p.yieldText ? ` · rende ${esc(p.yieldText)}` : ''}${econ}</div>
         </div>
       </div>`;
-      }).join('')
-    : '<div class="card pad center">Nenhuma ficha cadastrada ainda.</div>'}
+  };
+  return `
+  ${fichaSeg()}
+  <div class="row-between pad-top">
+    <h2>${grupo === 'industrializado' ? 'Industrializados' : grupo === 'preparacao' ? 'Preparações' : 'Fichas técnicas — Manipulados'}</h2>
+    ${manager ? '<button class="btn primary small" data-act="newFicha">+ Nova</button>' : ''}
+  </div>
+  ${segGrupos}
+  <p class="muted">${intro}</p>
+  ${resumo}
+  ${produtos.length
+    ? produtos.map(linha).join('')
+    : `<div class="card pad center">Nenhum produto em ${grupos.find(([k]) => k === grupo)[1]} ainda.</div>`}
   `;
 }
 
@@ -3344,7 +3403,9 @@ document.addEventListener('click', (e) => {
 });
 
 function fichaForm(f) {
-  const v = f || { name: '', yieldText: '', notes: '', ingredients: [], yieldQty: '', yieldUnit: 'litro', portionQty: '', portionUnit: 'ml', cmvTarget: 30, salePrice: '', salePriceIfood: '' };
+  const v = f || { name: '', yieldText: '', notes: '', ingredients: [], yieldQty: '', yieldUnit: 'litro', portionQty: '', portionUnit: 'ml', cmvTarget: 30, salePrice: '', salePriceIfood: '', kind: S.fichaGrupo || 'manipulado', marginTarget: 40 };
+  const kind = v.kind || 'manipulado';
+  const industrializado = kind === 'industrializado';
   const rows = v.ingredients.length
     ? v.ingredients.map((x) => ingRow(x.itemId, x.qtyNum, x.qtyUnit, x.perPortion)).join('')
     : ingRow('', '', 'g');
@@ -3352,7 +3413,15 @@ function fichaForm(f) {
     <label>Nome do produto
       <input name="name" required maxlength="120" value="${esc(v.name)}" placeholder="ex.: Caldo de galinha">
     </label>
-    <fieldset>
+    <label>Tipo do produto
+      <select name="kind">
+        <option value="manipulado" ${kind === 'manipulado' ? 'selected' : ''}>Manipulado — a cozinha faz, com receita</option>
+        <option value="industrializado" ${industrializado ? 'selected' : ''}>Industrializado — comprado pronto, sem receita</option>
+        <option value="preparacao" ${kind === 'preparacao' ? 'selected' : ''}>Preparação — componente de receita, não vende sozinho</option>
+      </select>
+    </label>
+    ${industrializado ? '<p class="min">Industrializado não tem fabricação nem rendimento: informe o item comprado pronto (1 unidade), a embalagem de expedição se houver, os preços de venda e a margem alvo. O preço de compra vem da última compra registrada.</p>' : ''}
+    <fieldset ${industrializado ? 'hidden' : ''}>
       <legend>Rendimento e porção (para calcular o preço de cada pote)</legend>
       <div class="ing-row">
         <input name="yieldQty" type="number" min="0" step="any" inputmode="decimal" value="${v.yieldQty || ''}" placeholder="rende (ex.: 10)">
@@ -3364,7 +3433,9 @@ function fichaForm(f) {
       </div>
     </fieldset>
     <div class="ing-row">
-      <label>CMV alvo (%)<input name="cmvTarget" type="number" min="1" max="100" step="any" inputmode="decimal" value="${v.cmvTarget || 30}"></label>
+      ${industrializado
+        ? `<label>Margem alvo (%)<input name="marginTarget" type="number" min="1" max="99" step="any" inputmode="decimal" value="${v.marginTarget || 40}"></label><input type="hidden" name="cmvTarget" value="${v.cmvTarget || 30}">`
+        : `<label>CMV alvo (%)<input name="cmvTarget" type="number" min="1" max="100" step="any" inputmode="decimal" value="${v.cmvTarget || 30}"></label><input type="hidden" name="marginTarget" value="${v.marginTarget || 40}">`}
       <label>Preço WhatsApp (R$)<input name="salePrice" type="number" min="0" step="0.01" inputmode="decimal" value="${v.salePrice || ''}"></label>
       <label>Preço iFood (R$)<input name="salePriceIfood" type="number" min="0" step="0.01" inputmode="decimal" value="${v.salePriceIfood || ''}"></label>
     </div>
@@ -3372,9 +3443,9 @@ function fichaForm(f) {
       <input name="notes" maxlength="500" value="${esc(v.notes)}">
     </label>
     <fieldset>
-      <legend>Ingredientes e embalagem — preço lançado das compras, editável (embalagem/porção = pote, tampa, sacola, talher de cada pote)</legend>
+      <legend>${industrializado ? 'Item comprado pronto e embalagem de expedição — preço de compra das compras, editável' : 'Ingredientes e embalagem — preço lançado das compras, editável (embalagem/porção = pote, tampa, sacola, talher de cada pote)'}</legend>
       <div id="ingList">${rows}</div>
-      <button type="button" class="btn small" data-act="addIng">+ Ingrediente</button>
+      <button type="button" class="btn small" data-act="addIng">${industrializado ? '+ Item/embalagem' : '+ Ingrediente'}</button>
       <p class="min">O preço de cada ingrediente vem da última compra registrada e pode ser editado aqui: ao salvar, o preço editado vira o preço lançado do produto e recalcula o custo de todas as fichas que usam ele. Compra nova registrada depois substitui pelo preço pago. Sem compra, o campo vem vazio para preencher.</p>
       <div class="econ" id="fichaCustoResumo"></div>
     </fieldset>
@@ -3396,6 +3467,8 @@ function fichaBody(fd) {
     portionQty: Number(fd.get('portionQty') || 0),
     portionUnit: fd.get('portionUnit') || '',
     cmvTarget: Number(fd.get('cmvTarget') || 30),
+    kind: fd.get('kind') || 'manipulado',
+    marginTarget: Number(fd.get('marginTarget') || 40),
     salePrice: Number(fd.get('salePrice') || 0),
     salePriceIfood: Number(fd.get('salePriceIfood') || 0),
     ingredients: ids.map((itemId, i) => ({
@@ -3416,12 +3489,18 @@ function economicsPanel(p) {
   const est = (v) => (p.temEstimativa ? `<span class="estimativa">${v}</span>` : v);
   return `
   <div class="econ">
+    ${p.industrializado ? `
+    <div class="econ-row"><span>Preço de compra da unidade pronta${p.temEstimativa ? ' <span class="tag estimativa">com estimativa</span>' : ''}</span><b>${e.custoCompra != null ? est(r(e.custoCompra)) : 'sem preço de compra'}</b></div>
+    <div class="econ-row"><span>Embalagem de expedição (ex.: sacolinha)</span><b>${e.custoEmbalagemPorPorcao != null ? est(r(e.custoEmbalagemPorPorcao)) : 'sem custo registrado'}</b></div>
+    <div class="econ-row"><span>Custo da unidade (compra + embalagem)</span><b>${est(r(e.costPerPortion))}</b></div>` : `
     <div class="econ-row"><span>Custo total da receita${e.custoCompleto ? '' : ' (parcial conhecido)'}${p.temEstimativa ? ' <span class="tag estimativa">com estimativa</span>' : ''}</span><b>${est(r(e.total))}</b></div>
     <div class="econ-row"><span>Embalagem por pote (pote, tampa, sacola, talher)</span><b>${e.custoEmbalagemPorPorcao != null ? est(r(e.custoEmbalagemPorPorcao)) : 'sem custo registrado'}</b></div>
-    <div class="econ-row"><span>Custo por pote (receita + embalagem)</span><b>${est(r(e.costPerPortion))}</b></div>
-    ${cmvComparativo(p)}
-    <p class="min">Preço ideal = preço de prateleira para o CMV bater a meta de ${String(e.cmvTarget).replace('.', ',')}%; no iFood já desconta o desconto total${p.canais && p.canais.ifood && !p.canais.ifood.descontoConfirmado ? ' (hipótese, ainda não confirmado no repasse)' : ''}. Compra nova de qualquer ingrediente recalcula custo, CMV e preço ideal na hora.</p>
-    ${e.custoCompleto ? '' : '<p class="min">⚠ Sem CMV nem preço ideal ainda: falta abastecer a ficha (veja acima). Nenhum número foi inventado.</p>'}
+    <div class="econ-row"><span>Custo por pote (receita + embalagem)</span><b>${est(r(e.costPerPortion))}</b></div>`}
+    ${p.preparacao ? '' : cmvComparativo(p)}
+    <p class="min">${p.industrializado
+      ? `Preço ideal = preço de prateleira para a margem bater o alvo de ${String(p.marginTarget || 40).replace('.', ',')}% sobre o líquido; no iFood já desconta o desconto total${p.canais && p.canais.ifood && !p.canais.ifood.descontoConfirmado ? ' (hipótese, ainda não confirmado no repasse)' : ''}. Compra nova do item pronto recalcula custo, margem e preço ideal na hora.`
+      : `Preço ideal = preço de prateleira para o CMV bater a meta de ${String(e.cmvTarget).replace('.', ',')}%; no iFood já desconta o desconto total${p.canais && p.canais.ifood && !p.canais.ifood.descontoConfirmado ? ' (hipótese, ainda não confirmado no repasse)' : ''}. Compra nova de qualquer ingrediente recalcula custo, CMV e preço ideal na hora.`}</p>
+    ${e.custoCompleto ? '' : `<p class="min">⚠ ${p.industrializado ? 'Sem margem nem preço ideal ainda: falta o preço de compra (veja acima).' : 'Sem CMV nem preço ideal ainda: falta abastecer a ficha (veja acima).'} Nenhum número foi inventado.</p>`}
   </div>`;
 }
 
@@ -3445,16 +3524,17 @@ function openFicha(id) {
   openModal(
     p.name,
     `
-    ${p.yieldQty ? `<p class="muted">Rende <b>${p.yieldQty} ${esc(p.yieldUnit)}</b>${p.portionQty ? ` · porção de <b>${p.portionQty} ${esc(p.portionUnit)}</b>` : ''}</p>` : ''}
+    ${p.industrializado ? '<p class="muted"><span class="tag">industrializado</span> Comprado pronto, sem fabricação e sem receita: só preço de compra, preço de venda, margem e preço ideal.</p>'
+      : p.yieldQty ? `<p class="muted">Rende <b>${p.yieldQty} ${esc(p.yieldUnit)}</b>${p.portionQty ? ` · porção de <b>${p.portionQty} ${esc(p.portionUnit)}</b>` : ''}</p>` : ''}
     ${p.notes ? `<p class="muted">${esc(p.notes)}</p>` : ''}
-    ${(p.faltas || []).length ? `<div class="card pad"><div class="name">⚠ Falta abastecer</div>${p.faltas.map((f) => `<div class="min">• ${esc(f)}</div>`).join('')}</div>` : (manager ? '<p><span class="tag green">✓ ficha completa</span></p>' : '')}
+    ${(p.faltas || []).length ? `<div class="card pad"><div class="name">⚠ ${p.industrializado ? 'Pendências' : 'Falta abastecer'}</div>${p.faltas.map((f) => `<div class="min">• ${esc(f)}</div>`).join('')}</div>` : (manager ? `<p><span class="tag green">✓ ${p.industrializado ? 'com preço de compra e de venda' : 'ficha completa'}</span></p>` : '')}
     ${economicsPanel(p)}
-    <p class="muted">Situação dos ingredientes hoje (pelo checklist):</p>
+    <p class="muted">${p.industrializado ? 'Item comprado pronto e embalagem:' : 'Situação dos ingredientes hoje (pelo checklist):'}</p>
     ${list}
     ${manager
       ? `<div class="btns">
-           <button type="button" class="btn primary block" data-act="produceFicha" data-id="${p.id}">📣 Mandar a produção fazer</button>
-           <button type="button" class="btn block" data-act="editFicha" data-id="${p.id}">✏️ Editar ficha</button>
+           ${p.industrializado ? '' : `<button type="button" class="btn primary block" data-act="produceFicha" data-id="${p.id}">📣 Mandar a produção fazer</button>`}
+           <button type="button" class="btn block" data-act="editFicha" data-id="${p.id}">✏️ Editar ${p.industrializado ? 'produto' : 'ficha'}</button>
          </div>`
       : ''}
     `,
@@ -3476,7 +3556,7 @@ Object.assign(ACT, {
       id: p.id, name: p.name, yieldText: p.yieldText, notes: p.notes,
       yieldQty: p.yieldQty, yieldUnit: p.yieldUnit,
       portionQty: p.portionQty, portionUnit: p.portionUnit,
-      cmvTarget: p.cmvTarget, salePrice: p.salePrice, salePriceIfood: p.salePriceIfood,
+      cmvTarget: p.cmvTarget, kind: p.kind || 'manipulado', marginTarget: p.marginTarget || 40, salePrice: p.salePrice, salePriceIfood: p.salePriceIfood,
       ingredients: p.ingredients.map((i) => ({ itemId: i.itemId, qtyNum: i.qtyNum, qtyUnit: i.qtyUnit, perPortion: i.perPortion })),
     };
     openModal(`Abastecer — ${x ? x.rotulo : p.name}`, `
@@ -3540,6 +3620,10 @@ Object.assign(ACT, {
     await loadTab();
     render();
   },
+  fichaGrupo: (el) => {
+    S.fichaGrupo = el.dataset.key;
+    render();
+  },
 
   saveProducao: async () => {
     const date = document.querySelector('#prodDate')?.value || S.prodDate;
@@ -3596,6 +3680,8 @@ Object.assign(ACT, {
       portionQty: p.portionQty,
       portionUnit: p.portionUnit,
       cmvTarget: p.cmvTarget,
+      kind: p.kind || 'manipulado',
+      marginTarget: p.marginTarget || 40,
       salePrice: p.salePrice,
       salePriceIfood: p.salePriceIfood,
       ingredients: p.ingredients.map((x) => ({ itemId: x.itemId, qtyNum: x.qtyNum, qtyUnit: x.qtyUnit, perPortion: x.perPortion })),

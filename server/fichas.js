@@ -119,6 +119,14 @@ async function loadFichas(pool, companyId) {
       // 1 sacola...). Custo por pote = receita/porções + embalagem da porção.
       const receita = ingredients.filter((x) => !x.perPortion);
       const embalagens = ingredients.filter((x) => x.perPortion);
+      // Manipulado (cozinha faz, com receita) x Industrializado (comprado
+      // pronto, sem fabricação: só compra/revenda) x Preparação (componente).
+      const kind = ['manipulado', 'industrializado', 'preparacao'].includes(p.product_kind)
+        ? p.product_kind : 'manipulado';
+      const industrializado = kind === 'industrializado';
+      const preparacao = kind === 'preparacao';
+      const marginTarget = Number(p.margin_target) > 0 && Number(p.margin_target) < 100
+        ? Number(p.margin_target) : 40;
       const custoEmbalagemPorPorcao = embalagens.length
         && embalagens.every((x) => x.cost != null && !x.semCusto)
         ? Math.round(embalagens.reduce((sum, x) => sum + x.cost, 0) * 100) / 100
@@ -140,51 +148,87 @@ async function loadFichas(pool, companyId) {
       for (const x of ingredients) {
         if (x.semQuantidade) faltas.push(x.perPortion
           ? `embalagem sem quantidade por porção: ${x.name}`
+          : industrializado ? `sem quantidade de compra: ${x.name}`
           : `ingrediente sem quantidade: ${x.name}`);
         if (x.semCusto) faltas.push(x.perPortion
           ? `embalagem sem custo (sem compra registrada): ${x.name}`
+          : industrializado ? `sem preço de compra: ${x.name}`
           : `ingrediente sem custo (sem compra nem preço de mercado): ${x.name}`);
         if (x.unidadeIncompativel) faltas.push(`unidade incompatível: ${x.name} (${x.qtyUnit} x ${x.itemUnit})`);
       }
-      if (!(Number(p.yield_qty) > 0)) faltas.push('sem rendimento da receita');
-      if (!(Number(p.portion_qty) > 0)) faltas.push('sem porção (pote)');
-      if (!(Number(p.sale_price) > 0)) faltas.push('sem preço de venda WhatsApp');
-      if (!(Number(p.sale_price_ifood) > 0)) faltas.push('sem preço de venda iFood');
+      if (industrializado && !receita.length) faltas.push('sem preço de compra: nenhum item de compra vinculado');
+      // Industrializado não tem rendimento/porção de receita; preparação não
+      // tem preço de venda. Só o manipulado cobra os quatro.
+      if (!industrializado && !(Number(p.yield_qty) > 0)) faltas.push('sem rendimento da receita');
+      if (!industrializado && !(Number(p.portion_qty) > 0)) faltas.push('sem porção (pote)');
+      if (!preparacao && !(Number(p.sale_price) > 0)) faltas.push('sem preço de venda WhatsApp');
+      if (!preparacao && !(Number(p.sale_price_ifood) > 0)) faltas.push('sem preço de venda iFood');
       // Custo confiável p/ CMV e preço ideal: todo ingrediente com quantidade e custo
       // (real ou estimativa marcada), rendimento e porção. Faltando qualquer um, o custo
       // total é só parcial conhecido e CMV/ideal ficam vazios — nada de número inventado.
       // Preço de venda faltando NÃO bloqueia: o preço ideal aparece para cadastrar.
-      const custoConfiavel = ingredients.length > 0
+      const componentesOk = ingredients.length > 0
         && ingredients.every((x) => !x.semQuantidade && !x.semCusto && !x.unidadeIncompativel && x.cost != null)
-        && Number(p.yield_qty) > 0 && Number(p.portion_qty) > 0
-        && econ.costPerPortion != null
         && (embalagens.length === 0 || custoEmbalagemPorPorcao != null);
-      // Custo final por pote já com a embalagem; CMV/ideal/margem recalculam dele
-      const custoFinalPorPorcao = custoConfiavel
-        ? Math.round((econ.costPerPortion + (custoEmbalagemPorPorcao || 0)) * 100) / 100
-        : null;
+      // Industrializado: custo da unidade = preço de compra do item pronto
+      // (+ embalagem de expedição, ex.: sacolinha). Sem rendimento/porção.
+      const custoCompra = receita.length
+        && receita.every((x) => x.cost != null && !x.semCusto && !x.semQuantidade && !x.unidadeIncompativel)
+        ? Math.round(receita.reduce((sum, x) => sum + x.cost, 0) * 100) / 100 : null;
+      const custoConfiavel = industrializado
+        ? componentesOk && receita.length > 0 && custoCompra != null
+        : componentesOk && Number(p.yield_qty) > 0 && Number(p.portion_qty) > 0
+          && econ.costPerPortion != null;
+      // Custo final por pote/unidade já com a embalagem; CMV/ideal/margem recalculam dele
+      const custoFinalPorPorcao = !custoConfiavel ? null
+        : industrializado
+          ? Math.round((custoCompra + (custoEmbalagemPorPorcao || 0)) * 100) / 100
+          : Math.round((econ.costPerPortion + (custoEmbalagemPorPorcao || 0)) * 100) / 100;
+      // Meta de custo equivalente: manipulado usa o CMV alvo; industrializado
+      // usa a margem alvo sobre o líquido (custo alvo = 100 − margem alvo).
+      const metaCusto = industrializado ? 100 - marginTarget : Number(p.cmv_target || 30);
       const economics = custoConfiavel
         ? {
           ...econ, custoCompleto: true, costPerPortion: custoFinalPorPorcao,
-          custoReceitaPorPorcao: econ.costPerPortion,
-          suggestedPrice: Math.round((custoFinalPorPorcao / (Number(p.cmv_target || 30) / 100)) * 100) / 100,
-          precoIdeal: Math.round((custoFinalPorPorcao / (Number(p.cmv_target || 30) / 100)) * 100) / 100,
-          cmvNow: Number(p.sale_price) > 0
+          // Industrializado: "total" é o preço de compra da unidade pronta,
+          // nunca custo de receita; sem compra, fica null (nunca R$ 0,00).
+          total: industrializado ? custoCompra : econ.total,
+          custoCompra: industrializado ? custoCompra : null,
+          custoReceitaPorPorcao: industrializado ? null : econ.costPerPortion,
+          marginTarget: industrializado ? marginTarget : null,
+          suggestedPrice: preparacao ? null
+            : Math.round((custoFinalPorPorcao / (metaCusto / 100)) * 100) / 100,
+          precoIdeal: preparacao ? null
+            : Math.round((custoFinalPorPorcao / (metaCusto / 100)) * 100) / 100,
+          cmvNow: !preparacao && Number(p.sale_price) > 0
             ? Math.round((custoFinalPorPorcao / Number(p.sale_price)) * 1000) / 10 : null,
-          marginNow: Number(p.sale_price) > 0
+          marginNow: !preparacao && Number(p.sale_price) > 0
             ? Math.round((Number(p.sale_price) - custoFinalPorPorcao) * 100) / 100 : null,
-          status: Number(p.sale_price) > 0
-            ? ((custoFinalPorPorcao / Number(p.sale_price)) * 100 <= Number(p.cmv_target || 30) ? 'bom'
-              : (custoFinalPorPorcao / Number(p.sale_price)) * 100 <= Number(p.cmv_target || 30) + 10 ? 'atenção' : 'alto')
-            : 'sem preço',
+          marginPctNow: !preparacao && Number(p.sale_price) > 0
+            ? Math.round(((Number(p.sale_price) - custoFinalPorPorcao) / Number(p.sale_price)) * 1000) / 10 : null,
+          status: preparacao ? 'preparação'
+            : Number(p.sale_price) > 0
+              ? ((custoFinalPorPorcao / Number(p.sale_price)) * 100 <= metaCusto ? 'bom'
+                : (custoFinalPorPorcao / Number(p.sale_price)) * 100 <= metaCusto + 10 ? 'atenção' : 'alto')
+              : 'sem preço',
         }
         : {
           ...econ, custoCompleto: false, costPerPortion: null, suggestedPrice: null,
-          precoIdeal: null, cmvNow: null, marginNow: null, status: 'incompleta',
+          total: industrializado ? custoCompra : econ.total,
+          custoCompra: industrializado ? custoCompra : null,
+          marginTarget: industrializado ? marginTarget : null,
+          precoIdeal: null, cmvNow: null, marginNow: null, marginPctNow: null,
+          status: industrializado ? 'sem preço de compra' : 'incompleta',
         };
       return {
         id: p.id,
         name: p.name,
+        kind,
+        productKind: kind,
+        tipo: kind,
+        industrializado,
+        preparacao,
+        marginTarget: industrializado ? marginTarget : null,
         completa: faltas.length === 0,
         faltas,
         temEstimativa: ingredients.some((x) => x.custoEstimado),
@@ -213,12 +257,12 @@ async function loadFichas(pool, companyId) {
         canais: {
           whatsapp: channelEconomics({
             costPerPortion: custoFinalPorPorcao,
-            price: Number(p.sale_price || 0), discountPct: 0, cmvTarget: Number(p.cmv_target || 30),
+            price: Number(p.sale_price || 0), discountPct: 0, cmvTarget: metaCusto,
           }),
           ifood: {
             ...channelEconomics({
               costPerPortion: custoFinalPorPorcao,
-              price: Number(p.sale_price_ifood || 0), discountPct: ifoodDescontoPct, cmvTarget: Number(p.cmv_target || 30),
+              price: Number(p.sale_price_ifood || 0), discountPct: ifoodDescontoPct, cmvTarget: metaCusto,
             }),
             descontoConfirmado: ifoodDescontoConfirmado,
           },
@@ -256,9 +300,20 @@ async function loadFichas(pool, companyId) {
     units: UNITS,
     painelCmv: { ifoodDescontoPct, ifoodDescontoConfirmado },
     resumo: {
-      fichas: montados.length,
-      fichasCompletas: montados.filter((x) => x.completa).length,
-      fichasIncompletas: montados.filter((x) => !x.completa).length,
+      // Contadores separados por tipo: nenhum produto some nem duplica entre
+      // as visões (manipulados + industrializados + preparações = total).
+      totalProdutos: montados.length,
+      manipulados: montados.filter((x) => x.kind === 'manipulado').length,
+      industrializados: montados.filter((x) => x.kind === 'industrializado').length,
+      preparacoes: montados.filter((x) => x.kind === 'preparacao').length,
+      industrializadosSemPrecoCompra: montados.filter((x) => x.industrializado && !x.custoConfiavel).length,
+      semPrecoDireto: montados.filter((x) => !x.preparacao && !(x.salePrice > 0)).length,
+      semPrecoIfood: montados.filter((x) => !x.preparacao && !(x.salePriceIfood > 0)).length,
+      semCusto: montados.filter((x) => !x.custoConfiavel).length,
+      // "Fichas" = manipulados (os que têm receita); industrializado não é ficha incompleta.
+      fichas: montados.filter((x) => x.kind === 'manipulado').length,
+      fichasCompletas: montados.filter((x) => x.kind === 'manipulado' && x.completa).length,
+      fichasIncompletas: montados.filter((x) => x.kind === 'manipulado' && !x.completa).length,
       itensComCusto: itens.filter((x) => x.cost > 0).length,
       itensComCustoEstimado: itens.filter((x) => x.custoEstimado).length,
       itensTotal: itens.length,
@@ -331,8 +386,18 @@ async function validateFicha(pool, companyId, body) {
   if (cmvTarget == null || cmvTarget <= 0) throw httpError(400, 'CMV alvo inválido (use um número entre 1 e 100)');
   const salePrice = cleanNumber(body.salePrice ?? 0) ?? 0;
   const salePriceIfood = cleanNumber(body.salePriceIfood ?? 0) ?? 0;
+  // Classificação explícita e editável; ausência = manipulado (comportamento antigo)
+  const kindRaw = String(body.kind || body.productKind || body.tipo || 'manipulado').trim().toLowerCase();
+  const kind = { manipulado: 'manipulado', industrializado: 'industrializado', revenda: 'industrializado',
+    preparacao: 'preparacao', 'preparação': 'preparacao' }[kindRaw];
+  if (!kind) throw httpError(400, 'Tipo de produto inválido (manipulado, industrializado ou preparação)');
+  const marginTarget = cleanNumber(
+    body.marginTarget == null || body.marginTarget === '' ? 40 : body.marginTarget, 99);
+  if (marginTarget == null || marginTarget <= 0) throw httpError(400, 'Margem alvo inválida (use um número entre 1 e 99)');
   return {
     name,
+    kind,
+    marginTarget,
     yieldText,
     notes,
     ingredients,
@@ -386,9 +451,9 @@ async function createFicha(pool, companyId, body) {
   try {
     await client.query('BEGIN');
     await client.query(
-      `INSERT INTO products (id, company_id, name, yield_text, notes, yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price, sale_price_ifood)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [id, companyId, v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, v.salePriceIfood]
+      `INSERT INTO products (id, company_id, name, yield_text, notes, yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price, sale_price_ifood, product_kind, margin_target)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+      [id, companyId, v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, v.salePriceIfood, v.kind, v.marginTarget]
     );
     await saveIngredients(client, id, v.ingredients);
     const precosAlterados = await applyIngredientPrices(client, companyId, v.ingredients);
@@ -410,9 +475,10 @@ async function updateFicha(pool, companyId, id, body) {
     await client.query('BEGIN');
     const { rowCount } = await client.query(
       `UPDATE products SET name = $1, yield_text = $2, notes = $3, yield_qty = $4, yield_unit = $5,
-              portion_qty = $6, portion_unit = $7, cmv_target = $8, sale_price = $9, sale_price_ifood = $12
+              portion_qty = $6, portion_unit = $7, cmv_target = $8, sale_price = $9, sale_price_ifood = $12,
+              product_kind = $13, margin_target = $14
         WHERE id = $10 AND company_id = $11`,
-      [v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, id, companyId, v.salePriceIfood]
+      [v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, id, companyId, v.salePriceIfood, v.kind, v.marginTarget]
     );
     if (!rowCount) throw httpError(404, 'Ficha não encontrada');
     await client.query('DELETE FROM product_ingredients WHERE product_id = $1', [id]);
@@ -451,6 +517,8 @@ async function mergeFichaIngredients(pool, companyId, id, body) {
     portionQty: body.portionQty ?? Number(atual.portion_qty || 0),
     portionUnit: body.portionUnit ?? atual.portion_unit,
     cmvTarget: body.cmvTarget ?? Number(atual.cmv_target || 30),
+    kind: body.kind ?? body.productKind ?? body.tipo ?? atual.product_kind ?? 'manipulado',
+    marginTarget: body.marginTarget ?? Number(atual.margin_target || 40),
     salePrice: body.salePrice ?? Number(atual.sale_price || 0),
     salePriceIfood: body.salePriceIfood ?? Number(atual.sale_price_ifood || 0),
     ingredients: [...byItem.values()],
@@ -671,6 +739,9 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
       req.user.companyId,
     ]);
     if (!prod[0]) throw httpError(404, 'Ficha não encontrada');
+    if (prod[0].product_kind === 'industrializado') {
+      throw httpError(400, 'Produto industrializado é comprado pronto: não vai para a produção');
+    }
     const { rows: ings } = await pool.query(
       `SELECT pi.quantity, pi.qty_num, pi.qty_unit, i.name FROM product_ingredients pi JOIN items i ON i.id = pi.item_id
         WHERE pi.product_id = $1 ORDER BY pi.sort_order`,

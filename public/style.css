@@ -904,3 +904,19 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .util-bar.alert { background: #dc2626; }
 .util-bar-val { font-size: .78rem; font-weight: 700; }
 .util-bar-label { font-size: .72rem; color: var(--muted, #666); white-space: nowrap; }
+
+/* Desconto total do iFood compacto (24/12/2026): fonte menor e mais fina,
+   campo do percentual estreito, sem destaque exagerado. */
+.ifood-desconto { padding: 8px 12px; margin: 8px 0; font-size: .82rem; font-weight: 400; line-height: 1.35; }
+.ifood-desconto-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; }
+.ifood-desconto-linha b { font-weight: 600; }
+.ifood-desconto-form { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.ifood-desconto-form input[type="number"] {
+  width: 52px; min-height: 30px; padding: 3px 6px; font: inherit; font-size: .82rem; font-weight: 400;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); box-sizing: border-box;
+}
+.ifood-desconto-form label { display: inline-flex; align-items: center; gap: 4px; font-size: .8rem; font-weight: 400; margin: 0; cursor: pointer; }
+.ifood-desconto-form input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary); margin: 0; }
+.ifood-desconto-salvar { min-height: 30px; padding: 3px 10px; font-size: .8rem; font-weight: 500; border-radius: 8px; }
+.ifood-desconto-nota { color: var(--muted); font-size: .76rem; font-weight: 400; margin-top: 2px; }
+.ficha-grupos { margin: 6px 0 2px; }

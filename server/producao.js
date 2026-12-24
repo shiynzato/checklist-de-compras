@@ -93,7 +93,9 @@ async function loadProduction(pool, companyId, date, { withCosts = false, withUs
     [companyId, date]
   );
   const { rows: products } = await pool.query(
-    'SELECT id, name, yield_text FROM products WHERE company_id = $1 AND active ORDER BY name',
+    `SELECT id, name, yield_text FROM products
+      WHERE company_id = $1 AND active AND COALESCE(product_kind, 'manipulado') <> 'industrializado'
+      ORDER BY name`,
     [companyId]
   );
   const plan = plans[0] || null;
@@ -177,12 +179,15 @@ async function upsertProduction(pool, { companyId, actorId, body }) {
     const resolved = [];
     for (const w of wanted) {
       const { rows } = await client.query(
-        `SELECT id, name FROM products
+        `SELECT id, name, product_kind FROM products
           WHERE company_id = $1 AND active AND (id = $2 OR lower(name) = lower($2))`,
         [companyId, w.ref]
       );
       if (!rows[0]) throw httpError(404, `Ficha não encontrada: ${w.ref}`);
       if (rows.length > 1) throw httpError(400, `Mais de uma ficha com esse nome: ${w.ref}`);
+      if (rows[0].product_kind === 'industrializado') {
+        throw httpError(400, `Produto industrializado é comprado pronto e não entra na produção: ${rows[0].name}`);
+      }
       resolved.push({ productId: rows[0].id, name: rows[0].name, quantity: w.quantity });
     }
     const { rows: existing } = await client.query(

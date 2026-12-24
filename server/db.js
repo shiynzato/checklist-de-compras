@@ -468,6 +468,29 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS market_price_updated_at TIMESTAMPT
 -- Preço médio de mercado (ESTIMATIVA) para ingrediente ainda sem compra registrada.
 -- Vale como custo provisório na ficha/painel, sempre marcado como estimativa, e é
 -- substituído (limpo) quando a compra real entra. Quem lança é o Muse, com fonte e data.
+-- Manipulado x Industrializado x Preparação (24/12/2026, regra do Elvis):
+-- produto comprado pronto (água, Coca, bebida, pururuca) não tem fabricação
+-- nem receita; fica em visão separada, só com preço de compra, preço de
+-- venda, margem e preço ideal por canal. A classificação é explícita no
+-- registro (product_kind) e editável na ficha; o backfill abaixo só marca
+-- os conhecidos e só onde ainda está vazio — escolha manual nunca é desfeita.
+-- margin_target é a margem alvo (%) do industrializado sobre o líquido.
+ALTER TABLE products ADD COLUMN IF NOT EXISTS product_kind TEXT NOT NULL DEFAULT '';
+ALTER TABLE products ADD COLUMN IF NOT EXISTS margin_target NUMERIC(6,2) NOT NULL DEFAULT 40;
+UPDATE products SET product_kind = 'industrializado'
+ WHERE product_kind = '' AND lower(name) IN (
+   'coca-cola lata 350 ml','coca-cola zero lata 350 ml','fanta lata 350 ml',
+   'sprite zero lata 350 ml','schweppes lata 350 ml',
+   'água mineral crystal 500 ml','água mineral com gás crystal 500 ml',
+   'monster 473 ml','refrigerante pet 2 l (fanta/sprite/kuat)',
+   'suco prat''s 900 ml','pururuca tradicional','pururuca limão',
+   'refrigerante 2l','refrigerante lata','água mineral 500ml','água mineral 500 ml',
+   'monster','suco prats','suco prat''s','pururuca'
+ );
+UPDATE products SET product_kind = 'preparacao'
+ WHERE product_kind = '' AND (lower(name) LIKE 'preparação%' OR lower(name) LIKE 'preparacao%');
+UPDATE products SET product_kind = 'manipulado' WHERE product_kind = '';
+
 ALTER TABLE items ADD COLUMN IF NOT EXISTS market_cost NUMERIC(12,4) NOT NULL DEFAULT 0;
 ALTER TABLE items ADD COLUMN IF NOT EXISTS market_cost_source TEXT NOT NULL DEFAULT '';
 ALTER TABLE items ADD COLUMN IF NOT EXISTS market_cost_updated_at TIMESTAMPTZ;
