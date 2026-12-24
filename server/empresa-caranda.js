@@ -218,7 +218,7 @@ async function copyCatalog(client, sourceCompanyId, targetCompanyId, { mirror = 
       await client.query(
         `INSERT INTO product_ingredients (id, product_id, item_id, quantity, sort_order, qty_num, qty_unit)
          VALUES ($1,$2,$3,'',$4,0,'')
-         ON CONFLICT (product_id, item_id) DO NOTHING`,
+         ON CONFLICT DO NOTHING`,
         [newId(), productId, targetItemId, order++]
       );
       ingredientsInserted += 1;

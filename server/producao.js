@@ -29,29 +29,50 @@ const fmtQty = (v) => {
 // cruza com o estoque. Função pura (testável): recebe linhas já lidas do banco.
 function explodeNeeds(planItems, ingredientRows) {
   const qtyByProduct = new Map(planItems.map((p) => [p.productId, Number(p.quantity)]));
-  const byItem = new Map();
+  const byProduct = new Map();
   for (const r of ingredientRows) {
-    const planned = qtyByProduct.get(r.product_id);
-    if (!planned) continue;
+    if (!byProduct.has(r.product_id)) byProduct.set(r.product_id, []);
+    byProduct.get(r.product_id).push(r);
+  }
+  // Expande produto -> preparação -> insumo: quantidade da preparação por
+  // porção / rendimento do lote x ingredientes do lote. Ciclo é cortado.
+  const itemRows = [];
+  const expand = (productId, factor, productName, stack) => {
+    if (stack.includes(productId)) return;
+    for (const r of byProduct.get(productId) || []) {
+      if (r.sub_product_id) {
+        const yieldQty = Number(r.sub_yield_qty || 0);
+        const converted = Number(r.qty_num) > 0 && yieldQty > 0
+          ? convert(Number(r.qty_num), r.qty_unit, r.sub_yield_unit) : null;
+        if (converted == null) {
+          itemRows.push({ ...r, item_id: `sub:${r.sub_product_id}`, item_name: r.sub_name || 'Preparação',
+            item_unit: r.sub_yield_unit || '', qty_num: 0, qty_unit: '', product_name: productName, _factor: factor });
+        } else {
+          expand(r.sub_product_id, factor * (converted / yieldQty), productName, [...stack, productId]);
+        }
+      } else if (r.item_id) {
+        itemRows.push({ ...r, product_name: productName, _factor: factor });
+      }
+    }
+  };
+  for (const [productId, planned] of qtyByProduct) {
+    const nome = (planItems.find((x) => x.productId === productId) || {}).name || '';
+    expand(productId, planned, nome, []);
+  }
+  const byItem = new Map();
+  for (const r of itemRows) {
     let entry = byItem.get(r.item_id);
     if (!entry) {
       entry = {
-        itemId: r.item_id,
-        name: r.item_name,
-        sector: r.sector,
-        unit: r.item_unit,
-        stock: Number(r.stock_qty || 0),
-        stockMin: Number(r.stock_min || 0),
-        itemCost: Number(r.item_cost || 0),
-        need: 0,
-        semQuantidade: false,
-        usadosEm: [],
+        itemId: r.item_id, name: r.item_name, sector: r.sector, unit: r.item_unit,
+        stock: Number(r.stock_qty || 0), stockMin: Number(r.stock_min || 0),
+        itemCost: Number(r.item_cost || 0), need: 0, semQuantidade: false, usadosEm: [],
       };
       byItem.set(r.item_id, entry);
     }
     entry.usadosEm.push(r.product_name);
     const perUnit = Number(r.qty_num || 0);
-    const converted = perUnit > 0 ? convert(perUnit * planned, r.qty_unit, r.item_unit) : null;
+    const converted = perUnit > 0 ? convert(perUnit * r._factor, r.qty_unit, r.item_unit) : null;
     if (converted == null) entry.semQuantidade = true;
     else entry.need += converted;
   }
@@ -61,22 +82,11 @@ function explodeNeeds(planItems, ingredientRows) {
     const balanceAfter = round3(e.stock - need);
     const belowMin = e.stockMin > 0 && balanceAfter < e.stockMin;
     const status = e.semQuantidade && need === 0 ? 'sem_quantidade'
-      : missing > 0 ? 'falta'
-      : belowMin ? 'abaixo_minimo'
-      : 'tem';
+      : missing > 0 ? 'falta' : belowMin ? 'abaixo_minimo' : 'tem';
     return {
-      itemId: e.itemId,
-      name: e.name,
-      sector: e.sector,
-      unit: e.unit,
-      need,
-      stock: round3(e.stock),
-      stockMin: round3(e.stockMin),
-      missing,
-      balanceAfter,
-      belowMin,
-      status,
-      semQuantidade: e.semQuantidade,
+      itemId: e.itemId, name: e.name, sector: e.sector, unit: e.unit, need,
+      stock: round3(e.stock), stockMin: round3(e.stockMin), missing, balanceAfter,
+      belowMin, status, semQuantidade: e.semQuantidade,
       usadosEm: [...new Set(e.usadosEm)],
       needCost: round2(need * e.itemCost),
       missingCost: missing == null ? null : round2(missing * e.itemCost),
@@ -110,14 +120,16 @@ async function loadProduction(pool, companyId, date, { withCosts = false, withUs
     );
     items = rows.map((r) => ({ productId: r.product_id, name: r.name, quantity: Number(r.quantity) }));
     const { rows: ings } = await pool.query(
-      `SELECT pi.product_id, pi.item_id, pi.qty_num, pi.qty_unit, p.name AS product_name,
-              i.name AS item_name, i.sector, i.unit AS item_unit, i.cost AS item_cost,
-              i.stock_qty, i.stock_min
+      `SELECT pi.product_id, pi.item_id, pi.sub_product_id, pi.qty_num, pi.qty_unit,
+              p.name AS product_name, i.name AS item_name, i.sector, i.unit AS item_unit,
+              i.cost AS item_cost, i.stock_qty, i.stock_min,
+              sp.name AS sub_name, sp.yield_qty AS sub_yield_qty, sp.yield_unit AS sub_yield_unit
          FROM product_ingredients pi
          JOIN products p ON p.id = pi.product_id
-         JOIN items i ON i.id = pi.item_id
-        WHERE p.company_id = $1 AND pi.product_id = ANY($2::text[]) AND NOT pi.per_portion`,
-      [companyId, items.map((i) => i.productId)]
+         LEFT JOIN items i ON i.id = pi.item_id
+         LEFT JOIN products sp ON sp.id = pi.sub_product_id
+        WHERE p.company_id = $1 AND NOT pi.per_portion`,
+      [companyId]
     );
     needs = explodeNeeds(items, ings);
     if (!withCosts) needs = needs.map(({ needCost, missingCost, ...n }) => n);

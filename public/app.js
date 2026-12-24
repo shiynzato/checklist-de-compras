@@ -2895,6 +2895,18 @@ function fichaSeg() {
 // preço ideal na meta e margem — WhatsApp (direto) x iFood (líquido do desconto).
 // Compra nova de insumo recalcula tudo na hora; estimativa de mercado fica laranja;
 // ficha sem custo confiável mostra — e o que falta, sem número inventado.
+function refProvisoriaHtml(ref) {
+  if (!ref) return '';
+  const faixa = ref.menor != null && ref.maior != null
+    ? ` · faixa ${money(ref.menor)}–${money(ref.maior)}` : '';
+  const n = ref.n != null ? ` · n=${ref.n}` : '';
+  const data = ref.observadoEm ? ` · ${fmtDate(ref.observadoEm)}` : '';
+  return `<span class="estimativa">${money(ref.preco)}</span><br><span class="tag estimativa">provisório — média/referência de mercado, confirmar preço nosso</span><br><span class="min">${esc(ref.fonte || '')}${n}${faixa}${data}</span>`;
+}
+function seloProvisorio(p) {
+  if (!p) return '';
+  return `${p.receitaEstimada ? ' <span class="tag estimativa">receita estimada — provisória</span>' : ''}${p.temEstimativa ? ' <span class="tag estimativa">custo estimado</span>' : ''}`;
+}
 function cmvComparativo(p) {
   const w = p.canais && p.canais.whatsapp;
   const i = p.canais && p.canais.ifood;
@@ -2905,7 +2917,7 @@ function cmvComparativo(p) {
   const cmvCel = (c) => {
     if (!c || c.cmvPct == null) return '—';
     const cls = c.situacao === 'bom' ? 'green' : c.situacao === 'atenção' ? 'orange' : c.situacao === 'alto' ? 'red' : '';
-    return `<span class="tag ${cls}${p.temEstimativa ? ' estimativa' : ''}">${pct(c.cmvPct)}</span>`;
+    return `<span class="tag ${cls}${p.temEstimativa ? ' estimativa' : ''}">${pct(c.cmvPct)}${c.cmvProvisorio ? ' provisório' : ''}</span>`;
   };
   const difCel = (c) => {
     if (!c || c.diferencaParaIdeal == null) return '—';
@@ -2919,7 +2931,7 @@ function cmvComparativo(p) {
   return `<div class="cmv-table">
     <div class="cmv-head">Resultado por ${p.industrializado ? 'unidade' : 'pote'}</div><div class="cmv-head">WhatsApp</div>
     <div class="cmv-head">iFood${i && !i.descontoConfirmado ? ' <span class="tag orange">hipótese</span>' : ''}</div>
-    ${linha('Preço de venda', (c) => (c && c.preco ? money(c.preco) : '—'), (c) => (c && c.preco ? money(c.preco) : '—'))}
+    ${linha('Preço de venda', (c) => (c && c.precoReferenciaProvisorio ? refProvisoriaHtml(c.precoReferenciaProvisorio) : c && c.preco ? money(c.preco) : '—'), (c) => (c && c.precoReferenciaProvisorio ? refProvisoriaHtml(c.precoReferenciaProvisorio) : c && c.preco ? money(c.preco) : '—'))}
     ${linha('Receita líquida', (c) => val(c && c.receitaLiquida), (c) => (c && c.receitaLiquida != null ? `${money(c.receitaLiquida)}<br><span class="min">−${String(c.descontoPct).replace('.', ',')}%${c.descontoConfirmado ? '' : ' (hipótese)'}</span>` : '—'))}
     ${linha(p.industrializado ? 'Custo da unidade' : 'Custo da ficha', (c) => (c && c.custo != null ? est(money(c.custo)) : '—'), (c) => (c && c.custo != null ? est(money(c.custo)) : '—'))}
     ${linha(p.industrializado ? `Custo sobre o líquido (alvo ${100 - (p.marginTarget || 40)}%)` : `CMV atual (meta ${meta}%)`, cmvCel, cmvCel)}
@@ -2985,8 +2997,8 @@ function viewPainelCmv() {
         const ideal = c && c.precoIdeal != null ? c.precoIdeal : null;
         const mercado = p.mercado ? p.mercado[mercadoKey] : null;
         return `<div class="lp-row" data-act="openFicha" data-id="${p.id}" title="Abrir ficha">
-          <div class="lp-nome">${esc(p.name)}${p.industrializado ? ' <span class="tag">industrializado</span>' : ''}${p.completa ? '' : ` <span class="tag orange">${p.industrializado ? 'sem preço de compra' : 'incompleta'}</span>`}${p.temEstimativa ? ' <span class="tag estimativa">custo estimado</span>' : ''}${c && c.margemPct != null && p.industrializado ? `<br><span class="min">margem ${pct1(c.margemPct)} (alvo ${p.marginTarget}%) · compra ${p.economics && p.economics.custoCompra != null ? money(p.economics.custoCompra) : '—'}</span>` : c && c.cmvPct != null ? `<br><span class="min">CMV ${pct1(c.cmvPct)} (meta ${p.cmvTarget}%)</span>` : `<br><span class="min">${p.industrializado ? 'sem margem — falta' : 'sem CMV — falta'}: ${p.faltas.map(esc).join(' · ')}</span>`}</div>
-          <div>${atual ? money(atual) : '<span class="min">a confirmar</span>'}</div>
+          <div class="lp-nome">${esc(p.name)}${p.industrializado ? ' <span class="tag">industrializado</span>' : ''}${p.completa ? '' : ` <span class="tag orange">${p.industrializado ? 'sem preço de compra' : 'incompleta'}</span>`}${seloProvisorio(p)}${c && c.margemPct != null && p.industrializado ? `<br><span class="min">margem ${pct1(c.margemPct)} (alvo ${p.marginTarget}%) · compra ${p.economics && p.economics.custoCompra != null ? money(p.economics.custoCompra) : '—'}</span>` : c && c.cmvPct != null ? `<br><span class="min">CMV ${pct1(c.cmvPct)} (meta ${p.cmvTarget}%)</span>` : `<br><span class="min">${p.industrializado ? 'sem margem — falta' : 'sem CMV — falta'}: ${p.faltas.map(esc).join(' · ')}</span>`}</div>
+          <div>${atual ? money(atual) : c && c.precoReferenciaProvisorio ? refProvisoriaHtml(c.precoReferenciaProvisorio) : '<span class="min">a confirmar — aguardando busca</span>'}</div>
           <div>${ideal != null ? `<span class="cmv-ideal">${money(ideal)}</span>` : '<span class="min">—</span>'}</div>
           <div>${margemMercado(atual, mercado)}${mercado && p.mercado.fonte ? `<br><span class="min">${esc(p.mercado.fonte)}</span>` : ''}</div>
           <div>${abaixoAcima(atual, mercado)}</div>
@@ -3015,11 +3027,11 @@ function viewPainelCmv() {
         : m.diferencaPct == null ? '<span class="min">sem preço atual</span>'
         : `${m.diferencaPct <= 0 ? '▼' : '▲'} ${pct1(Math.abs(m.diferencaPct))} ${m.diferencaPct <= 0 ? 'abaixo' : 'acima'} da média<br><span class="min">${esc(m.posicaoTexto || '')}</span>`;
       return `<div class="soba-linha" data-act="openFicha" data-id="${p.id}" title="Abrir ficha">
-        <div class="soba-sabor">${esc(l.sabor)}<br><span class="min">${esc(p.name)}${p.completa ? '' : ' · incompleta'}${p.temEstimativa ? ' · custo estimado' : ''}</span></div>
+        <div class="soba-sabor">${esc(l.sabor)}<br><span class="min">${esc(p.name)}${p.completa ? '' : ' · incompleta'}${p.receitaEstimada ? ' · receita estimada (provisória)' : ''}${p.temEstimativa ? ' · custo estimado' : ''}${p.faltas && p.faltas.length ? `<br><span class="min">${p.faltas.map(esc).join(' · ')}</span>` : ''}</span></div>
         ${cel('Custo', val(p.economics && p.economics.costPerPortion))}
-        ${cel('Atual iFood', c && c.preco ? money(c.preco) : 'a confirmar')}
+        ${cel('Atual iFood', c && c.precoReferenciaProvisorio ? refProvisoriaHtml(c.precoReferenciaProvisorio) : c && c.preco ? money(c.preco) : 'a confirmar — aguardando busca')}
         ${cel('Ideal iFood', c && c.precoIdeal != null ? money(c.precoIdeal) : '—')}
-        ${cel('CMV iFood', c && c.cmvPct != null ? pct1(c.cmvPct) : '—')}
+        ${cel('CMV iFood', c && c.cmvPct != null ? pct1(c.cmvPct) + (c.cmvProvisorio ? ' provisório' : '') : '—')}
         ${cel('Mercado médio', m.aguardandoBusca ? '<span class="tag orange">aguardando busca</span>' : money(m.media))}
         ${cel('Menor – maior', m.aguardandoBusca ? 'aguardando busca' : `${money(m.menor)} – ${money(m.maior)}`)}
         <div class="soba-cel"><span>Onde estamos</span><b>${onde}</b></div>
@@ -3031,11 +3043,11 @@ function viewPainelCmv() {
       if (!p) return '';
       const c = p.canais && p.canais.whatsapp;
       return `<div class="soba-linha soba-linha-direto" data-act="openFicha" data-id="${p.id}" title="Abrir ficha">
-        <div class="soba-sabor">${esc(l.sabor)}<br><span class="min">${esc(p.name)}</span></div>
+        <div class="soba-sabor">${esc(l.sabor)}<br><span class="min">${esc(p.name)}${p.completa ? '' : ' · incompleta'}${p.receitaEstimada ? ' · receita estimada (provisória)' : ''}</span></div>
         ${cel('Custo', val(p.economics && p.economics.costPerPortion))}
-        ${cel('Atual direto', c && c.preco ? money(c.preco) : 'a confirmar')}
+        ${cel('Atual direto', c && c.precoReferenciaProvisorio ? refProvisoriaHtml(c.precoReferenciaProvisorio) : c && c.preco ? money(c.preco) : 'a confirmar — aguardando busca')}
         ${cel('Ideal direto', c && c.precoIdeal != null ? money(c.precoIdeal) : '—')}
-        ${cel('CMV direto', c && c.cmvPct != null ? pct1(c.cmvPct) : '—')}
+        ${cel('CMV direto', c && c.cmvPct != null ? pct1(c.cmvPct) + (c.cmvProvisorio ? ' provisório' : '') : '—')}
       </div>`;
     };
     const gruposHtml = (linhaFn) => piloto.grupos.map((g) => `
@@ -3049,7 +3061,7 @@ function viewPainelCmv() {
   ${gruposHtml(linhaIfood)}
   <h4 class="pad-top">Sobá direto (WhatsApp, Anota Aí e Saipos) — sem mercado</h4>
   ${gruposHtml(linhaDireto)}
-  ${(piloto.bonus || []).map((b) => `<p class="muted"><b>${esc(b.nome)}</b> — bônus/opcional sem preço extra para o cliente (preço definido R$ 0,00), fora dos sabores. Quantidade extra de omelete: P ${String(b.quantidades.P).replace('.', ',')} ${esc(b.quantidades.unidade)} · M ${String(b.quantidades.M).replace('.', ',')} ${esc(b.quantidades.unidade)} · G ${String(b.quantidades.G).replace('.', ',')} ${esc(b.quantidades.unidade)}. <span class="tag orange">${esc(b.pendencia)}</span></p>`).join('')}`;
+  ${(piloto.bonus || []).map((b) => `<p class="muted"><b>${esc(b.nome)}</b> — bônus/opcional sem preço extra para o cliente (preço definido R$ 0,00), fora dos sabores. Quantidade extra de omelete: P ${String(b.quantidades.P).replace('.', ',')} ${esc(b.quantidades.unidade)} · M ${String(b.quantidades.M).replace('.', ',')} ${esc(b.quantidades.unidade)} · G ${String(b.quantidades.G).replace('.', ',')} ${esc(b.quantidades.unidade)}. ${b.custoAdicional ? `Custo adicional do omelete: P ${money(b.custoAdicional.P)} · M ${money(b.custoAdicional.M)} · G ${money(b.custoAdicional.G)}${b.custoAdicionalProvisorio ? ' <span class="tag estimativa">provisório (ovo em referência antiga)</span>' : ''}` : `<span class="tag orange">${esc(b.pendencia || '')}</span>`}</p>`).join('')}`;
   })();
   const manipulados = d.products.filter((x) => !x.industrializado && !x.preparacao);
   const industrializados = d.products.filter((x) => x.industrializado);
@@ -3075,11 +3087,11 @@ function viewPainelCmv() {
   <div class="card soba-card">${g.linhas.map((l) => { const p = d.products.find((x) => x.id === l.productId); if (!p) return '';
     const dir = p.canais && p.canais.whatsapp; const ifd = p.canais && p.canais.ifood;
     return `<div class="soba-linha soba-linha-direto" data-act="openFicha" data-id="${p.id}" title="Abrir ficha">
-      <div class="soba-sabor">${esc(p.name)}<br><span class="min">tamanho ${esc(l.tamanho)}${p.completa ? '' : ' · incompleta'}</span></div>
+      <div class="soba-sabor">${esc(p.name)}<br><span class="min">tamanho ${esc(l.tamanho)}${p.completa ? '' : ' · incompleta'}${p.receitaEstimada ? ' · receita estimada (provisória)' : ''}${p.faltas && p.faltas.length ? `<br>${p.faltas.map(esc).join(' · ')}` : ''}</span></div>
       <div class="soba-cel"><span>Custo</span><b>${p.economics && p.economics.costPerPortion != null ? money(p.economics.costPerPortion) : '—'}</b></div>
-      <div class="soba-cel"><span>Atual direto</span><b>${dir && dir.preco ? money(dir.preco) : 'a confirmar'}</b></div>
+      <div class="soba-cel"><span>Atual direto</span><b>${dir && dir.precoReferenciaProvisorio ? refProvisoriaHtml(dir.precoReferenciaProvisorio) : dir && dir.preco ? money(dir.preco) : 'a confirmar — aguardando busca'}</b></div>
       <div class="soba-cel"><span>Ideal direto</span><b>${dir && dir.precoIdeal != null ? money(dir.precoIdeal) : '—'}</b></div>
-      <div class="soba-cel"><span>Atual iFood</span><b>${ifd && ifd.preco ? money(ifd.preco) : 'a confirmar'}</b></div>
+      <div class="soba-cel"><span>Atual iFood</span><b>${ifd && ifd.precoReferenciaProvisorio ? refProvisoriaHtml(ifd.precoReferenciaProvisorio) : ifd && ifd.preco ? money(ifd.preco) : 'a confirmar — aguardando busca'}</b></div>
       <div class="soba-cel"><span>Ideal iFood</span><b>${ifd && ifd.precoIdeal != null ? money(ifd.precoIdeal) : '—'}</b></div>
     </div>`; }).join('')}</div>`).join('')}` : ''}
   <h3 class="pad-top">Manipulados (${manipulados.length}) — a cozinha faz, com receita e CMV</h3>
@@ -3202,7 +3214,7 @@ function viewFichas() {
     return `
       <div class="row" data-act="openFicha" data-id="${p.id}">
         <div>
-          <div class="name">${esc(p.name)} ${selo}</div>
+          <div class="name">${esc(p.name)} ${selo}${seloProvisorio(p)}</div>
           <div class="min">${p.ingredients.length} ingrediente(s)${p.yieldText ? ` · rende ${esc(p.yieldText)}` : ''}${econ}</div>
         </div>
       </div>`;
@@ -3361,6 +3373,7 @@ function ingRow(itemId, qtyNum, qtyUnit, perPortion) {
       <div class="ing-picker">
         <input class="ing-search" type="search" autocomplete="off" value="${selected ? esc(ingLabel(selected)) : ''}" placeholder="Buscar ingrediente…" aria-label="Buscar ingrediente">
         <input type="hidden" name="ingItem" value="${esc(itemId || '')}">
+        <input type="hidden" name="ingSub" value="">
         <div class="ing-list" hidden>${ingOptions('')}</div>
       </div>
       <input name="ingQtyNum" type="number" min="0" step="any" inputmode="decimal" value="${qtyNum || ''}" placeholder="qtd" aria-label="Quantidade">
@@ -3479,7 +3492,16 @@ function fichaForm(f) {
   const kind = v.kind || 'manipulado';
   const industrializado = kind === 'industrializado';
   const rows = v.ingredients.length
-    ? v.ingredients.map((x) => ingRow(x.itemId, x.qtyNum, x.qtyUnit, x.perPortion)).join('')
+    ? v.ingredients.map((x) => (x.subProductId
+      ? `<div class="ing-block"><div class="ing-row ing-item-row">
+           <span><b>${esc(x.name || 'Preparação')}</b> <span class="tag">preparação (sub-receita)</span></span>
+           <input type="hidden" name="ingItem" value="">
+           <input type="hidden" name="ingSub" value="${esc(x.subProductId)}">
+           <input name="ingQtyNum" type="number" min="0" step="any" inputmode="decimal" value="${x.qtyNum || ''}" aria-label="Quantidade da preparação">
+           <select name="ingQtyUnit" aria-label="Unidade">${unitOptions(x.qtyUnit || 'kg')}</select>
+           <input type="hidden" name="ingKind" value="preparacao">
+         </div><div class="min">Custo vem da preparação${x.cost != null ? `: ${money(x.cost)} nesta ficha` : ' (incompleta — pendência nomeada)'}. Edite a receita na ficha da preparação.</div></div>`
+      : ingRow(x.itemId, x.qtyNum, x.qtyUnit, x.perPortion))).join('')
     : ingRow('', '', 'g');
   return `
     <label>Nome do produto
@@ -3511,6 +3533,7 @@ function fichaForm(f) {
       <label>Preço WhatsApp (R$)<input name="salePrice" type="number" min="0" step="0.01" inputmode="decimal" value="${v.salePrice || ''}"></label>
       <label>Preço iFood (R$)<input name="salePriceIfood" type="number" min="0" step="0.01" inputmode="decimal" value="${v.salePriceIfood || ''}"></label>
     </div>
+    <label><input type="checkbox" name="recipeEstimated" value="1" ${v.recipeEstimated ? 'checked' : ''}> Receita estimada/provisória (confirmar quantidades com a cozinha)</label>
     <label>Observações (opcional)
       <input name="notes" maxlength="500" value="${esc(v.notes)}">
     </label>
@@ -3527,6 +3550,7 @@ function fichaForm(f) {
 
 function fichaBody(fd) {
   const ids = fd.getAll('ingItem');
+  const subs = fd.getAll('ingSub');
   const nums = fd.getAll('ingQtyNum');
   const units = fd.getAll('ingQtyUnit');
   const kinds = fd.getAll('ingKind');
@@ -3543,12 +3567,14 @@ function fichaBody(fd) {
     marginTarget: Number(fd.get('marginTarget') || 40),
     salePrice: Number(fd.get('salePrice') || 0),
     salePriceIfood: Number(fd.get('salePriceIfood') || 0),
+    recipeEstimated: fd.get('recipeEstimated') === '1',
     ingredients: ids.map((itemId, i) => ({
-      itemId, qtyNum: Number(nums[i] || 0), qtyUnit: units[i] || '', perPortion: kinds[i] === 'embalagem',
+      itemId: subs[i] ? '' : itemId, subProductId: subs[i] || '',
+      qtyNum: Number(nums[i] || 0), qtyUnit: units[i] || '', perPortion: kinds[i] === 'embalagem',
       // Só manda o preço quando Elvis digitou no campo; sem tocar, vale o das compras
       ...(precoInputs[i]?.dataset.editado && Number(String(precoInputs[i].value).replace(',', '.')) > 0
         ? { precoUnitario: Number(String(precoInputs[i].value).replace(',', '.')) } : {}),
-    })).filter((x) => x.itemId),
+    })).filter((x) => x.itemId || x.subProductId),
   };
 }
 
@@ -3586,7 +3612,7 @@ function openFicha(id) {
         return `
           <div class="row">
             <div>
-              <div class="name">${esc(x.name)} ${st ? `<span class="${st.cls}">${st.label}</span>` : '<span class="tag">sem marcação hoje</span>'}${x.perPortion ? ' <span class="tag">embalagem/porção</span>' : ''}${x.semQuantidade ? ' <span class="tag orange">sem quantidade</span>' : ''}${x.semCusto ? ' <span class="tag red">sem custo</span>' : ''}${x.custoEstimado ? ' <span class="tag estimativa">preço de mercado (estimativa)</span>' : ''}</div>
+              <div class="name">${esc(x.name)} ${st ? `<span class="${st.cls}">${st.label}</span>` : '<span class="tag">sem marcação hoje</span>'}${x.componentType === 'preparacao' ? ' <span class="tag">preparação (sub-receita)</span>' : ''}${x.perPortion ? ' <span class="tag">embalagem/porção</span>' : ''}${x.semQuantidade ? ' <span class="tag orange">sem quantidade</span>' : ''}${x.semCusto ? ' <span class="tag red">sem custo</span>' : ''}${x.custoEstimado ? ' <span class="tag estimativa">preço de mercado (estimativa)</span>' : ''}</div>
               <div class="min">${esc(x.quantity || 'quantidade não informada')}${x.cost != null ? ` · custo ${x.custoEstimado ? `<span class="estimativa">${money(x.cost)}</span>` : money(x.cost)}` : ''}${x.minimum ? ` · mínimo: ${esc(x.minimum)}` : ''} · ${esc(sectorLabel(x.sector))}</div>
               ${manager ? `<div class="min${x.custoEstimado ? ' estimativa' : ''}">${x.itemCost > 0 ? `custo atual ${money(x.itemCost)}/${esc(x.itemUnit)}` : 'sem custo registrado'}${x.custoEstimado ? ` · estimativa: ${esc(x.mercadoFonte || 'preço de mercado')} — a compra real substitui` : x.ultimaCompra ? ` · última compra ${fmtDate(x.ultimaCompra.data)}${x.ultimaCompra.fornecedor ? ` · ${esc(x.ultimaCompra.fornecedor)}` : ''} · ${money(x.ultimaCompra.precoUnitario)}/${esc(x.ultimaCompra.unidade)}` : ' · nenhuma compra registrada'}${!x.custoEstimado && x.custoOrigem ? ` · origem: ${esc(x.custoOrigem)}` : ''}</div>` : ''}
             </div>
@@ -3598,6 +3624,7 @@ function openFicha(id) {
     `
     ${p.industrializado ? '<p class="muted"><span class="tag">industrializado</span> Comprado pronto, sem fabricação e sem receita: só preço de compra, preço de venda, margem e preço ideal.</p>'
       : p.yieldQty ? `<p class="muted">Rende <b>${p.yieldQty} ${esc(p.yieldUnit)}</b>${p.portionQty ? ` · porção de <b>${p.portionQty} ${esc(p.portionUnit)}</b>` : ''}</p>` : ''}
+    ${p.receitaEstimada ? '<p><span class="tag estimativa">receita estimada — provisória: confirmar quantidades com a cozinha antes de mexer em preço</span></p>' : ''}
     ${p.notes ? `<p class="muted">${esc(p.notes)}</p>` : ''}
     ${(p.faltas || []).length ? `<div class="card pad"><div class="name">⚠ ${p.industrializado ? 'Pendências' : 'Falta abastecer'}</div>${p.faltas.map((f) => `<div class="min">• ${esc(f)}</div>`).join('')}</div>` : (manager ? `<p><span class="tag green">✓ ${p.industrializado ? 'com preço de compra e de venda' : 'ficha completa'}</span></p>` : '')}
     ${economicsPanel(p)}
@@ -3629,7 +3656,7 @@ Object.assign(ACT, {
       yieldQty: p.yieldQty, yieldUnit: p.yieldUnit,
       portionQty: p.portionQty, portionUnit: p.portionUnit,
       cmvTarget: p.cmvTarget, kind: p.kind || 'manipulado', marginTarget: p.marginTarget || 40, salePrice: p.salePrice, salePriceIfood: p.salePriceIfood,
-      ingredients: p.ingredients.map((i) => ({ itemId: i.itemId, qtyNum: i.qtyNum, qtyUnit: i.qtyUnit, perPortion: i.perPortion })),
+      recipeEstimated: !!p.receitaEstimada, ingredients: p.ingredients.map((i) => ({ itemId: i.itemId, subProductId: i.subProductId, name: i.name, cost: i.cost, qtyNum: i.qtyNum, qtyUnit: i.qtyUnit, perPortion: i.perPortion })),
     };
     openModal(`Abastecer — ${x ? x.rotulo : p.name}`, `
       <p class="muted">Preencha quantidade de cada ingrediente, rendimento da receita, porção e preço WhatsApp. O que ficar vazio continua marcado como falta, sem número inventado.</p>
@@ -3756,7 +3783,7 @@ Object.assign(ACT, {
       marginTarget: p.marginTarget || 40,
       salePrice: p.salePrice,
       salePriceIfood: p.salePriceIfood,
-      ingredients: p.ingredients.map((x) => ({ itemId: x.itemId, qtyNum: x.qtyNum, qtyUnit: x.qtyUnit, perPortion: x.perPortion })),
+      recipeEstimated: !!p.receitaEstimada, ingredients: p.ingredients.map((x) => ({ itemId: x.itemId, subProductId: x.subProductId, name: x.name, cost: x.cost, qtyNum: x.qtyNum, qtyUnit: x.qtyUnit, perPortion: x.perPortion })),
     };
     openModal('Editar ficha técnica', fichaForm(f), async (fd) => {
       await api('PUT', `/api/admin/fichas/${f.id}`, fichaBody(fd));
@@ -3987,6 +4014,7 @@ function freelaForm(f) {
     <label>Endereço <input name="address" maxlength="200" value="${esc(v.address)}"></label>
     ${shiftFields(v)}
     <label>Valor padrão por dia (R$) <input name="defaultAmount" type="number" min="0" step="0.01" inputmode="decimal" value="${v.defaultAmount}"></label>
+    <label><input type="checkbox" name="recipeEstimated" value="1" ${v.recipeEstimated ? 'checked' : ''}> Receita estimada/provisória (confirmar quantidades com a cozinha)</label>
     <label>Observações (opcional) <input name="notes" maxlength="300" value="${esc(v.notes)}" placeholder="ex.: bom na cozinha"></label>
     ${photoFieldset(v.hasPhoto, 'freelancer', f ? f.id : '')}
     ${f ? `<label class="chk"><input type="checkbox" name="active" ${v.active ? 'checked' : ''}> Ativo</label>` : ''}

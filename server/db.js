@@ -10,6 +10,7 @@ const { seedCarandaCompany, seedCarandaCatalog } = require('./empresa-caranda');
 const { seedCardapioFichas, seedCaldo1L } = require('./cardapio-fichas');
 const { seedSobaVariacoes } = require('./soba-variacoes');
 const { seedFamiliasTamanhos } = require('./familias-tamanhos');
+const { seedFichasIniciais } = require('./fichas-iniciais');
 
 const SCHEMA = `
 -- Banco da mensagem de bom dia: um versículo e uma mensagem de incentivo por dia (gravado ao iniciar)
@@ -551,6 +552,64 @@ ALTER TABLE items ADD COLUMN IF NOT EXISTS market_cost_updated_at TIMESTAMPTZ;
 ALTER TABLE items ADD COLUMN IF NOT EXISTS cost_updated_at TIMESTAMPTZ;
 ALTER TABLE items ADD COLUMN IF NOT EXISTS cost_source TEXT NOT NULL DEFAULT '';
 
+-- Fichas técnicas com sub-receita (24/12/2026): produto -> preparação -> insumo.
+-- component_type: receita (insumo), preparacao (sub-produto) ou embalagem
+-- (por porção). Exatamente um de item_id/sub_product_id. catalog_key é a
+-- chave estável do catálogo de fichas (não muda se o nome for editado).
+-- recipe_estimated marca receita provisória/estimada (selo na tela; nunca
+-- baixar preço nem subir sem confirmar com a cozinha).
+ALTER TABLE products ADD COLUMN IF NOT EXISTS recipe_estimated BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE products ADD COLUMN IF NOT EXISTS catalog_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS products_catalog_key
+  ON products (company_id, catalog_key) WHERE catalog_key IS NOT NULL;
+ALTER TABLE items ADD COLUMN IF NOT EXISTS catalog_key TEXT;
+CREATE UNIQUE INDEX IF NOT EXISTS items_catalog_key
+  ON items (company_id, catalog_key) WHERE catalog_key IS NOT NULL;
+ALTER TABLE product_ingredients ADD COLUMN IF NOT EXISTS sub_product_id TEXT
+  REFERENCES products(id) ON DELETE CASCADE;
+ALTER TABLE product_ingredients ADD COLUMN IF NOT EXISTS component_type TEXT NOT NULL DEFAULT 'receita';
+UPDATE product_ingredients SET component_type = 'embalagem'
+ WHERE per_portion AND component_type = 'receita';
+ALTER TABLE product_ingredients ALTER COLUMN item_id DROP NOT NULL;
+ALTER TABLE product_ingredients DROP CONSTRAINT IF EXISTS product_ingredients_product_id_item_id_key;
+ALTER TABLE product_ingredients DROP CONSTRAINT IF EXISTS product_ingredients_component_type_check;
+ALTER TABLE product_ingredients ADD CONSTRAINT product_ingredients_component_type_check
+  CHECK (component_type IN ('receita', 'embalagem', 'preparacao'));
+ALTER TABLE product_ingredients DROP CONSTRAINT IF EXISTS product_ingredients_um_componente_check;
+ALTER TABLE product_ingredients ADD CONSTRAINT product_ingredients_um_componente_check
+  CHECK ((item_id IS NULL) <> (sub_product_id IS NULL));
+CREATE UNIQUE INDEX IF NOT EXISTS product_ingredients_item_unico
+  ON product_ingredients (product_id, item_id) WHERE item_id IS NOT NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS product_ingredients_sub_unico
+  ON product_ingredients (product_id, sub_product_id) WHERE sub_product_id IS NOT NULL;
+ALTER TABLE product_bonuses ADD COLUMN IF NOT EXISTS preparation_product_id TEXT
+  REFERENCES products(id) ON DELETE SET NULL;
+
+-- Preço de referência provisório (24/12/2026): média/referência de mercado
+-- datada para canal ainda sem preço nosso. NÃO é preço de venda: só aparece
+-- rotulado "provisório" quando o preço atual do canal está vazio, com fonte,
+-- data, n e faixa. Lançar o preço real marca superseded_at (histórico fica)
+-- e não toca market_observations. Sem fonte equivalente, nenhuma linha.
+CREATE TABLE IF NOT EXISTS product_price_references (
+  id            TEXT PRIMARY KEY,
+  company_id    TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  product_id    TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  channel       TEXT NOT NULL CHECK (channel IN ('direto', 'ifood')),
+  price         NUMERIC(12,2) NOT NULL CHECK (price > 0),
+  source        TEXT NOT NULL,
+  note          TEXT NOT NULL DEFAULT '',
+  sample_n      INTEGER,
+  price_min     NUMERIC(12,2),
+  price_max     NUMERIC(12,2),
+  observed_on   DATE,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  superseded_at TIMESTAMPTZ
+);
+CREATE UNIQUE INDEX IF NOT EXISTS product_price_ref_ativa
+  ON product_price_references (product_id, channel) WHERE superseded_at IS NULL;
+CREATE INDEX IF NOT EXISTS product_price_ref_company
+  ON product_price_references (company_id, product_id, channel);
+
 -- Financeiro (somente administradores): contas a pagar e a receber, com baixa.
 -- paid_at preenchido = pago/recebido. source_ref evita duplicar a mesma conta
 -- (semente inicial, compra a prazo). Vencimento pode ficar vazio (ex.: dívida sem data).
@@ -887,6 +946,7 @@ async function migrate(pool) {
   await seedCaldo1L(pool);
   await seedSobaVariacoes(pool);
   await seedFamiliasTamanhos(pool);
+  await seedFichasIniciais(pool);
   await seedVersiculos(pool);
 }
 

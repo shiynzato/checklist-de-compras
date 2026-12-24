@@ -3593,3 +3593,202 @@ test('tamanhos por família: caldos/moqueca/bobó/dobradinha P e G, yakimeshi 4'
   assert.equal(gg.salePrice, 0, 'direto do yakimeshi GG a confirmar, não copiado');
   assert.equal(gg.salePriceIfood, 92.9);
 });
+
+// ---------- fichas iniciais: sub-receita, referência provisória, seed ----------
+test('sub-receita recursiva recalcula com compra e ciclo é rejeitado', async () => {
+  const item = await call('POST', '/api/admin/items', caldinAdmin, {
+    sector: 'cozinha', kind: 'estoque', name: 'Ovo teste sub-receita', days: [0, 1, 2, 3, 4, 5, 6], unit: 'kg', cost: 10,
+  });
+  assert.equal(item.status, 201, JSON.stringify(item.data));
+  const itemId = (await call('GET', '/api/admin/items', caldinAdmin)).data.items
+    .find((i) => i.name === 'Ovo teste sub-receita').id;
+  const prep = await call('POST', '/api/admin/fichas', caldinAdmin, {
+    name: 'Preparação — Omelete teste', kind: 'preparacao',
+    yieldQty: 2, yieldUnit: 'kg', portionQty: 2, portionUnit: 'kg', cmvTarget: 30,
+    ingredients: [{ itemId, qtyNum: 2, qtyUnit: 'kg' }],
+  });
+  assert.equal(prep.status, 201, JSON.stringify(prep.data));
+  const produto = await call('POST', '/api/admin/fichas', caldinAdmin, {
+    name: 'Prato teste sub-receita', yieldQty: 1, yieldUnit: 'unidade',
+    portionQty: 1, portionUnit: 'unidade', cmvTarget: 30, salePrice: 20, salePriceIfood: 25,
+    recipeEstimated: true,
+    ingredients: [{ subProductId: prep.data.id, qtyNum: 0.5, qtyUnit: 'kg' }],
+  });
+  assert.equal(produto.status, 201, JSON.stringify(produto.data));
+  let p = (await call('GET', '/api/fichas', caldinAdmin)).data.products
+    .find((x) => x.id === produto.data.id);
+  assert.equal(p.economics.costPerPortion, 5, '0,5 kg de preparação a R$ 10/kg');
+  assert.equal(p.receitaEstimada, true, 'receita estimada é selo provisório');
+  assert.equal(p.provisoria, true);
+  // Compra/preço novo do insumo recalcula através da preparação.
+  assert.equal((await call('PUT', `/api/admin/fichas/itens/${itemId}/preco`, caldinAdmin, { preco: 20 })).status, 200);
+  p = (await call('GET', '/api/fichas', caldinAdmin)).data.products.find((x) => x.id === produto.data.id);
+  assert.equal(p.economics.costPerPortion, 10, 'custo dobrou via preparação, sem clique');
+  assert.equal(p.canais.whatsapp.cmvPct, 50);
+  assert.ok(p.canais.whatsapp.precoIdeal > 0 && p.canais.ifood.precoIdeal > p.canais.whatsapp.precoIdeal);
+  // Ciclo: preparação usando o produto que a usa, e ela mesma.
+  const ciclo = await call('PUT', `/api/admin/fichas/${prep.data.id}`, caldinAdmin, {
+    name: 'Preparação — Omelete teste', kind: 'preparacao',
+    yieldQty: 2, yieldUnit: 'kg', portionQty: 2, portionUnit: 'kg', cmvTarget: 30,
+    ingredients: [{ subProductId: produto.data.id, qtyNum: 1, qtyUnit: 'unidade' }],
+  });
+  assert.equal(ciclo.status, 400, 'ciclo de sub-receita rejeitado');
+  const auto = await call('PUT', `/api/admin/fichas/${prep.data.id}`, caldinAdmin, {
+    name: 'Preparação — Omelete teste', kind: 'preparacao',
+    yieldQty: 2, yieldUnit: 'kg', portionQty: 2, portionUnit: 'kg', cmvTarget: 30,
+    ingredients: [{ subProductId: prep.data.id, qtyNum: 1, qtyUnit: 'kg' }],
+  });
+  assert.equal(auto.status, 400, 'auto-referência rejeitada');
+});
+
+test('preço de referência provisório: rotulado, substituível, sem fonte não cria', async () => {
+  const fichas = (await call('GET', '/api/fichas', caldinAdmin)).data;
+  const alvo = fichas.products.find((x) => x.name === 'Prato teste sub-receita');
+  // Canal com preço nosso não aceita referência; sem fonte também não.
+  assert.equal((await call('POST', `/api/admin/fichas/${alvo.id}/preco-referencia`, caldinAdmin,
+    { channel: 'direto', price: 30, source: 'mercado teste 24/12/2026' })).status, 400);
+  const semPreco = await call('POST', '/api/admin/fichas', caldinAdmin, {
+    name: 'Prato sem preço teste', yieldQty: 1, yieldUnit: 'unidade',
+    portionQty: 1, portionUnit: 'unidade', cmvTarget: 30, salePrice: 0, salePriceIfood: 0,
+    ingredients: [{ itemId: fichas.items[0].id, qtyNum: 1, qtyUnit: fichas.items[0].unit }],
+  });
+  assert.equal(semPreco.status, 201, JSON.stringify(semPreco.data));
+  assert.equal((await call('POST', `/api/admin/fichas/${semPreco.data.id}/preco-referencia`, caldinAdmin,
+    { channel: 'direto', price: 30 })).status, 400, 'sem fonte nenhuma referência é criada');
+  const criada = await call('POST', `/api/admin/fichas/${semPreco.data.id}/preco-referencia`, caldinAdmin, {
+    channel: 'direto', price: 30, source: 'média de mercado teste, Campo Grande, 24/12/2026',
+    n: 3, priceMin: 28, priceMax: 32, observedOn: '2026-12-24',
+  });
+  assert.equal(criada.status, 201, JSON.stringify(criada.data));
+  assert.match(criada.data.referencia.rotulo, /provisório.*confirmar preço nosso/);
+  let p = (await call('GET', '/api/fichas', caldinAdmin)).data.products.find((x) => x.id === semPreco.data.id);
+  assert.equal(p.salePrice, 0, 'referência não vira preço nosso');
+  assert.equal(p.precoReferencias.direto.preco, 30);
+  assert.equal(p.precoReferencias.direto.n, 3);
+  assert.equal(p.canais.whatsapp.cmvProvisorio, true, 'CMV contra referência é provisório');
+  assert.ok(p.faltas.some((f) => /referência provisória/.test(f)), 'pendência nomeada');
+  // Sem permissão de preços nada vaza.
+  const visaoJoao = (await call('GET', '/api/fichas', joao)).data;
+  assert.ok(visaoJoao.products.every((x) => !('precoReferencias' in x) && !('canais' in x)));
+  assert.equal((await call('POST', `/api/admin/fichas/${semPreco.data.id}/preco-referencia`, joao,
+    { channel: 'ifood', price: 35, source: 'x' })).status, 403);
+  // Lançar preço real substitui sem apagar histórico nem tocar observações.
+  const obsAntes = (await pool.query('SELECT COUNT(*)::int AS n FROM market_observations')).rows[0].n;
+  const atual = (await call('GET', '/api/fichas', caldinAdmin)).data.products.find((x) => x.id === semPreco.data.id);
+  const salvar = await call('PUT', `/api/admin/fichas/${semPreco.data.id}`, caldinAdmin, {
+    name: atual.name, yieldQty: 1, yieldUnit: 'unidade', portionQty: 1, portionUnit: 'unidade',
+    cmvTarget: 30, salePrice: 33, salePriceIfood: 0,
+    ingredients: atual.ingredients.map((i) => ({ itemId: i.itemId, qtyNum: i.qtyNum, qtyUnit: i.qtyUnit, perPortion: i.perPortion })),
+  });
+  assert.equal(salvar.status, 200, JSON.stringify(salvar.data));
+  p = (await call('GET', '/api/fichas', caldinAdmin)).data.products.find((x) => x.id === semPreco.data.id);
+  assert.equal(p.salePrice, 33);
+  assert.equal(p.precoReferencias.direto, null, 'referência substituída não aparece mais');
+  assert.equal(p.canais.whatsapp.cmvProvisorio, false);
+  const historico = (await pool.query(
+    'SELECT COUNT(*)::int AS total, COUNT(superseded_at)::int AS substituidas FROM product_price_references WHERE product_id = $1',
+    [semPreco.data.id])).rows[0];
+  assert.equal(historico.total, 1, 'histórico da referência fica');
+  assert.equal(historico.substituidas, 1);
+  assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM market_observations')).rows[0].n, obsAntes,
+    'market_observations intacto');
+});
+
+test('fichas iniciais abastecidas: sobá calcula, shitake incompleto, seed idempotente sem sobrescrever manual', async () => {
+  const { seedFichasIniciais, DADOS } = require('../server/fichas-iniciais');
+  assert.equal(DADOS.products.length, 100);
+  const seeded = await seedFichasIniciais(pool);
+  assert.equal(seeded.applied, true, JSON.stringify(seeded));
+  assert.equal(seeded.resultados.length, 2, 'duas empresas');
+  for (const r of seeded.resultados) {
+    assert.equal(r.referenciasProvisorias, 0, 'sem média equivalente, nenhuma referência criada');
+    assert.ok(r.custosReais >= 5, `custos reais Elvis lançados (${r.custosReais})`);
+    assert.ok(r.referenciasAntigas > 0, 'referência antiga rotulada lançada');
+  }
+  assert.equal((await seedFichasIniciais(pool)).applied, false, 'migração única');
+
+  const login = async (company) => (await call('POST', '/api/login', null,
+    { company, username: 'elvis', password: 'elvis123' })).data.token;
+  for (const company of ['admin', 'caranda']) {
+    const data = (await call('GET', '/api/fichas', await login(company))).data;
+    const r = data.resumo;
+    assert.equal(r.manipulados + r.industrializados + r.preparacoes, r.totalProdutos,
+      `${company}: contadores fecham sem sumir/duplicar`);
+    const porNome = new Map(data.products.map((x) => [x.name, x]));
+    // Sobá suíno completo (não estimado): custo do catálogo, CMV e ideal por canal.
+    const esperado = { P: 8.50, M: 10.71, G: 13.25 };
+    for (const [t, vol] of [['P', '500ml'], ['M', '800ml'], ['G', '1,1L']]) {
+      const suino = porNome.get(`Sobá Suíno ${t} ${vol}`);
+      assert.ok(suino, `${company} sobá suíno ${t} existe`);
+      // Banco de teste já tinha custos manuais de embalagem (R$ 0,10) que o
+      // seed não sobrescreve; com os custos do catálogo fecha 8,50/10,71/13,25.
+      assert.ok(suino.economics.costPerPortion > 0
+        && Math.abs(suino.economics.costPerPortion - esperado[t]) <= 2.5,
+        `${company} suíno ${t} custo ${suino.economics.costPerPortion} ≈ ${esperado[t]}`);
+      assert.ok(suino.canais.whatsapp.cmvPct > 0 && suino.canais.ifood.cmvPct > suino.canais.whatsapp.cmvPct);
+      assert.ok(suino.canais.ifood.precoIdeal > suino.canais.whatsapp.precoIdeal, 'ideal iFood cobre o desconto');
+      assert.equal(suino.receitaEstimada, false);
+    }
+    // Bovino/frango provisórios estimados; camarão direto vazio; sem carne iFood vazio.
+    assert.equal(porNome.get('Sobá Bovino P 500ml').receitaEstimada, true);
+    assert.equal(porNome.get('Sobá Frango P 500ml').receitaEstimada, true);
+    assert.equal(porNome.get('Sobá Camarão P 500ml').salePrice, 0, 'camarão direto a confirmar');
+    assert.equal(porNome.get('Sobá Camarão P 500ml').salePriceIfood, 49.9);
+    assert.equal(porNome.get('Sobá Sem Carne P 500ml').salePriceIfood, 0, 'sem carne iFood aguardando busca');
+    assert.ok(porNome.get('Sobá Camarão P 500ml').economics.costPerPortion > 0, 'camarão calcula custo estimado');
+    // Shitake sem receita: incompleto, custo vazio (nunca zero), pendência nomeada.
+    const shitake = porNome.get('Sobá Shitake G 1,1L');
+    assert.equal(shitake.economics.costPerPortion, null);
+    assert.equal(shitake.completa, false);
+    assert.ok(shitake.faltas.some((f) => /shitake|sem quantidade/i.test(f)), JSON.stringify(shitake.faltas));
+    // Caldos G por sabor criados e calculando; yakisoba/yakimeshi presentes.
+    assert.ok(porNome.get('Caldo Verde G 1 litro').economics.costPerPortion > 0, 'caldo G calcula');
+    assert.ok(porNome.get('Yakisoba Tradicional GG 1,8L Ao Molho'), 'yakisoba GG existe');
+    assert.equal(porNome.get('Yakimeshi GG Família 1,3kg').salePrice, 0, 'yakimeshi GG direto a confirmar');
+    assert.ok(porNome.get('Yakimeshi P 500ml').economics.costPerPortion > 0, 'yakimeshi calcula (estimado)');
+    // Moqueca/bobó incompletos pelo HF500/batata palha sem custo, nunca zero.
+    assert.equal(porNome.get('Moqueca de Tilápia P').economics.costPerPortion, null);
+    assert.ok(porNome.get('Moqueca de Tilápia P').faltas.some((f) => /HF500/i.test(f)));
+    assert.ok(porNome.get('Bobó de Frango P').faltas.some((f) => /batata palha|HF500/i.test(f)));
+    // Industrializados sem receita continuam separados.
+    assert.ok(data.products.filter((x) => x.industrializado).every((x) => !x.receitaEstimada));
+  }
+  // Bônus omelete: preço 0 definido, custo adicional provisório por tamanho.
+  const piloto = (await call('GET', '/api/fichas/soba', await login('admin'))).data;
+  assert.equal(piloto.bonus.length, 1);
+  assert.equal(piloto.bonus[0].preco, 0);
+  assert.ok(Math.abs(piloto.bonus[0].custoAdicional.P - 0.25) <= 0.02, JSON.stringify(piloto.bonus[0]));
+  assert.ok(Math.abs(piloto.bonus[0].custoAdicional.M - 0.39) <= 0.02);
+  assert.ok(Math.abs(piloto.bonus[0].custoAdicional.G - 0.54) <= 0.02);
+  assert.equal(piloto.bonus[0].custoAdicionalProvisorio, true, 'ovo em referência antiga = provisório');
+  // Hikari: observação datada n=1 do tradicional direto, sem virar referência.
+  const hikari = (await pool.query(
+    "SELECT COUNT(*)::int AS n FROM market_observations WHERE competitor_key = 'hikari ya' AND channel = 'direto'")).rows[0].n;
+  assert.equal(hikari, 6, '3 tamanhos x 2 empresas');
+  assert.equal((await pool.query(
+    'SELECT COUNT(*)::int AS n FROM product_price_references WHERE superseded_at IS NULL')).rows[0].n, 0,
+    'nenhuma referência provisória ativa sem média equivalente');
+
+  // Idempotência de verdade: apaga o marcador, lança manual, roda de novo.
+  const admin = await login('admin');
+  const antes = (await call('GET', '/api/fichas', admin)).data;
+  const suinoP = antes.products.find((x) => x.name === 'Sobá Suíno P 500ml');
+  await pool.query('UPDATE products SET sale_price = 99.90 WHERE id = $1', [suinoP.id]);
+  const comp = suinoP.ingredients.find((i) => i.componentType === 'preparacao');
+  await pool.query(
+    'UPDATE product_ingredients SET qty_num = 9.999 WHERE product_id = $1 AND sub_product_id = $2',
+    [suinoP.id, comp.subProductId]);
+  const totalAntes = (await pool.query('SELECT COUNT(*)::int AS n FROM products')).rows[0].n;
+  const compAntes = (await pool.query('SELECT COUNT(*)::int AS n FROM product_ingredients')).rows[0].n;
+  await pool.query("DELETE FROM app_migrations WHERE name = 'fichas-iniciais-precos-conhecidos-v1'");
+  const deNovo = await seedFichasIniciais(pool);
+  assert.equal(deNovo.applied, true);
+  assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM products')).rows[0].n, totalAntes,
+    'rodar 2x não duplica produto');
+  assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM product_ingredients')).rows[0].n, compAntes,
+    'rodar 2x não duplica componente');
+  const depois = (await call('GET', '/api/fichas', admin)).data.products.find((x) => x.id === suinoP.id);
+  assert.equal(depois.salePrice, 99.9, 'preço manual nunca sobrescrito');
+  assert.equal(depois.ingredients.find((i) => i.subProductId === comp.subProductId).qtyNum, 9.999,
+    'quantidade lançada nunca sobrescrita');
+});

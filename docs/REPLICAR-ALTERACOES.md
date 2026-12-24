@@ -117,3 +117,78 @@ posição/`n` com última coleta por concorrente e promoção fora da média,
   P/G e yakimeshi P/M/G/GG com preço de fonte datada e agrupa a tela
   de resultado por família/tamanho sem duplicar/sumir. Caldo G 1 litro
   por sabor é próxima passada (preço varia por sabor).
+
+## v2.62.0 — Fichas técnicas abastecidas + referência provisória (24/12/2026)
+
+### Regra genérica
+- Sub-receita de verdade: `product_ingredients` aceita insumo
+  (`component_type='receita'`), preparação (`'preparacao'`,
+  `sub_product_id`) ou embalagem por porção (`'embalagem'`), exatamente
+  um de `item_id`/`sub_product_id`. Cálculo recursivo produto ->
+  preparação -> insumo, com rejeição de ciclo ao salvar e na leitura;
+  compra nova do insumo recalcula todas as fichas que o usam, inclusive
+  através das preparações. Produção planejada explode até o insumo.
+  Conversão kg<->litro com densidade 1 só para óleo/shoyo/molho (fichas
+  antigas); outras famílias não convertem e viram pendência nomeada.
+- `products.recipe_estimated` marca receita estimada/provisória (selo na
+  tela; não baixar preço nem subir sem confirmar com a cozinha).
+  `catalog_key` estável em produtos e itens para seed/importação não
+  duplicar quando o nome muda.
+- Preço de referência provisório em `product_price_references` (produto,
+  canal direto/ifood, preço, fonte obrigatória, nota, n, faixa,
+  data, `superseded_at`): só aparece rotulado "provisório —
+  média/referência de mercado, confirmar preço nosso" quando o preço
+  atual do canal está vazio; CMV contra ele é marcado provisório.
+  Lançar o preço real marca `superseded_at` (histórico fica) sem tocar
+  `market_observations`. Sem fonte equivalente datada, nenhuma
+  referência é criada — fica "aguardando busca/preço nosso a confirmar".
+  Endpoint: `POST /api/admin/fichas/:id/preco-referencia` (permissão
+  `precos`; sem permissão nada vaza na API).
+- Bônus (`product_bonuses.preparation_product_id`) ligado à preparação:
+  custo adicional por tamanho = quantidade extra x custo unitário da
+  preparação, provisório enquanto houver custo estimado; preço do bônus
+  é zero definido, nunca custo faltante.
+- Seed de fichas idempotente por marcador, só completa vazio: preço,
+  quantidade, custo e classificação manuais nunca são sobrescritos;
+  rodar de novo não duplica produto/componente. Custo real datado entra
+  em `items.cost` só sem compra; referência antiga entra em
+  `items.market_cost` rotulada só se ambos vazios; sem custo é pendência
+  nomeada, nunca zero. Backup (`npm run backup`) inclui as tabelas
+  novas antes de qualquer seed em produção.
+
+### Dado da Caldin (não vai para outra instalação)
+- `server/fichas-iniciais-dados.json`: recorte do catálogo local
+  (fichas antigas + cardápios Saipos/iFood 19/12/2026 + custos reais do
+  Elvis 22/12/2026) — sobá 18, caldos 8 sabores P/G, moqueca/bobó/
+  dobradinha P/G, yakimeshi 4, yakisoba 56 variações, 26 preparações,
+  93 insumos (9 custos reais, 82 referências antigas, 2 sem custo:
+  pote HF500 e batata palha). Em outra instalação, gerar o JSON do
+  catálogo daquele restaurante ou cadastrar pela tela.
+- Embalagem: um conjunto só, o do catálogo (pote pedido já com tampa +
+  kits + hashi/sachê/sacola/lacre/adesivo/guardanapo); linhas de tampa
+  avulsa/colher/garfo/marmitex do cadastro anterior são removidas só
+  nos produtos semeados para não contar tampa 2x.
+- Preços faltantes sem média equivalente verificável em Campo Grande
+  (busca 24/12/2026) ficaram sem referência: sobá camarão direto, sem
+  carne iFood, shitake direto e iFood M/G, yakimeshi GG direto,
+  yakisoba bovino iFood. Única observação datada equivalente: sobá
+  tradicional direto do Hikari Ya R$ 40/46/55 (n=1, volume não
+  declarado, crawl 19/12/2026), registrada em `market_observations`
+  no produto genérico, sem fingir média de 15. Snippets antigos
+  (Kyoodai/Sumida iFood) não foram lançados como preço/média atual.
+
+### Arquivos
+`server/db.js` (schema), `server/fichas.js` (recursão, referência,
+bônus, permissão), `server/fichas-iniciais.js` +
+`server/fichas-iniciais-dados.json` (seed/dado), `server/producao.js`
+(explosão recursiva), `scripts/backup.js`, `public/app.js` (selos,
+referência rotulada, sub-receita preservada no formulário),
+`tests/api.test.js`, `server/changelog.js`, `package.json`.
+
+### Verificação
+`npm test` 89/89, incluindo sub-receita recursiva/ciclo/compra que
+recalcula via preparação, referência rotulada/substituível/sem fonte
+não cria/sem vazar, receita estimada provisória, shitake sem receita
+incompleto sem zero, bônus omelete com custo e preço 0, seed 2x sem
+duplicar nem sobrescrever manual e contadores fechando nas duas
+empresas.

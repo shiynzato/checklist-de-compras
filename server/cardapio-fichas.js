@@ -267,7 +267,7 @@ async function seedCompany(client, company) {
       }
       await client.query(
         `INSERT INTO product_ingredients (id, product_id, item_id, quantity, sort_order, qty_num, qty_unit, per_portion)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT (product_id, item_id) DO NOTHING`,
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING`,
         [newId(), ficha.id, itemId, qtyNum > 0 ? `${qtyNum} ${qtyUnit}` : '', ordem++, qtyNum, qtyUnit, perPortion]
       );
       jaTem.add(itemId);

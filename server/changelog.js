@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.62.0',
+    date: '2026-12-24',
+    time: '15:00',
+    changes: [
+      'Fichas técnicas abastecidas de verdade, como o Elvis pediu ("colocar os preços já conhecidos... e já vamos começar nossas fichas técnicas"): sobá 18 variações, caldos de 8 sabores em P e G 1 litro, moqueca/bobó/dobradinha P e G, yakimeshi nos 4 tamanhos e yakisoba nas 56 variações (sabor x tamanho x ao molho/seco), com as preparações (caldo principal, macarrão cozido, omelete, recheios, kits) ligadas como sub-receita — produto, preparação e insumo — e a embalagem de cada porção no custo. Cada ficha calcula custo (ingredientes + embalagem), CMV e preço ideal direto e iFood (desconto confirmado de 23%); compra nova de insumo recalcula tudo sozinha, inclusive através das preparações. Preço só entrou de fonte datada (cardápios Saipos/iFood de 19/12/2026): o que não tem fonte ficou vazio como pendência nomeada "aguardando busca/preço nosso a confirmar", nunca copiado de outro sabor, tamanho ou canal. Receita estimada e custo de referência antiga aparecem com selo provisório; ficha incompleta mostra o que falta, nunca custo R$ 0,00. Omelete em dobro segue bônus sem preço extra, agora com o custo adicional por tamanho visível (provisório enquanto o ovo estiver em referência antiga).',
+      'Preço de referência provisório de mercado: quando um canal ainda não tem preço nosso e existe média/referência equivalente com fonte datada, ela aparece rotulada "provisório — média/referência de mercado, confirmar preço nosso", com fonte, data, quantidade de restaurantes e faixa, e o CMV contra ela é marcado provisório; lançar o preço real substitui a referência sem apagar o histórico. Nesta passada nenhuma referência foi criada: para os preços faltantes (sobá camarão direto, sem carne no iFood, shitake direto e iFood M/G, yakimeshi GG direto) a busca de 24/12/2026 não achou média equivalente verificável em Campo Grande, então ficaram "aguardando busca", sem número inventado. A única observação datada equivalente, sobá tradicional direto do Hikari Ya (R$ 40/46/55, um restaurante só, volume não declarado), ficou registrada como observação de mercado, sem fingir média de 15. Nenhum preço foi alterado nos canais externos.',
+    ],
+  },
+  {
     version: '2.61.0',
     date: '2026-12-24',
     time: '10:26',
