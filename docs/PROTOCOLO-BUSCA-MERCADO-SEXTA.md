@@ -2,6 +2,11 @@
 
 Piloto: sobá agrupado por tamanho (Grande, Médio, Pequeno; Família e
 "tamanho a confirmar" quando houver produto vendável nesses grupos).
+Variações oficiais (Elvis, 24/12/2026): 6 sabores — Bovino, Suíno,
+Frango, Camarão, Shitake e Sem Carne — x 3 tamanhos (P 500ml, M 800ml,
+G 1,1L) = 18 linhas. Yakisoba tem 4 tamanhos (P/M/G/GG); sobá, 3.
+"Omelete em dobro" é bônus sem preço extra, não é sabor: não coletar
+mercado para ele nem criar linha própria.
 A busca alimenta a coluna de mercado da visão iFood em
 **Fichas técnicas → Resultado e preços → Piloto Sobá por tamanho**.
 Mercado compara **só o iFood**; o canal direto não tem coluna de mercado.
@@ -21,9 +26,12 @@ Mercado compara **só o iFood**; o canal direto não tem coluna de mercado.
 
 ## O que coletar, por variação (sabor × tamanho)
 
-- Produto **equivalente**: mesmo tamanho e mesmo sabor/modo (ex.: sobá
-  grande de camarão compara com sobá grande de camarão; sem equivalente
-  exato, registrar o critério usado ou não coletar aquela variação).
+- Produto **equivalente**: mesmo tamanho e mesmo sabor entre os 6
+  oficiais (ex.: Sobá Camarão G compara com sobá grande de camarão;
+  Sem Carne compara com sobá sem carne/vegetariano equivalente,
+  registrando o critério; sem equivalente exato, não coletar aquela
+  variação). Mapear cada coleta para o productId da variação
+  `Sobá <Sabor> <P|M|G> <volume>` correspondente.
 - **Preço normal** (de prateleira, sem promoção) — é ele que entra na
   média, no menor e no maior.
 - **Preço promocional separado**, quando houver: registrado à parte,

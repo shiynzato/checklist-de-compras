@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.61.0',
+    date: '2026-12-24',
+    time: '10:26',
+    changes: [
+      'Sobá cadastrado do jeito que o Elvis definiu: 6 sabores (Bovino, Suíno, Frango, Camarão, Shitake e Sem Carne) x 3 tamanhos (P, M e G) = 18 variações, cada uma com custo, preço atual, preço ideal e CMV próprios, agrupadas por tamanho primeiro na tela de resultado. Yakisoba tem 4 tamanhos; sobá, 3 — Família não entrou como quarto tamanho e ficou como pendência de confirmação quando existir. Preço só entrou com fonte real datada (cardápios Saipos/iFood lidos em 19/12/2026); preço ou custo sem fonte fica como pendência nomeada, nunca zero nem cópia de outro sabor, tamanho ou canal. Os sobás genéricos antigos não foram apagados: ficaram visíveis como sabor/tamanho a confirmar.',
+      'Tamanhos por família na tela de resultado: caldos, moqueca, bobó e dobradinha em P e G 1 litro, yakimeshi e yakisoba com 4 tamanhos, cada linha produto + tamanho com preços por canal e cálculo próprio. Moqueca, bobó e dobradinha ganharam as linhas P e G 1 litro e o yakimeshi os 4 tamanhos, com preço só de fonte datada; caldo G por sabor fica para a próxima passada, sem duplicar o que já existe.',
+      'Omelete em dobro virou bônus, não sabor: opcional sem preço extra para o cliente (preço definido R$ 0,00), fora das 18 linhas, com a quantidade extra de omelete por tamanho e o custo adicional como pendência nomeada até ligar o custo da preparação. A busca de mercado de sexta passa a mapear equivalentes aos 6 sabores x 3 tamanhos.',
+    ],
+  },
+  {
     version: '2.60.0',
     date: '2026-12-24',
     time: '14:05',

@@ -416,4 +416,4 @@ async function seedCaldo1L(pool) {
   }
 }
 
-module.exports = { MIGRATION_NAME, PRODUTOS, EMBALAGENS, EMB, seedCardapioFichas, seedCaldo1L };
+module.exports = { MIGRATION_NAME, PRODUTOS, EMBALAGENS, EMB, seedCardapioFichas, seedCaldo1L, findItem, ensurePackagingItem };

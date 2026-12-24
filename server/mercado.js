@@ -46,7 +46,7 @@ function parseSobaVariation(name) {
   const original = String(name || '').trim();
   const n = norm(original);
   if (!/^sobas?\b/.test(n)) return null;
-  if (/\b(combo|adicional|extra|preparacao)\b/.test(n)) return null;
+  if (/\b(combo|adicional|extra|preparacao|bonus|omelete em dobro)\b/.test(n)) return null;
   let tamanho = 'a-confirmar';
   if (/\bfamilia\b/.test(n) || /\b1[,.]5\s*l\b/.test(n)) tamanho = 'familia';
   else if (/\b(grande|g)\b/.test(n) || /\b1[,.]1\s*l\b/.test(n) || /\b1\s*l\b/.test(n)) tamanho = 'grande';
@@ -83,7 +83,13 @@ function groupSobaProducts(products) {
       chave: def.chave,
       rotulo: def.rotulo,
       linhas: sobas.filter((x) => x.tamanho === def.chave)
-        .sort((a, b) => a.sabor.localeCompare(b.sabor, 'pt-BR'))
+        .sort((a, b) => {
+          // Ordem dos 6 sabores definidos pelo Elvis; outros depois, A-Z.
+          const ordem = ['bovino', 'suino', 'frango', 'camarao', 'shitake', 'sem carne'];
+          const ia = ordem.indexOf(norm(a.sabor)); const ib = ordem.indexOf(norm(b.sabor));
+          if (ia !== -1 || ib !== -1) return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
+          return a.sabor.localeCompare(b.sabor, 'pt-BR');
+        })
         .map((x) => ({ productId: x.product.id, nome: x.product.name, sabor: x.sabor, tamanho: x.tamanho })),
     }))
     .filter((g) => g.linhas.length > 0 || TAMANHOS.find((t) => t.chave === g.chave).sempre);

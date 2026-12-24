@@ -3048,7 +3048,8 @@ function viewPainelCmv() {
   <h4 class="pad-top">Sobá no iFood — com mercado de concorrentes</h4>
   ${gruposHtml(linhaIfood)}
   <h4 class="pad-top">Sobá direto (WhatsApp, Anota Aí e Saipos) — sem mercado</h4>
-  ${gruposHtml(linhaDireto)}`;
+  ${gruposHtml(linhaDireto)}
+  ${(piloto.bonus || []).map((b) => `<p class="muted"><b>${esc(b.nome)}</b> — bônus/opcional sem preço extra para o cliente (preço definido R$ 0,00), fora dos sabores. Quantidade extra de omelete: P ${String(b.quantidades.P).replace('.', ',')} ${esc(b.quantidades.unidade)} · M ${String(b.quantidades.M).replace('.', ',')} ${esc(b.quantidades.unidade)} · G ${String(b.quantidades.G).replace('.', ',')} ${esc(b.quantidades.unidade)}. <span class="tag orange">${esc(b.pendencia)}</span></p>`).join('')}`;
   })();
   const manipulados = d.products.filter((x) => !x.industrializado && !x.preparacao);
   const industrializados = d.products.filter((x) => x.industrializado);
@@ -3068,6 +3069,19 @@ function viewPainelCmv() {
     <div class="ifood-desconto-nota">Comissão + pagamento + imposto + promoção/cupom, somados.${cfg.ifoodDescontoConfirmado ? '' : ' Enquanto for hipótese, o valor ideal do iFood é estimativa.'}</div>
   </div>
   ${sobaPilotoHtml}
+  ${(d.gruposTamanhos || []).length ? `<h3 class="pad-top">Tamanhos por família</h3>
+  <p class="muted">Caldos, moqueca, bobó e dobradinha: P e G 1 litro. Yakimeshi e yakisoba: 4 tamanhos. Sobá: 3 tamanhos, no piloto acima. Cada linha é produto + tamanho, com cálculo próprio; preço sem fonte aparece como a confirmar.</p>
+  ${d.gruposTamanhos.map((g) => `<h4 class="soba-grupo">${esc(g.rotulo)} (${g.linhas.length})</h4>
+  <div class="card soba-card">${g.linhas.map((l) => { const p = d.products.find((x) => x.id === l.productId); if (!p) return '';
+    const dir = p.canais && p.canais.whatsapp; const ifd = p.canais && p.canais.ifood;
+    return `<div class="soba-linha soba-linha-direto" data-act="openFicha" data-id="${p.id}" title="Abrir ficha">
+      <div class="soba-sabor">${esc(p.name)}<br><span class="min">tamanho ${esc(l.tamanho)}${p.completa ? '' : ' · incompleta'}</span></div>
+      <div class="soba-cel"><span>Custo</span><b>${p.economics && p.economics.costPerPortion != null ? money(p.economics.costPerPortion) : '—'}</b></div>
+      <div class="soba-cel"><span>Atual direto</span><b>${dir && dir.preco ? money(dir.preco) : 'a confirmar'}</b></div>
+      <div class="soba-cel"><span>Ideal direto</span><b>${dir && dir.precoIdeal != null ? money(dir.precoIdeal) : '—'}</b></div>
+      <div class="soba-cel"><span>Atual iFood</span><b>${ifd && ifd.preco ? money(ifd.preco) : 'a confirmar'}</b></div>
+      <div class="soba-cel"><span>Ideal iFood</span><b>${ifd && ifd.precoIdeal != null ? money(ifd.precoIdeal) : '—'}</b></div>
+    </div>`; }).join('')}</div>`).join('')}` : ''}
   <h3 class="pad-top">Manipulados (${manipulados.length}) — a cozinha faz, com receita e CMV</h3>
   ${lista('Preço para iFood', 'ifood', 'ifood', manipulados)}
   ${lista('Preço para WhatsApp, Anota Aí e Saipos', 'whatsapp', 'direto', manipulados)}

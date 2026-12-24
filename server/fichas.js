@@ -9,6 +9,7 @@ const { UNITS, convert, ingredientCost, productEconomics, channelEconomics, fami
 const newId = () => crypto.randomUUID();
 const { hasPerm } = require('./permissions');
 const { parseSobaVariation, groupSobaProducts, marketSummaries } = require('./mercado');
+const { groupFamiliasTamanhos } = require('./familias-tamanhos');
 
 function httpError(status, message) {
   const e = new Error(message);
@@ -279,6 +280,22 @@ async function loadFichas(pool, companyId) {
     p.soba = p.preparacao ? null : parseSobaVariation(p.name);
   }
   const sobaPiloto = groupSobaProducts(montados);
+  // Bônus do sobá (omelete em dobro): opcional sem preço extra, fora dos
+  // sabores. Custo adicional só aparece se houver item de omelete com
+  // custo; senão é pendência nomeada, nunca R$ 0,00 de custo.
+  try {
+    const { rows: bonusRows } = await pool.query(
+      "SELECT * FROM product_bonuses WHERE company_id = $1 AND family = 'soba' AND active ORDER BY name",
+      [companyId]
+    );
+    sobaPiloto.bonus = bonusRows.map((b) => ({
+      nome: b.name, preco: Number(b.price), precoDefinidoZero: Number(b.price) === 0,
+      quantidades: { P: Number(b.qty_p), M: Number(b.qty_m), G: Number(b.qty_g), unidade: b.qty_unit },
+      ingrediente: b.ingredient_name, notas: b.notes,
+      custoAdicional: null,
+      pendencia: 'custo adicional do omelete a confirmar na preparação Omelete do Sobá',
+    }));
+  } catch { sobaPiloto.bonus = []; }
   const itens = items.map((i) => {
     const custoReal = Number(i.cost || 0);
     const custoMercado = Number(i.market_cost || 0);
@@ -306,6 +323,7 @@ async function loadFichas(pool, companyId) {
     today,
     products: montados,
     sobaPiloto,
+    gruposTamanhos: groupFamiliasTamanhos(montados),
     items: itens,
     units: UNITS,
     painelCmv: { ifoodDescontoPct, ifoodDescontoConfirmado },
@@ -677,6 +695,7 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
     res.json({
       total: data.sobaPiloto.total,
       sabores: data.sobaPiloto.sabores,
+      bonus: data.sobaPiloto.bonus || [],
       grupos: data.sobaPiloto.grupos.map((g) => ({
         chave: g.chave, rotulo: g.rotulo,
         linhas: g.linhas.map((l) => {

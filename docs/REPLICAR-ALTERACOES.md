@@ -89,3 +89,31 @@ duplicar/sumir (mais Família em grupo próprio), média/menor/maior/
 posição/`n` com última coleta por concorrente e promoção fora da média,
 "aguardando busca" sem zero, direto sem mercado e permissão da API
 (tela e integração).
+
+
+## v2.61.0 — Sobá 6 sabores x 3 tamanhos + bônus omelete (24/12/2026)
+
+- Regra genérica: família com sabores x tamanhos vira uma variação por
+  combinação (custo/preço/CMV próprios, agrupamento visual por tamanho,
+  sem média entre sabores). Bônus/opcional sem preço extra fica fora
+  dos sabores, em `product_bonuses` (preço definido zero, quantidade
+  extra por tamanho, custo adicional como pendência até ligar a
+  preparação). Migração de cadastro idempotente por marcador em
+  `app_migrations`, completa só campo vazio e nunca sobrescreve edição
+  manual; produto genérico antigo é mantido como pendência visível.
+- Dado da Caldin (não vai para outra instalação): sabores Bovino,
+  Suíno, Frango, Camarão, Shitake e Sem Carne; tamanhos P 500ml /
+  M 800ml / G 1,1L; preços dos cardápios Saipos/iFood lidos em
+  19/12/2026 (sem fonte = pendência); quantidades de referência da
+  base por tamanho; yakisoba com 4 tamanhos.
+- Arquivos: `server/soba-variacoes.js` (cadastro), `server/db.js`
+  (tabela `product_bonuses` + chamada da migração), `server/mercado.js`
+  (ordem dos sabores, bônus fora dos vendáveis), `server/fichas.js` e
+  `public/app.js` (bônus na tela/API do piloto).
+
+- Complemento v2.61.0: `server/familias-tamanhos.js` guarda a regra de
+  tamanhos por família (sobá 3, yakisoba/yakimeshi 4, caldos/moqueca/
+  bobó/dobradinha P e G 1 litro), cadastra moqueca/bobó/dobradinha
+  P/G e yakimeshi P/M/G/GG com preço de fonte datada e agrupa a tela
+  de resultado por família/tamanho sem duplicar/sumir. Caldo G 1 litro
+  por sabor é próxima passada (preço varia por sabor).

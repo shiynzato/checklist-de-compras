@@ -3498,3 +3498,98 @@ test('sobá agrupado por tamanho: 3x6=18 sem duplicar/sumir, mercado derivado e 
   assert.equal((await viaChave(chaveCompras, corpoObs)).status, 403);
   assert.equal((await viaChave(chavePrecos, corpoObs)).status, 201);
 });
+
+// ---------- sobá 6 sabores x 3 tamanhos + bônus omelete (v2.61.0) ----------
+test('sobá 18 variações cadastradas, omelete dobro é bônus sem preço extra', async () => {
+  const { SABORES, VARIACOES, BONUS_OMELETE, seedSobaVariacoes } = require('../server/soba-variacoes');
+  const { parseSobaVariation, groupSobaProducts } = require('../server/mercado');
+  assert.deepEqual(SABORES, ['Bovino', 'Suíno', 'Frango', 'Camarão', 'Shitake', 'Sem Carne']);
+  assert.equal(VARIACOES.length, 18);
+  assert.equal(new Set(VARIACOES.map((v) => v.nome)).size, 18, 'sem duplicar variação');
+  for (const t of ['P', 'M', 'G']) {
+    assert.equal(VARIACOES.filter((v) => v.tamanho === t).length, 6, `${t} tem 6 sabores`);
+  }
+  assert.ok(!VARIACOES.some((v) => /omelete/i.test(v.nome)), 'omelete dobro não é sabor');
+  assert.equal(BONUS_OMELETE.preco, 0, 'bônus com preço definido zero');
+  assert.equal(parseSobaVariation('Sobá com omelete em dobro'), null, 'bônus fora dos vendáveis');
+  // Preço sem fonte fica vazio (null), nunca copiado nem zero disfarçado.
+  const shitakeG = VARIACOES.find((v) => v.nome === 'Sobá Shitake G 1,1L');
+  assert.equal(shitakeG.precoIfood, null);
+  assert.equal(shitakeG.precoDireto, null);
+  const camaraoP = VARIACOES.find((v) => v.nome === 'Sobá Camarão P 500ml');
+  assert.equal(camaraoP.precoDireto, null, 'direto do camarão não copiado do iFood');
+  assert.equal(camaraoP.precoIfood, 49.9);
+  const semCarneM = VARIACOES.find((v) => v.nome === 'Sobá Sem Carne M 800ml');
+  assert.equal(semCarneM.precoDireto, 48.9);
+  assert.equal(semCarneM.precoIfood, null, 'iFood do sem carne a confirmar');
+
+  const seeded = await seedSobaVariacoes(pool);
+  assert.equal(seeded.applied, true);
+  assert.equal(seeded.resultados.length, 2, 'Brilhante e Carandá');
+  assert.equal((await seedSobaVariacoes(pool)).applied, false, 'migração única/idempotente');
+
+  const elvisBrilhante = (await call('POST', '/api/login', null, {
+    company: 'admin', username: 'elvis', password: 'elvis123',
+  })).data.token;
+  const piloto = (await call('GET', '/api/fichas/soba', elvisBrilhante)).data;
+  const porChave = Object.fromEntries(piloto.grupos.map((g) => [g.chave, g.linhas]));
+  for (const chave of ['grande', 'medio', 'pequeno']) {
+    const oficiais = porChave[chave].filter((l) => SABORES.includes(l.sabor));
+    assert.equal(oficiais.length, 6, `${chave}: 6 sabores oficiais`);
+    assert.deepEqual(oficiais.map((l) => l.sabor), SABORES, `${chave}: ordem dos sabores do Elvis`);
+  }
+  assert.ok(porChave['a-confirmar'].some((l) => l.nome === 'Sobá do Seu Jeito'),
+    'genérico mantido visível como pendência, sem apagar');
+  assert.ok(!piloto.grupos.some((g) => g.chave === 'familia'),
+    'Família não virou quarto tamanho sem produto real');
+  const ids = piloto.grupos.flatMap((g) => g.linhas.map((l) => l.productId));
+  assert.equal(new Set(ids).size, ids.length, 'nenhuma linha duplica');
+  assert.equal(piloto.bonus.length, 1);
+  assert.equal(piloto.bonus[0].nome, 'Omelete em dobro (bônus)');
+  assert.equal(piloto.bonus[0].preco, 0);
+  assert.equal(piloto.bonus[0].custoAdicional, null, 'custo do bônus pendente, nunca zero');
+  assert.match(piloto.bonus[0].pendencia, /custo adicional do omelete/);
+  // Linha sem preço de canal mostra pendência, sem CMV/ideal inventados.
+  const linhaShitakeG = porChave.grande.find((l) => l.sabor === 'Shitake');
+  assert.ok(!linhaShitakeG.ifood.preco, 'shitake G sem preço iFood inventado');
+  assert.equal(linhaShitakeG.custo, null, 'custo incompleto é vazio, nunca R$ 0,00');
+  assert.ok(linhaShitakeG.faltas.length > 0, 'pendências nomeadas na linha');
+});
+
+test('tamanhos por família: caldos/moqueca/bobó/dobradinha P e G, yakimeshi 4', async () => {
+  const { REGRAS_TAMANHOS, VARIACOES, parseFamiliaTamanho, seedFamiliasTamanhos } = require('../server/familias-tamanhos');
+  assert.deepEqual(REGRAS_TAMANHOS.soba, ['P', 'M', 'G']);
+  assert.equal(REGRAS_TAMANHOS.yakisoba.length, 4);
+  assert.equal(REGRAS_TAMANHOS.yakimeshi.length, 4);
+  assert.deepEqual(REGRAS_TAMANHOS.caldos, ['P', 'G 1 litro']);
+  assert.equal(VARIACOES.length, 10);
+  assert.equal(parseFamiliaTamanho({ name: 'Caldo Verde', portionQty: 500 }).tamanho, 'P');
+  assert.equal(parseFamiliaTamanho({ name: 'Nossos Caldos 1 L (sabor à escolha)', portionQty: 1000 }).tamanho, 'G 1 litro');
+  assert.equal(parseFamiliaTamanho({ name: 'Yakimeshi GG Família 1,3kg' }).tamanho, 'GG');
+  assert.equal(parseFamiliaTamanho({ name: 'Sobá Bovino G 1,1L' }), null, 'sobá tem piloto próprio');
+
+  const seeded = await seedFamiliasTamanhos(pool);
+  assert.equal(seeded.applied, true);
+  assert.equal((await seedFamiliasTamanhos(pool)).applied, false, 'migração única/idempotente');
+
+  const elvisBrilhante = (await call('POST', '/api/login', null, {
+    company: 'admin', username: 'elvis', password: 'elvis123',
+  })).data.token;
+  const data = (await call('GET', '/api/fichas', elvisBrilhante)).data;
+  const grupos = Object.fromEntries(data.gruposTamanhos.map((g) => [g.familia, g.linhas]));
+  assert.ok(grupos.caldos.some((l) => l.tamanho === 'P'), 'caldos com linhas P');
+  assert.ok(grupos.caldos.some((l) => l.tamanho === 'G 1 litro'), 'caldos com G 1 litro');
+  for (const familia of ['moqueca', 'bobo', 'dobradinha']) {
+    assert.ok(grupos[familia].some((l) => l.tamanho === 'P'), `${familia} P`);
+    assert.ok(grupos[familia].some((l) => l.tamanho === 'G 1 litro'), `${familia} G 1 litro`);
+  }
+  const tamanhosYakimeshi = [...new Set(grupos.yakimeshi.map((l) => l.tamanho))];
+  for (const t of ['P', 'M', 'G', 'GG']) assert.ok(tamanhosYakimeshi.includes(t), `yakimeshi ${t}`);
+  assert.ok(grupos.yakimeshi.some((l) => l.nome === 'Yakimeshi' && l.tamanho === 'a confirmar'),
+    'yakimeshi genérico mantido visível, sem apagar');
+  const ids = data.gruposTamanhos.flatMap((g) => g.linhas.map((l) => l.productId));
+  assert.equal(new Set(ids).size, ids.length, 'nenhuma linha duplica entre famílias');
+  const gg = data.products.find((p) => p.name === 'Yakimeshi GG Família 1,3kg');
+  assert.equal(gg.salePrice, 0, 'direto do yakimeshi GG a confirmar, não copiado');
+  assert.equal(gg.salePriceIfood, 92.9);
+});

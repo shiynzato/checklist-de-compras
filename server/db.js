@@ -8,6 +8,8 @@ types.setTypeParser(1082, (v) => v);
 const { seedVersiculos } = require('./versiculos');
 const { seedCarandaCompany, seedCarandaCatalog } = require('./empresa-caranda');
 const { seedCardapioFichas, seedCaldo1L } = require('./cardapio-fichas');
+const { seedSobaVariacoes } = require('./soba-variacoes');
+const { seedFamiliasTamanhos } = require('./familias-tamanhos');
 
 const SCHEMA = `
 -- Banco da mensagem de bom dia: um versículo e uma mensagem de incentivo por dia (gravado ao iniciar)
@@ -493,6 +495,28 @@ CREATE TABLE IF NOT EXISTS market_observations (
 CREATE INDEX IF NOT EXISTS market_obs_company_product
   ON market_observations (company_id, product_id, observed_at DESC);
 
+-- Bônus/opcional sem preço extra (ex.: omelete em dobro do sobá,
+-- 24/12/2026): não é sabor nem produto vendável; price 0 é preço
+-- definido de bônus, não custo faltante. Quantidade extra por tamanho
+-- (P/M/G) para o custo adicional ficar visível quando a preparação
+-- tiver custo ligado; sem custo, pendência nomeada, nunca zero.
+CREATE TABLE IF NOT EXISTS product_bonuses (
+  id              TEXT PRIMARY KEY,
+  company_id      TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  family          TEXT NOT NULL DEFAULT '',
+  name            TEXT NOT NULL,
+  price           NUMERIC(12,2) NOT NULL DEFAULT 0,
+  qty_p           NUMERIC(12,4) NOT NULL DEFAULT 0,
+  qty_m           NUMERIC(12,4) NOT NULL DEFAULT 0,
+  qty_g           NUMERIC(12,4) NOT NULL DEFAULT 0,
+  qty_unit        TEXT NOT NULL DEFAULT 'kg',
+  ingredient_name TEXT NOT NULL DEFAULT '',
+  notes           TEXT NOT NULL DEFAULT '',
+  active          BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (company_id, family, name)
+);
+
 -- Preço médio de mercado (ESTIMATIVA) para ingrediente ainda sem compra registrada.
 -- Vale como custo provisório na ficha/painel, sempre marcado como estimativa, e é
 -- substituído (limpo) quando a compra real entra. Quem lança é o Muse, com fonte e data.
@@ -861,6 +885,8 @@ async function migrate(pool) {
   // embalagem por porção no CMV (migração única, sem apagar ficha existente).
   await seedCardapioFichas(pool);
   await seedCaldo1L(pool);
+  await seedSobaVariacoes(pool);
+  await seedFamiliasTamanhos(pool);
   await seedVersiculos(pool);
 }
 
