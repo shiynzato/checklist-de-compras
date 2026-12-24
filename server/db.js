@@ -743,6 +743,95 @@ CREATE TABLE IF NOT EXISTS day_closures (
   notes      TEXT NOT NULL DEFAULT '',
   PRIMARY KEY (company_id, close_date)
 );
+-- Fechamento do dia (24/12/2026, pedido do Elvis): quatro fontes por dia,
+-- separadas e sem somar duplicado. Saipos = fechamento de caixa (norte do
+-- faturamento); iFood tem DUAS contas (Caldin e Ôyakisoba, logins separados),
+-- uma linha por conta e por dia; Anota Aí = balcão/direto, que pode já estar
+-- dentro do Saipos: o robô de vendas copia o Anota Aí para o Saipos, então o
+-- Anota Aí NUNCA soma no consolidado; a linha dele é conferência origem x
+-- cópia (venda que o robô não copiou é pendência). Lançamento de balcão no
+-- Anota Aí é ocasional: dia sem lançamento é "sem lançamento hoje", não
+-- pendência. Campo sem
+-- fonte real fica NULL e a tela mostra pendência nomeada, nunca zero.
+CREATE TABLE IF NOT EXISTS daily_cash_closings (
+  id                       TEXT PRIMARY KEY,
+  company_id               TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  close_date               DATE NOT NULL,
+  unit                     TEXT NOT NULL DEFAULT '',
+  store_label              TEXT NOT NULL DEFAULT '',
+  cash_status              TEXT NOT NULL DEFAULT 'nao_lido' CHECK (cash_status IN ('fechado','aberto','sem_movimento','nao_lido')),
+  total_amount             NUMERIC(12,2) CHECK (total_amount IS NULL OR total_amount >= 0),
+  payments                 JSONB NOT NULL DEFAULT '[]'::jsonb,
+  expected_cash            NUMERIC(12,2) CHECK (expected_cash IS NULL OR expected_cash >= 0),
+  counted_cash             NUMERIC(12,2) CHECK (counted_cash IS NULL OR counted_cash >= 0),
+  withdrawal_amount        NUMERIC(12,2) CHECK (withdrawal_amount IS NULL OR withdrawal_amount >= 0),
+  card_machine_status      TEXT NOT NULL DEFAULT 'nao_lido' CHECK (card_machine_status IN ('confrontado','faltando','sem_movimento','nao_lido')),
+  card_machine_notes       TEXT NOT NULL DEFAULT '',
+  difference_justification TEXT NOT NULL DEFAULT '',
+  source                   TEXT NOT NULL DEFAULT 'manual',
+  source_ref               TEXT,
+  notes                    TEXT NOT NULL DEFAULT '',
+  created_by               TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at               TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS daily_cash_closings_day ON daily_cash_closings (company_id, close_date DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS daily_cash_closings_ref ON daily_cash_closings (company_id, source_ref) WHERE source_ref IS NOT NULL AND source_ref <> '';
+CREATE TABLE IF NOT EXISTS daily_ifood_closings (
+  id                  TEXT PRIMARY KEY,
+  company_id          TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  close_date          DATE NOT NULL,
+  account             TEXT NOT NULL CHECK (account IN ('caldin','oyakisoba')),
+  store_label         TEXT NOT NULL DEFAULT '',
+  read_status         TEXT NOT NULL DEFAULT 'nao_lido' CHECK (read_status IN ('lido','parcial','nao_lido')),
+  orders              INTEGER CHECK (orders IS NULL OR orders >= 0),
+  gross_amount        NUMERIC(12,2) CHECK (gross_amount IS NULL OR gross_amount >= 0),
+  discount_store      NUMERIC(12,2) CHECK (discount_store IS NULL OR discount_store >= 0),
+  discount_ifood      NUMERIC(12,2) CHECK (discount_ifood IS NULL OR discount_ifood >= 0),
+  bonus_amount        NUMERIC(12,2) CHECK (bonus_amount IS NULL OR bonus_amount >= 0),
+  delivery_amount     NUMERIC(12,2) CHECK (delivery_amount IS NULL OR delivery_amount >= 0),
+  fees_amount         NUMERIC(12,2) CHECK (fees_amount IS NULL OR fees_amount >= 0),
+  promotions_store    NUMERIC(12,2) CHECK (promotions_store IS NULL OR promotions_store >= 0),
+  services_amount     NUMERIC(12,2) CHECK (services_amount IS NULL OR services_amount >= 0),
+  adjustments_amount  NUMERIC(12,2),
+  ifood_pago_discount NUMERIC(12,2) CHECK (ifood_pago_discount IS NULL OR ifood_pago_discount >= 0),
+  source              TEXT NOT NULL DEFAULT 'manual',
+  source_ref          TEXT,
+  notes               TEXT NOT NULL DEFAULT '',
+  created_by          TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS daily_ifood_closings_day ON daily_ifood_closings (company_id, close_date DESC, account);
+CREATE UNIQUE INDEX IF NOT EXISTS daily_ifood_closings_ref ON daily_ifood_closings (company_id, source_ref) WHERE source_ref IS NOT NULL AND source_ref <> '';
+CREATE TABLE IF NOT EXISTS daily_anotaai_closings (
+  id              TEXT PRIMARY KEY,
+  company_id      TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  close_date      DATE NOT NULL,
+  store_label     TEXT NOT NULL DEFAULT '',
+  unit            TEXT NOT NULL DEFAULT '',
+  read_status     TEXT NOT NULL DEFAULT 'nao_lido' CHECK (read_status IN ('lido','parcial','nao_lido')),
+  orders          INTEGER CHECK (orders IS NULL OR orders >= 0),
+  gross_amount    NUMERIC(12,2) CHECK (gross_amount IS NULL OR gross_amount >= 0),
+  payments        JSONB NOT NULL DEFAULT '[]'::jsonb,
+  overlap_status  TEXT NOT NULL DEFAULT 'nao_conferida' CHECK (overlap_status IN ('nao_conferida','sem_sobreposicao','sobreposicao_confirmada')),
+  overlap_orders  INTEGER CHECK (overlap_orders IS NULL OR overlap_orders >= 0),
+  overlap_amount  NUMERIC(12,2) CHECK (overlap_amount IS NULL OR overlap_amount >= 0),
+  source          TEXT NOT NULL DEFAULT 'manual',
+  source_ref      TEXT,
+  notes           TEXT NOT NULL DEFAULT '',
+  created_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE daily_anotaai_closings ADD COLUMN IF NOT EXISTS balcao_status TEXT NOT NULL DEFAULT 'nao_lido';
+ALTER TABLE daily_anotaai_closings ADD COLUMN IF NOT EXISTS balcao_orders INTEGER CHECK (balcao_orders IS NULL OR balcao_orders >= 0);
+ALTER TABLE daily_anotaai_closings ADD COLUMN IF NOT EXISTS balcao_amount NUMERIC(12,2) CHECK (balcao_amount IS NULL OR balcao_amount >= 0);
+ALTER TABLE daily_anotaai_closings ADD COLUMN IF NOT EXISTS robot_status TEXT NOT NULL DEFAULT 'nao_conferido';
+ALTER TABLE daily_anotaai_closings ADD COLUMN IF NOT EXISTS robot_missing_orders INTEGER CHECK (robot_missing_orders IS NULL OR robot_missing_orders >= 0);
+ALTER TABLE daily_anotaai_closings ADD COLUMN IF NOT EXISTS robot_missing_amount NUMERIC(12,2) CHECK (robot_missing_amount IS NULL OR robot_missing_amount >= 0);
+CREATE INDEX IF NOT EXISTS daily_anotaai_closings_day ON daily_anotaai_closings (company_id, close_date DESC);
+CREATE UNIQUE INDEX IF NOT EXISTS daily_anotaai_closings_ref ON daily_anotaai_closings (company_id, source_ref) WHERE source_ref IS NOT NULL AND source_ref <> '';
 -- Embalagem: teto semanal de gasto definido pelo administrador e contagem
 -- física separada do estoque do sistema (contar não muda o estoque; a
 -- diferença fica registrada para conferir consumo, perda ou lançamento).

@@ -143,6 +143,7 @@ const S = {
   finView: 'contas', // dentro do Financeiro: contas | compras (compras por data) | vendas (só PJ)
   vendasDate: todayISO(), // dia aberto em Vendas e repasse (abre em hoje)
   vendas: null, // administrador: vendas do dia por canal e turno (PJ)
+  fechamento: null, // administrador: fechamento do dia (Saipos + 2x iFood + Anota Aí)
   // Compras por data: período com data início e data fim (abre hoje/hoje),
   // aplicado no botão Filtrar — sem deslizar dia a dia (Elvis, 23/12/2026).
   comprasPeriodo: { de: todayISO(), ate: todayISO(), deAplicado: todayISO(), ateAplicado: todayISO() },
@@ -361,14 +362,16 @@ async function loadTab(tab = S.tab) {
     case 'financeiro': {
       // Somente administradores: a API recusa os demais papéis (contas e
       // compras por data, que fica dentro do Financeiro)
-      const [contas, comprasDia, vendas] = await Promise.all([
+      const [contas, comprasDia, vendas, fechamento] = await Promise.all([
         api('GET', '/api/admin/financeiro?situacao=todos'),
         api('GET', `/api/admin/financeiro/compras-dia?de=${S.comprasPeriodo.deAplicado}&ate=${S.comprasPeriodo.ateAplicado}`),
         api('GET', `/api/admin/vendas?data=${S.vendasDate}`),
+        api('GET', `/api/admin/fechamento-dia?data=${S.vendasDate}`),
       ]);
       S.financeiro = contas;
       S.comprasDia = comprasDia;
       S.vendas = vendas;
+      S.fechamento = fechamento;
       break;
     }
     default:
@@ -5288,7 +5291,7 @@ function finBloco(titulo, list, vazio, classe = '', soma = finSoma) {
 function finViewSwitch() {
   const btn = (key, label) => `<button class="fin-view-btn ${S.finView === key ? 'on' : ''}" role="tab" aria-selected="${S.finView === key}" data-act="finView" data-key="${key}">${label}</button>`;
   // Vendas são da loja: só existem na aba Pessoa Jurídica, nunca na PF.
-  const vendas = S.finFilter.titularidade === 'pj' ? btn('vendas', '📈 Vendas e repasse') : '';
+  const vendas = S.finFilter.titularidade === 'pj' ? btn('vendas', '📈 Vendas e repasse') + btn('fechamento', '🧾 Fechamento do dia') : '';
   return `<div class="fin-view-switch" role="tablist" aria-label="Contas, compras por data ou vendas">${btn('contas', 'Contas')}${btn('compras', '🛒 Compras por data')}${vendas}</div>`;
 }
 
@@ -5412,6 +5415,207 @@ function vendaBody(fd) {
     dataRepasse: fd.get('dataRepasse') || null,
     observacoes: fd.get('observacoes'),
   };
+}
+
+
+// ================= fechamento do dia (Saipos + 2 contas iFood + Anota Aí) =================
+// Abre pelo veredito: faturamento (norte do Saipos), nosso líquido iFood das
+// duas contas, diferenças de caixa e pendências. Campo sem fonte real aparece
+// como pendência nomeada, nunca como zero. Rotina diária: relatório às 23h20.
+const FECH_CASH_STATUS = { fechado: 'Fechado', aberto: 'Aberto', sem_movimento: 'Sem movimento', nao_lido: 'Não lido' };
+const FECH_CARD_STATUS = { confrontado: 'Cupons confrontados', faltando: 'Faltou confronto', sem_movimento: 'Sem movimento', nao_lido: 'Não conferido' };
+const FECH_READ_STATUS = { lido: 'Lido', parcial: 'Leitura parcial', nao_lido: 'Não lido' };
+const FECH_OVERLAP = { nao_conferida: 'Cópia do robô a conferir', conferido: 'Cópia do robô conferida', copia_faltando: 'Robô não copiou tudo' };
+const FECH_BALCAO = { com_lancamento: 'Teve lançamento de balcão', sem_lancamento: 'Sem lançamento hoje', nao_lido: 'Balcão não conferido' };
+const fechMoneyOr = (v) => (v == null ? 'pendente' : finMoney(v));
+
+function fechRowSaipos(c) {
+  const dif = c.diferenca == null ? 'dinheiro esperado x contado pendente'
+    : c.diferenca === 0 ? 'dinheiro conferido, sem diferença'
+    : `diferença ${finMoney(c.diferenca)}${c.justificativaDiferenca ? ` · ${esc(c.justificativaDiferenca)}` : ' · sem justificativa'}`;
+  return `
+  <article class="item compact list-row fin-row">
+    <div class="name">Saipos ${esc(c.loja || c.unidade || '')} <span class="tag">${esc(c.statusCaixaRotulo)}</span></div>
+    <div class="btns fin-btns"><span class="fin-valor">${fechMoneyOr(c.total)}</span>
+      <button class="btn icon-btn square-btn" data-act="fechEditCaixa" data-id="${c.id}" title="Editar fechamento de caixa" aria-label="Editar fechamento de caixa">✎</button></div>
+    <div class="who fin-meta">${c.formas.length ? c.formas.map((f) => `${esc(f.forma)} ${finMoney(f.valor)}`).join(' · ') : 'formas de pagamento pendentes'} · ${dif} · maquininha: ${esc(c.statusMaquininhaRotulo)}</div>
+  </article>`;
+}
+
+function fechRowIfood(f) {
+  return `
+  <article class="item compact list-row fin-row">
+    <div class="name">${esc(f.contaRotulo)} <span class="tag">${esc(f.statusLeituraRotulo)}</span></div>
+    <div class="btns fin-btns"><span class="fin-valor">${fechMoneyOr(f.liquido)}</span>
+      <button class="btn icon-btn square-btn" data-act="fechEditIfood" data-id="${f.id}" title="Editar fechamento iFood" aria-label="Editar fechamento iFood">✎</button></div>
+    <div class="who fin-meta">${f.pedidos != null ? `${f.pedidos} pedido(s) · ` : 'pedidos pendentes · '}bruto ${fechMoneyOr(f.bruto)} · desconto da loja ${fechMoneyOr(f.descontoLoja)} · desconto do iFood ${fechMoneyOr(f.descontoIfood)} (não sai do líquido) · bônus ${fechMoneyOr(f.bonus)} · entrega ${fechMoneyOr(f.entrega)} (do iFood, fora da conta) · taxas ${fechMoneyOr(f.taxas)} · promoções da loja ${fechMoneyOr(f.promocoesLoja)} · serviços ${fechMoneyOr(f.servicos)} · ajustes ${fechMoneyOr(f.ajustes)} · iFood Pago ${fechMoneyOr(f.descontoIfoodPago)} · líquido do dia ${fechMoneyOr(f.liquido)}${f.componentesFaltantes && f.componentesFaltantes.length ? ` · falta: ${esc(f.componentesFaltantes.join(', '))}` : ''}</div>
+  </article>`;
+}
+
+function fechRowAnota(a) {
+  const balcao = a.statusBalcao === 'com_lancamento'
+    ? `balcão: ${a.pedidosBalcao != null ? `${a.pedidosBalcao} lançamento(s)` : 'com lançamento'} ${fechMoneyOr(a.valorBalcao)}`
+    : a.statusBalcao === 'sem_lancamento' ? 'balcão: sem lançamento hoje' : 'balcão: não conferido';
+  const robo = a.statusRobo === 'copia_faltando'
+    ? `robô não copiou: ${a.pedidosNaoCopiados != null ? `${a.pedidosNaoCopiados} pedido(s)` : ''} ${a.valorNaoCopiado != null ? finMoney(a.valorNaoCopiado) : ''}`
+    : `robô: ${esc(a.statusRoboRotulo)}`;
+  return `
+  <article class="item compact list-row fin-row">
+    <div class="name">Anota Aí ${esc(a.loja || a.unidade || '')} <span class="tag">${esc(a.statusLeituraRotulo)}</span></div>
+    <div class="btns fin-btns"><span class="fin-valor">${fechMoneyOr(a.total)}</span>
+      <button class="btn icon-btn square-btn" data-act="fechEditAnota" data-id="${a.id}" title="Editar Anota Aí" aria-label="Editar Anota Aí">✎</button></div>
+    <div class="who fin-meta">${a.pedidos != null ? `${a.pedidos} pedido(s) de origem · ` : ''}${a.formas.length ? a.formas.map((f) => `${esc(f.forma)} ${finMoney(f.valor)}`).join(' · ') + ' · ' : ''}${robo} · ${balcao} · nunca soma no consolidado (robô copia para o Saipos)</div>
+  </article>`;
+}
+
+function viewFechamentoDia() {
+  const d = S.fechamento;
+  const data = S.vendasDate;
+  const hoje = todayISO();
+  const nav = `
+  <div class="fin-compras-nav" aria-label="Escolher o dia do fechamento">
+    <button class="btn fin-dia-btn" data-act="fechDay" data-delta="-1" aria-label="Dia anterior">‹ Anterior</button>
+    <label class="fin-dia-campo">Data
+      <input id="fechData" type="date" value="${esc(data)}" aria-label="Data do fechamento">
+    </label>
+    <button class="btn fin-dia-btn" data-act="fechDay" data-delta="1" aria-label="Dia seguinte">Seguinte ›</button>
+  </div>
+  ${data !== hoje ? '<button class="btn small fin-compras-hoje" data-act="fechToday">Voltar para hoje</button>' : ''}`;
+  if (!d || d.data !== data) return `${nav}<p class="muted pad">Carregando o fechamento de ${fmtDate(data)}…</p>`;
+  const contasFaltando = ['caldin', 'oyakisoba'].filter((c) => !d.ifood.some((f) => f.conta === c));
+  return `
+  ${nav}
+  <div class="row-between pad-top">
+    <h3>Fechamento do dia — ${fmtDate(data)}</h3>
+  </div>
+  <p class="muted fin-filtro-nota">Quatro fontes separadas, sem somar duplicado: caixa do Saipos (norte do faturamento), iFood Caldin, iFood Ôyakisoba e balcão do Anota Aí. Relatório diário da rotina: <b>23h20</b>. Contrato iFood full service: a entrega é por conta do iFood e não entra no nosso líquido.</p>
+  <div class="card pad ${d.veredito === 'fechado' ? '' : 'fin-alerta'}">
+    <div class="name">${d.veredito === 'fechado' ? '✓' : '⚠'} ${esc(d.vereditoRotulo)}</div>
+    ${d.pendencias.length ? `<div class="min">${d.pendencias.map((p) => `• ${esc(p)}`).join('<br>')}</div>` : '<div class="min">Nenhuma pendência neste dia.</div>'}
+  </div>
+  <div class="fin-totais">
+    ${finTotal('Faturamento do dia (Saipos)', d.faturamentoSaipos == null ? 0 : d.faturamentoSaipos, 'norte do faturamento diário').replace(finMoney(d.faturamentoSaipos == null ? 0 : d.faturamentoSaipos), fechMoneyOr(d.faturamentoSaipos))}
+    ${finTotal('Faturamento consolidado', d.faturamentoConsolidado == null ? 0 : d.faturamentoConsolidado, d.consolidadoCompleto ? 'só o Saipos (Anota Aí nunca soma)' : (d.consolidadoRessalva || 'conferir pendências')).replace(finMoney(d.faturamentoConsolidado == null ? 0 : d.faturamentoConsolidado), fechMoneyOr(d.faturamentoConsolidado))}
+    ${finTotal('Nosso líquido iFood do dia', d.nossoLiquidoIfood == null ? 0 : d.nossoLiquidoIfood, d.nossoLiquidoIfoodCompleto ? 'Caldin + Ôyakisoba (fecha domingo, paga quarta)' : 'falta ler as duas contas').replace(finMoney(d.nossoLiquidoIfood == null ? 0 : d.nossoLiquidoIfood), fechMoneyOr(d.nossoLiquidoIfood))}
+    ${finTotal('Diferenças de caixa', 0, d.diferencasCaixa.length ? d.diferencasCaixa.map((x) => `${esc(x.loja)} ${finMoney(x.diferenca)}${x.justificada ? ' (justificada)' : ' (sem justificativa)'}`).join(' · ') : 'nenhuma diferença registrada').replace(finMoney(0), d.diferencasCaixa.length ? String(d.diferencasCaixa.length) : '0')}
+  </div>
+  <section class="group fin-bloco">
+    <h3 class="fin-bloco-titulo"><span>Caixa — Saipos</span><button class="btn small" data-act="fechNewCaixa">+ Registrar caixa</button></h3>
+    ${d.saipos.length ? d.saipos.map(fechRowSaipos).join('') : '<div class="card pad center">Nenhum fechamento de caixa registrado neste dia. Pendência: Saipos não lido.</div>'}
+  </section>
+  <section class="group fin-bloco">
+    <h3 class="fin-bloco-titulo"><span>iFood — duas contas</span></h3>
+    ${d.ifood.map(fechRowIfood).join('')}
+    ${contasFaltando.map((c) => `<div class="card pad center">Conta ${c === 'caldin' ? 'iFood Caldin' : 'iFood Ôyakisoba'} não lida neste dia. <button class="btn small" data-act="fechNewIfood" data-conta="${c}">+ Registrar</button></div>`).join('')}
+  </section>
+  <section class="group fin-bloco">
+    <h3 class="fin-bloco-titulo"><span>Anota Aí — origem e balcão ocasional</span><button class="btn small" data-act="fechNewAnota">+ Registrar Anota Aí</button></h3>
+    ${d.anotaai.length ? d.anotaai.map(fechRowAnota).join('') : '<div class="card pad center">Leitura do Anota Aí não registrada neste dia (pendência). Balcão sem lançamento é normal e não é pendência.</div>'}
+  </section>
+  <p class="muted fin-filtro-nota">Fórmulas: líquido iFood = bruto − desconto da loja − taxas/comissões − promoções e cupons da loja − serviços + bônus + ajustes − descontos do iFood Pago. Entrega fica fora (full service). Consolidado = Saipos. O Anota Aí nunca soma: o robô de vendas copia as vendas dele para o Saipos, e a linha do Anota Aí é conferência origem x cópia (o que o robô não copiou vira pendência). O líquido do iFood também não soma, porque os pedidos do iFood já passam pelo caixa do Saipos. Balcão no Anota Aí é ocasional: sem lançamento no dia é situação normal.</p>`;
+}
+
+function fechFormasTexto(formas) {
+  return (formas || []).map((f) => `${f.forma}; ${String(f.valor).replace('.', ',')}`).join('\n');
+}
+function fechFormasParse(texto) {
+  return String(texto || '').split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const [forma, valor] = l.split(';').map((x) => (x || '').trim());
+    return { forma, valor };
+  });
+}
+const fechOpt = (map, sel) => Object.entries(map).map(([k, l]) => `<option value="${k}" ${sel === k ? 'selected' : ''}>${l}</option>`).join('');
+const fechVal = (v) => (v == null || v === '' ? '' : esc(String(v).replace('.', ',')));
+
+function fechCaixaForm(c) {
+  const x = c || { data: S.vendasDate, statusCaixa: 'fechado', statusMaquininha: 'nao_lido' };
+  return `
+    <label>Data <input name="data" type="date" required value="${esc(x.data)}"></label>
+    <label>Loja/unidade <input name="loja" maxlength="120" value="${esc(x.loja || x.unidade || '')}" placeholder="ex.: Caldin Brilhante"></label>
+    <label>Situação do caixa <select name="statusCaixa">${fechOpt(FECH_CASH_STATUS, x.statusCaixa)}</select></label>
+    <label>Total apurado no Saipos (R$) <input name="total" inputmode="decimal" value="${fechVal(x.total)}" placeholder="vazio = pendente"></label>
+    <label>Formas de pagamento (uma por linha: forma; valor)
+      <textarea name="formas" rows="4" placeholder="Pago Online; 1.234,56&#10;Dinheiro; 160,73">${esc(fechFormasTexto(x.formas))}</textarea></label>
+    <label>Dinheiro esperado (R$) <input name="dinheiroEsperado" inputmode="decimal" value="${fechVal(x.dinheiroEsperado)}"></label>
+    <label>Dinheiro contado (R$) <input name="dinheiroContado" inputmode="decimal" value="${fechVal(x.dinheiroContado)}"></label>
+    <label>Sangria (R$) <input name="sangria" inputmode="decimal" value="${fechVal(x.sangria)}"></label>
+    <label>Maquininha <select name="statusMaquininha">${fechOpt(FECH_CARD_STATUS, x.statusMaquininha)}</select></label>
+    <label>Justificativa da diferença (se houver) <input name="justificativaDiferenca" maxlength="500" value="${esc(x.justificativaDiferenca || '')}"></label>
+    <label>Observações <input name="observacoes" maxlength="1000" value="${esc(x.observacoes || '')}"></label>
+    ${c ? `<button type="button" class="btn danger small" data-act="fechDeleteCaixa" data-id="${c.id}">✕ Excluir este registro</button>` : ''}`;
+}
+function fechCaixaBody(fd) {
+  const vazio = (k) => (fd.get(k) === '' ? null : fd.get(k));
+  return { data: fd.get('data'), loja: fd.get('loja'), statusCaixa: fd.get('statusCaixa'),
+    total: vazio('total'), formas: fechFormasParse(fd.get('formas')),
+    dinheiroEsperado: vazio('dinheiroEsperado'), dinheiroContado: vazio('dinheiroContado'), sangria: vazio('sangria'),
+    statusMaquininha: fd.get('statusMaquininha'), justificativaDiferenca: fd.get('justificativaDiferenca'), observacoes: fd.get('observacoes') };
+}
+
+function fechIfoodForm(f, conta) {
+  const x = f || { data: S.vendasDate, conta, statusLeitura: 'lido' };
+  return `
+    <label>Data <input name="data" type="date" required value="${esc(x.data)}"></label>
+    <label>Conta <select name="conta"><option value="caldin" ${x.conta === 'caldin' ? 'selected' : ''}>iFood Caldin</option><option value="oyakisoba" ${x.conta === 'oyakisoba' ? 'selected' : ''}>iFood Ôyakisoba</option></select></label>
+    <label>Leitura <select name="statusLeitura">${fechOpt(FECH_READ_STATUS, x.statusLeitura)}</select></label>
+    <label>Pedidos <input name="pedidos" type="number" min="0" step="1" value="${x.pedidos == null ? '' : esc(String(x.pedidos))}"></label>
+    <label>Valor bruto (R$) <input name="bruto" inputmode="decimal" value="${fechVal(x.bruto)}"></label>
+    <label>Desconto arcado pela loja (R$) <input name="descontoLoja" inputmode="decimal" value="${fechVal(x.descontoLoja)}"></label>
+    <label>Desconto arcado pelo iFood (R$) — não sai do líquido <input name="descontoIfood" inputmode="decimal" value="${fechVal(x.descontoIfood)}"></label>
+    <label>Bônus (R$) <input name="bonus" inputmode="decimal" value="${fechVal(x.bonus)}"></label>
+    <label>Entrega (R$) — informativo, do iFood (full service) <input name="entrega" inputmode="decimal" value="${fechVal(x.entrega)}"></label>
+    <label>Taxas e comissões (R$) <input name="taxas" inputmode="decimal" value="${fechVal(x.taxas)}"></label>
+    <label>Promoções e cupons da loja (R$) <input name="promocoesLoja" inputmode="decimal" value="${fechVal(x.promocoesLoja)}"></label>
+    <label>Serviços (R$) <input name="servicos" inputmode="decimal" value="${fechVal(x.servicos)}"></label>
+    <label>Ajustes (R$, pode ser negativo) <input name="ajustes" inputmode="decimal" value="${fechVal(x.ajustes)}"></label>
+    <label>Descontos do iFood Pago (R$) <input name="descontoIfoodPago" inputmode="decimal" value="${fechVal(x.descontoIfoodPago)}"></label>
+    <label>Observações <input name="observacoes" maxlength="1000" value="${esc(x.observacoes || '')}"></label>
+    <p class="muted">Deixe vazio o que a fonte não mostrou: vira pendência nomeada, nunca zero. O líquido só calcula com todos os componentes.</p>
+    ${f ? `<button type="button" class="btn danger small" data-act="fechDeleteIfood" data-id="${f.id}">✕ Excluir este registro</button>` : ''}`;
+}
+function fechIfoodBody(fd) {
+  const vazio = (k) => (fd.get(k) === '' ? null : fd.get(k));
+  return { data: fd.get('data'), conta: fd.get('conta'), statusLeitura: fd.get('statusLeitura'),
+    pedidos: fd.get('pedidos') === '' ? null : fd.get('pedidos'), bruto: vazio('bruto'),
+    descontoLoja: vazio('descontoLoja'), descontoIfood: vazio('descontoIfood'), bonus: vazio('bonus'),
+    entrega: vazio('entrega'), taxas: vazio('taxas'), promocoesLoja: vazio('promocoesLoja'),
+    servicos: vazio('servicos'), ajustes: vazio('ajustes'), descontoIfoodPago: vazio('descontoIfoodPago'),
+    observacoes: fd.get('observacoes') };
+}
+
+function fechAnotaForm(a) {
+  const x = a || { data: S.vendasDate, statusLeitura: 'lido', statusRobo: 'nao_conferido', statusBalcao: 'nao_lido' };
+  return `
+    <label>Data <input name="data" type="date" required value="${esc(x.data)}"></label>
+    <label>Loja/unidade <input name="loja" maxlength="120" value="${esc(x.loja || x.unidade || '')}" placeholder="ex.: Caldos Caldín"></label>
+    <label>Leitura do dia <select name="statusLeitura">${fechOpt(FECH_READ_STATUS, x.statusLeitura)}</select></label>
+    <label>Pedidos de origem no Anota Aí <input name="pedidos" type="number" min="0" step="1" value="${x.pedidos == null ? '' : esc(String(x.pedidos))}"></label>
+    <label>Total de origem do dia (R$) <input name="total" inputmode="decimal" value="${fechVal(x.total)}"></label>
+    <label>Formas de pagamento (uma por linha: forma; valor)
+      <textarea name="formas" rows="4" placeholder="Online-Pix; 500,00&#10;Dinheiro; 60,00">${esc(fechFormasTexto(x.formas))}</textarea></label>
+    <label>Cópia do robô para o Saipos <select name="statusRobo">${fechOpt(FECH_OVERLAP, x.statusRobo)}</select></label>
+    <label>Pedidos que o robô não copiou <input name="pedidosNaoCopiados" type="number" min="0" step="1" value="${x.pedidosNaoCopiados == null ? '' : esc(String(x.pedidosNaoCopiados))}"></label>
+    <label>Valor que o robô não copiou (R$) <input name="valorNaoCopiado" inputmode="decimal" value="${fechVal(x.valorNaoCopiado)}"></label>
+    <label>Balcão (ocasional) <select name="statusBalcao">${fechOpt(FECH_BALCAO, x.statusBalcao)}</select></label>
+    <label>Lançamentos de balcão <input name="pedidosBalcao" type="number" min="0" step="1" value="${x.pedidosBalcao == null ? '' : esc(String(x.pedidosBalcao))}"></label>
+    <label>Valor de balcão (R$) <input name="valorBalcao" inputmode="decimal" value="${fechVal(x.valorBalcao)}"></label>
+    <label>Observações <input name="observacoes" maxlength="1000" value="${esc(x.observacoes || '')}"></label>
+    <p class="muted">O robô copia as vendas do Anota Aí para o Saipos: o Anota Aí nunca soma no faturamento consolidado. Balcão é ocasional: "sem lançamento hoje" é situação normal, não pendência.</p>
+    ${a ? `<button type="button" class="btn danger small" data-act="fechDeleteAnota" data-id="${a.id}">✕ Excluir este registro</button>` : ''}`;
+}
+function fechAnotaBody(fd) {
+  const vazio = (k) => (fd.get(k) === '' ? null : fd.get(k));
+  const numOuNull = (k) => (fd.get(k) === '' ? null : fd.get(k));
+  return { data: fd.get('data'), loja: fd.get('loja'), statusLeitura: fd.get('statusLeitura'),
+    pedidos: numOuNull('pedidos'), total: vazio('total'),
+    formas: fechFormasParse(fd.get('formas')), statusRobo: fd.get('statusRobo'),
+    pedidosNaoCopiados: numOuNull('pedidosNaoCopiados'), valorNaoCopiado: vazio('valorNaoCopiado'),
+    statusBalcao: fd.get('statusBalcao'), pedidosBalcao: numOuNull('pedidosBalcao'), valorBalcao: vazio('valorBalcao'),
+    observacoes: fd.get('observacoes') };
+}
+
+async function fechLoad() {
+  S.fechamento = await api('GET', `/api/admin/fechamento-dia?data=${S.vendasDate}`);
 }
 
 async function vendasLoad() {
@@ -5647,7 +5851,7 @@ function viewFinanceiro() {
   </div>
   <div class="fin-painel" role="tabpanel" aria-label="Financeiro de ${rotuloAba}">
   ${finViewSwitch()}
-  ${S.finView === 'vendas' && titularidade === 'pj' ? viewVendas() : S.finView === 'compras' ? viewComprasDia() : `
+  ${S.finView === 'fechamento' && titularidade === 'pj' ? viewFechamentoDia() : S.finView === 'vendas' && titularidade === 'pj' ? viewVendas() : S.finView === 'compras' ? viewComprasDia() : `
   ${finPainelVisual(daAba, rotuloAba)}
   <div class="fin-totais">
     ${finTotal('A pagar', finSoma(pendentes.filter((c) => c.tipo !== 'receber')), `${pendentes.filter((c) => c.tipo !== 'receber').length} conta(s) em aberto`)}
@@ -5764,7 +5968,7 @@ async function finComprasLoad() {
 Object.assign(VIEWS, { financeiro: viewFinanceiro });
 Object.assign(ACT, {
   finView: async (el) => {
-    S.finView = ['compras', 'vendas'].includes(el.dataset.key) ? el.dataset.key : 'contas';
+    S.finView = ['compras', 'vendas', 'fechamento'].includes(el.dataset.key) ? el.dataset.key : 'contas';
     render();
     if (S.finView === 'compras' && (S.comprasDia?.de !== S.comprasPeriodo.deAplicado || S.comprasDia?.ate !== S.comprasPeriodo.ateAplicado)) {
       await finComprasLoad();
@@ -5772,6 +5976,10 @@ Object.assign(ACT, {
     }
     if (S.finView === 'vendas' && S.vendas?.data !== S.vendasDate) {
       await vendasLoad();
+      render();
+    }
+    if (S.finView === 'fechamento' && S.fechamento?.data !== S.vendasDate) {
+      await fechLoad();
       render();
     }
   },
@@ -5813,6 +6021,99 @@ Object.assign(ACT, {
     closeModal();
     await finReload();
     toast('Venda excluída');
+    render();
+  },
+
+  fechDay: async (el) => {
+    S.vendasDate = shiftDate(S.vendasDate, Number(el.dataset.delta) || 0);
+    S.fechamento = null;
+    render();
+    await fechLoad();
+    render();
+  },
+  fechToday: async () => {
+    S.vendasDate = todayISO();
+    S.fechamento = null;
+    render();
+    await fechLoad();
+    render();
+  },
+  fechNewCaixa: () => {
+    openModal('Registrar fechamento de caixa (Saipos)', fechCaixaForm(null), async (fd) => {
+      const body = fechCaixaBody(fd);
+      await api('POST', '/api/admin/fechamento-dia/caixa', body);
+      S.vendasDate = body.data;
+      await fechLoad();
+    }, 'Registrar caixa');
+  },
+  fechEditCaixa: (el) => {
+    const c = (S.fechamento?.saipos || []).find((x) => x.id === el.dataset.id);
+    if (!c) return;
+    openModal('Editar fechamento de caixa (Saipos)', fechCaixaForm(c), async (fd) => {
+      const body = fechCaixaBody(fd);
+      await api('PUT', `/api/admin/fechamento-dia/caixa/${c.id}`, body);
+      S.vendasDate = body.data;
+      await fechLoad();
+    });
+  },
+  fechDeleteCaixa: async (el) => {
+    if (!confirm('Excluir este registro de caixa do fechamento do dia?')) return;
+    await api('DELETE', `/api/admin/fechamento-dia/caixa/${el.dataset.id}`);
+    closeModal();
+    await fechLoad();
+    toast('Registro excluído');
+    render();
+  },
+  fechNewIfood: (el) => {
+    openModal('Registrar fechamento iFood do dia', fechIfoodForm(null, el.dataset.conta || 'caldin'), async (fd) => {
+      const body = fechIfoodBody(fd);
+      await api('POST', '/api/admin/fechamento-dia/ifood', body);
+      S.vendasDate = body.data;
+      await fechLoad();
+    }, 'Registrar iFood');
+  },
+  fechEditIfood: (el) => {
+    const f = (S.fechamento?.ifood || []).find((x) => x.id === el.dataset.id);
+    if (!f) return;
+    openModal('Editar fechamento iFood do dia', fechIfoodForm(f), async (fd) => {
+      const body = fechIfoodBody(fd);
+      await api('PUT', `/api/admin/fechamento-dia/ifood/${f.id}`, body);
+      S.vendasDate = body.data;
+      await fechLoad();
+    });
+  },
+  fechDeleteIfood: async (el) => {
+    if (!confirm('Excluir este registro iFood do fechamento do dia?')) return;
+    await api('DELETE', `/api/admin/fechamento-dia/ifood/${el.dataset.id}`);
+    closeModal();
+    await fechLoad();
+    toast('Registro excluído');
+    render();
+  },
+  fechNewAnota: () => {
+    openModal('Registrar balcão do Anota Aí', fechAnotaForm(null), async (fd) => {
+      const body = fechAnotaBody(fd);
+      await api('POST', '/api/admin/fechamento-dia/anotaai', body);
+      S.vendasDate = body.data;
+      await fechLoad();
+    }, 'Registrar Anota Aí');
+  },
+  fechEditAnota: (el) => {
+    const a = (S.fechamento?.anotaai || []).find((x) => x.id === el.dataset.id);
+    if (!a) return;
+    openModal('Editar balcão do Anota Aí', fechAnotaForm(a), async (fd) => {
+      const body = fechAnotaBody(fd);
+      await api('PUT', `/api/admin/fechamento-dia/anotaai/${a.id}`, body);
+      S.vendasDate = body.data;
+      await fechLoad();
+    });
+  },
+  fechDeleteAnota: async (el) => {
+    if (!confirm('Excluir este registro do Anota Aí do fechamento do dia?')) return;
+    await api('DELETE', `/api/admin/fechamento-dia/anotaai/${el.dataset.id}`);
+    closeModal();
+    await fechLoad();
+    toast('Registro excluído');
     render();
   },
   vendasFechar: async () => {

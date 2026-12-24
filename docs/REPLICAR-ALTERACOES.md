@@ -192,3 +192,52 @@ não cria/sem vazar, receita estimada provisória, shitake sem receita
 incompleto sem zero, bônus omelete com custo e preço 0, seed 2x sem
 duplicar nem sobrescrever manual e contadores fechando nas duas
 empresas.
+
+## v2.63.0 — Fechamento do dia (Saipos + 2 contas iFood + Anota Aí)
+
+### Regra genérica do programa
+- Nova tela no Financeiro (PJ, só administradores): "🧾 Fechamento do
+  dia", abrindo pelo veredito (faturamento, nosso líquido iFood,
+  diferenças de caixa e pendências). Especificação operacional completa
+  em `docs/FECHAMENTO-DO-DIA.md`.
+- Quatro fontes separadas por dia/empresa, sem somar duplicado:
+  (1) Saipos, fechamento de caixa (total, formas de pagamento, dinheiro
+  esperado x contado, sangria, situação do caixa, confronto da
+  maquininha); (2) e (3) iFood em DUAS contas distintas (ex.: loja A e
+  loja B, logins separados), uma linha por conta/dia com pedidos, bruto,
+  desconto da loja, desconto da plataforma, bônus, entrega, taxas,
+  promoções da loja, serviços, ajustes e descontos do pagador da
+  plataforma; (4) sistema de pedidos próprio (ex.: Anota Aí) como ORIGEM
+  cujas vendas um robô copia para o PDV.
+- Líquido iFood do dia = bruto − desconto da loja − taxas/comissões −
+  promoções/cupons da loja − serviços + bônus + ajustes − descontos do
+  iFood Pago. Contrato full service: entrega é coluna informativa e
+  NUNCA entra na fórmula. Componente sem fonte = líquido não calcula e
+  vira pendência nomeada (zero só se lançado como zero).
+- Robô de cópia: a origem NUNCA soma no consolidado
+  (`consolidado = total do PDV`); a linha da origem é conferência
+  origem x cópia e o que faltou copiar é a pendência "robô não copiou".
+- Lançamento ocasional na origem (balcão): dia sem lançamento é "sem
+  lançamento hoje", situação normal — nunca pendência, nunca zero
+  escondido; pendência só se a leitura falhar.
+- "Em aberto" = caixa não fechado, diferença sem justificativa,
+  maquininha sem confronto, qualquer conta iFood sem leitura, origem
+  sem leitura ou cópia do robô não conferida.
+- Lançamento manual estruturado, idempotente por referência de origem;
+  importação automática é integração futura (não há API das fontes
+  neste sistema).
+
+### Arquivos
+`server/fechamento-dia.js` (novo: validação, cálculo, veredito, API),
+`server/db.js` (tabelas `daily_cash_closings`, `daily_ifood_closings`,
+`daily_anotaai_closings`), `server/app.js` (registro das rotas),
+`public/app.js` (subaba, veredito, formulários), `public/sw.js` (cache),
+`docs/FECHAMENTO-DO-DIA.md` (novo), `tests/api.test.js`,
+`server/changelog.js`, `package.json`.
+
+### Dado do negócio (não vai para outra instalação)
+- Contas iFood: `caldin` (Caldos Caldin) e `oyakisoba` (Ôyakisoba),
+  logins separados. Relatório diário ao Elvis às 23h20
+  America/Campo_Grande (agendamento no chat principal, não no código).
+- Ôyakisoba aparece zerado no Saipos: tratar por loja/empresa, nunca
+  atribuir valores do Caldin ao Ôyakisoba.

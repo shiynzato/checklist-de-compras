@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.63.0',
+    date: '2026-12-24',
+    time: '12:10',
+    changes: [
+      'Fechamento do dia, pedido pelo Elvis: nova subaba no Financeiro (PJ) que abre pelo veredito do dia — faturamento, nosso líquido iFood das duas contas, diferenças de caixa e pendências em destaque. Quatro fontes separadas, sem somar duplicado: (1) Saipos, fechamento de caixa com total por forma de pagamento, dinheiro esperado x contado, sangria e confronto da maquininha; (2) iFood Caldin e (3) iFood Ôyakisoba, contas de logins separados, uma linha por dia com pedidos, bruto, desconto da loja, desconto do iFood, bônus, entrega, taxas, promoções da loja, serviços, ajustes e iFood Pago; (4) Anota Aí como origem. O relatório diário da rotina sai às 23h20.',
+      'Nosso líquido iFood do dia = bruto − desconto da loja − taxas/comissões − promoções e cupons da loja − serviços + bônus + ajustes − descontos do iFood Pago. Contrato full service: a entrega é por conta do iFood, fica como coluna informativa e nunca entra na conta. É o líquido apurado do dia (o iFood fecha domingo e paga quarta), não o dinheiro em conta. Componente que a fonte não mostrou fica vazio, o líquido não calcula e vira pendência nomeada — nunca zero escondido.',
+      'Regra do robô, corrigida pelo Elvis: o robô de vendas copia as vendas do Anota Aí para o Saipos, então o Anota Aí nunca soma no faturamento consolidado (consolidado = Saipos, o norte do dia). A linha do Anota Aí virou conferência origem x cópia: venda que o robô não copiou é pendência nomeada. Lançamento de balcão no Anota Aí é ocasional: dia sem lançamento aparece "sem lançamento hoje", situação normal, nunca pendência. Dia em aberto = caixa não fechado, diferença sem justificativa, maquininha sem confronto, alguma conta iFood sem leitura, Anota Aí sem leitura ou cópia do robô não conferida. Especificação em docs/FECHAMENTO-DO-DIA.md. Nada foi alterado no Saipos, no iFood ou no Anota Aí.',
+    ],
+  },
+  {
     version: '2.62.0',
     date: '2026-12-24',
     time: '15:00',

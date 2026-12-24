@@ -3792,3 +3792,103 @@ test('fichas iniciais abastecidas: sobá calcula, shitake incompleto, seed idemp
   assert.equal(depois.ingredients.find((i) => i.subProductId === comp.subProductId).qtyNum, 9.999,
     'quantidade lançada nunca sobrescrita');
 });
+
+test('fechamento do dia: veredito abre pelas 4 fontes, líquido iFood full service sem entrega, robô nunca soma e balcão ocasional', async () => {
+  const hoje = todayISO();
+  const ontem = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  // supervisor não vê fechamento
+  assert.equal((await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, supervisorToken)).status, 403, 'supervisor não vê fechamento do dia');
+
+  // Dia vazio: tudo pendência nomeada, nada zero escondido
+  const vazio = (await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, caldinAdmin)).data;
+  assert.equal(vazio.veredito, 'em_aberto');
+  assert.equal(vazio.faturamentoSaipos, null);
+  assert.equal(vazio.faturamentoConsolidado, null);
+  assert.equal(vazio.nossoLiquidoIfood, null);
+  assert.ok(vazio.pendencias.some((p) => p.includes('iFood Caldin')), 'pendência da conta Caldin');
+  assert.ok(vazio.pendencias.some((p) => p.includes('iFood Ôyakisoba')), 'pendência da conta Ôyakisoba');
+
+  // Caixa Saipos com diferença sem justificativa e maquininha faltando
+  const caixa = await call('POST', '/api/admin/fechamento-dia/caixa', caldinAdmin, {
+    data: ontem, loja: 'Caldin Brilhante', statusCaixa: 'fechado', total: 1000,
+    formas: [{ forma: 'Pago Online', valor: 839.27 }, { forma: 'Dinheiro', valor: 160.73 }],
+    dinheiroEsperado: 160.73, dinheiroContado: 139.00, statusMaquininha: 'faltando',
+    referencia: 'teste-fechamento-caixa',
+  });
+  assert.equal(caixa.status, 201, JSON.stringify(caixa.data));
+  // relançar a mesma referência atualiza, nunca duplica
+  const caixa2 = await call('POST', '/api/admin/fechamento-dia/caixa', caldinAdmin, {
+    data: ontem, loja: 'Caldin Brilhante', statusCaixa: 'fechado', total: 1000,
+    dinheiroEsperado: 160.73, dinheiroContado: 139.00, statusMaquininha: 'confrontado',
+    justificativaDiferenca: 'troco do dia seguinte', referencia: 'teste-fechamento-caixa',
+  });
+  assert.equal(caixa2.data.jaExistia, true);
+
+  // iFood Caldin completo: entrega NÃO entra no líquido (full service)
+  const ifc = await call('POST', '/api/admin/fechamento-dia/ifood', caldinAdmin, {
+    data: ontem, conta: 'caldin', statusLeitura: 'lido', pedidos: 50, bruto: 3000,
+    descontoLoja: 100, descontoIfood: 200, bonus: 30, entrega: 400,
+    taxas: 600, promocoesLoja: 50, servicos: 20, ajustes: 10, descontoIfoodPago: 0,
+    referencia: 'teste-fechamento-ifood-caldin',
+  });
+  assert.equal(ifc.status, 201, JSON.stringify(ifc.data));
+  assert.equal(ifc.data.registro.liquido, 2270, '3000-100-600-50-20+30+10-0; entrega 400 e desconto do iFood 200 fora');
+  assert.equal(ifc.data.registro.entrega, 400);
+
+  // iFood Ôyakisoba parcial: falta componente, líquido não calcula (sem zero)
+  const ifo = await call('POST', '/api/admin/fechamento-dia/ifood', caldinAdmin, {
+    data: ontem, conta: 'oyakisoba', statusLeitura: 'parcial', bruto: 1000, taxas: 230,
+    referencia: 'teste-fechamento-ifood-oyaki',
+  });
+  assert.equal(ifo.data.registro.liquido, null);
+  assert.ok(ifo.data.registro.componentesFaltantes.includes('bônus'));
+
+  // Anota Aí: robô conferido e balcão sem lançamento = sem pendência de balcão
+  const ana = await call('POST', '/api/admin/fechamento-dia/anotaai', caldinAdmin, {
+    data: ontem, loja: 'Caldos Caldín', statusLeitura: 'lido', pedidos: 40, total: 2800,
+    statusRobo: 'conferido', statusBalcao: 'sem_lancamento',
+    referencia: 'teste-fechamento-anota',
+  });
+  assert.equal(ana.status, 201, JSON.stringify(ana.data));
+  assert.equal(ana.data.registro.incluidoNoConsolidado, 0, 'Anota Aí nunca soma: robô copia para o Saipos');
+  assert.deepEqual(ana.data.registro.pendencias, []);
+
+  const dia = (await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, caldinAdmin)).data;
+  assert.equal(dia.saipos.length, 1, 'caixa não duplicou');
+  assert.equal(dia.faturamentoSaipos, 1000);
+  assert.equal(dia.faturamentoConsolidado, 1000, 'consolidado é só o Saipos, Anota Aí fora');
+  assert.equal(dia.nossoLiquidoIfood, null, 'Ôyakisoba incompleto: total das duas contas não fecha');
+  assert.equal(dia.diferencasCaixa.length, 1);
+  assert.equal(dia.diferencasCaixa[0].diferenca, -21.73);
+  assert.ok(!dia.pendencias.some((p) => p.includes('balcão') && p.includes('sem lançamento')), 'sem lançamento de balcão não é pendência');
+
+  // Robô não copiou = pendência nomeada
+  const ana2 = await call('PUT', `/api/admin/fechamento-dia/anotaai/${ana.data.registro.id}`, caldinAdmin, {
+    data: ontem, loja: 'Caldos Caldín', statusLeitura: 'lido', pedidos: 40, total: 2800,
+    statusRobo: 'copia_faltando', pedidosNaoCopiados: 2, valorNaoCopiado: 140.50, statusBalcao: 'com_lancamento',
+    pedidosBalcao: 1, valorBalcao: 35,
+  });
+  assert.ok(ana2.data.registro.pendencias.some((p) => p.includes('robô não copiou')), 'pendência robô não copiou');
+  const dia2 = (await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, caldinAdmin)).data;
+  assert.equal(dia2.faturamentoConsolidado, 1000, 'mesmo com balcão, Anota Aí continua fora do consolidado');
+
+  // Completar o Ôyakisoba fecha o nosso líquido das duas contas
+  await call('PUT', `/api/admin/fechamento-dia/ifood/${ifo.data.registro.id}`, caldinAdmin, {
+    data: ontem, conta: 'oyakisoba', statusLeitura: 'lido', pedidos: 20, bruto: 1000,
+    descontoLoja: 0, descontoIfood: 0, bonus: 0, entrega: 150,
+    taxas: 230, promocoesLoja: 0, servicos: 0, ajustes: 0, descontoIfoodPago: 0,
+  });
+  const dia3 = (await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, caldinAdmin)).data;
+  assert.equal(dia3.nossoLiquidoIfood, 3040, '2270 + 770');
+  assert.equal(dia3.nossoLiquidoIfoodCompleto, true);
+
+  // Histórico traz o dia
+  const hist = (await call('GET', '/api/admin/fechamento-dia/historico?dias=31', caldinAdmin)).data;
+  assert.ok(hist.historico.some((h) => h.data === ontem && h.faturamentoConsolidado === 1000));
+
+  // Limpeza
+  await call('DELETE', `/api/admin/fechamento-dia/caixa/${caixa.data.registro.id}`, caldinAdmin);
+  await call('DELETE', `/api/admin/fechamento-dia/ifood/${ifc.data.registro.id}`, caldinAdmin);
+  await call('DELETE', `/api/admin/fechamento-dia/ifood/${ifo.data.registro.id}`, caldinAdmin);
+  await call('DELETE', `/api/admin/fechamento-dia/anotaai/${ana.data.registro.id}`, caldinAdmin);
+});
