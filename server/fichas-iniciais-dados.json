@@ -182,9 +182,9 @@
    "aliases": [
     "Batata palha"
    ],
-   "cost": 0,
-   "real": false,
-   "costSource": ""
+   "cost": 39,
+   "real": true,
+   "costSource": "R$ 39,00/kg; custo atual informado pelo Elvis em 24/12/2026 (não é compra registrada; vale até a primeira compra). Uso no bobó: 45 g por potinho"
   },
   {
    "catalogKey": "brocolis",
@@ -270,8 +270,8 @@
     "Camarão"
    ],
    "cost": 70,
-   "real": false,
-   "costSource": ""
+   "real": true,
+   "costSource": "R$ 70,00/kg; custo atual informado pelo Elvis em 24/12/2026 (não é compra registrada; vale até a primeira compra)"
   },
   {
    "catalogKey": "carne-bovina-yakisoba",
@@ -891,9 +891,9 @@
    "sector": "cozinha",
    "category": "embalagens",
    "aliases": [],
-   "cost": 0,
-   "real": false,
-   "costSource": ""
+   "cost": 0.722,
+   "real": true,
+   "costSource": "Conjunto pote + tampa: pote R$ 22,35 o pacote com 50 (R$ 0,447 cada) + tampa R$ 13,75 o pacote com 50 (R$ 0,275 cada) = R$ 0,722 por potinho; custo atual informado pelo Elvis em 24/12/2026 (não é compra registrada; vale até a primeira compra)"
   },
   {
    "catalogKey": "pote-pedido-18l",
@@ -3820,7 +3820,7 @@
     },
     {
      "item": "pote-hf500-pote-para-arroz",
-     "qty": 1,
+     "qty": 2,
      "unit": "unidade",
      "type": "embalagem"
     },
@@ -3885,7 +3885,7 @@
    "direto": 36.9,
    "ifood": 39.9,
    "estimated": true,
-   "note": "",
+   "note": "Elvis tratou o bobó menor como pote de 500 (24/12/2026); a divergência antiga Saipos 700ml x iFood 500ml fica sinalizada, não resolvida.",
    "components": [
     {
      "preparation": "prep-bobo-de-galinha",
@@ -3907,7 +3907,7 @@
     },
     {
      "item": "batata-palha",
-     "qty": 0.05,
+     "qty": 0.045,
      "unit": "kg",
      "type": "receita"
     },
@@ -3988,13 +3988,13 @@
     },
     {
      "item": "pote-hf500-pote-para-arroz",
-     "qty": 1,
+     "qty": 2,
      "unit": "unidade",
      "type": "embalagem"
     },
     {
      "item": "batata-palha",
-     "qty": 0.05,
+     "qty": 0.09,
      "unit": "kg",
      "type": "receita"
     },
@@ -4198,7 +4198,7 @@
     },
     {
      "item": "pote-hf500-pote-para-arroz",
-     "qty": 1,
+     "qty": 2,
      "unit": "unidade",
      "type": "embalagem"
     },

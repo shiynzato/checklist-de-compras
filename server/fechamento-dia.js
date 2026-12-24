@@ -503,6 +503,7 @@ function registerFechamentoDiaRoutes(app, { pool, auth, requireRole, requireComp
 
 module.exports = {
   registerFechamentoDiaRoutes, getClosing, listHistory,
+  saveCash, saveIfood, saveAnotaai,
   validateCash, validateIfood, validateAnotaai, cashJson, ifoodJson, anotaJson, ifoodNet,
   IFOOD_ACCOUNTS, CASH_STATUS, CARD_STATUS, READ_STATUS, OVERLAP_STATUS, BALCAO_STATUS,
 };

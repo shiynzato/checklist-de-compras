@@ -3746,10 +3746,11 @@ test('fichas iniciais abastecidas: sobá calcula, shitake incompleto, seed idemp
     assert.ok(porNome.get('Yakisoba Tradicional GG 1,8L Ao Molho'), 'yakisoba GG existe');
     assert.equal(porNome.get('Yakimeshi GG Família 1,3kg').salePrice, 0, 'yakimeshi GG direto a confirmar');
     assert.ok(porNome.get('Yakimeshi P 500ml').economics.costPerPortion > 0, 'yakimeshi calcula (estimado)');
-    // Moqueca/bobó incompletos pelo HF500/batata palha sem custo, nunca zero.
-    assert.equal(porNome.get('Moqueca de Tilápia P').economics.costPerPortion, null);
-    assert.ok(porNome.get('Moqueca de Tilápia P').faltas.some((f) => /HF500/i.test(f)));
-    assert.ok(porNome.get('Bobó de Frango P').faltas.some((f) => /batata palha|HF500/i.test(f)));
+    // Moqueca/bobó/dobradinha calculam desde 24/12/2026 (HF500 e batata
+    // palha com custo informado pelo Elvis) — ver teste próprio abaixo.
+    assert.ok(porNome.get('Moqueca de Tilápia P').economics.costPerPortion > 0);
+    assert.ok(porNome.get('Bobó de Frango P').economics.costPerPortion > 0);
+    assert.ok(porNome.get('Dobradinha P').economics.costPerPortion > 0);
     // Industrializados sem receita continuam separados.
     assert.ok(data.products.filter((x) => x.industrializado).every((x) => !x.receitaEstimada));
   }
@@ -3791,6 +3792,64 @@ test('fichas iniciais abastecidas: sobá calcula, shitake incompleto, seed idemp
   assert.equal(depois.salePrice, 99.9, 'preço manual nunca sobrescrito');
   assert.equal(depois.ingredients.find((i) => i.subProductId === comp.subProductId).qtyNum, 9.999,
     'quantidade lançada nunca sobrescrita');
+});
+
+test('custos Elvis 24/12: HF500 por tamanho, batata palha do bobó e camarão peso cru', async () => {
+  const { seedCustosElvis2412, MIGRATION_NAME } = require('../server/custos-elvis-24-12');
+  const login = async (company) => (await call('POST', '/api/login', null,
+    { company, username: 'elvis', password: 'elvis123' })).data.token;
+  for (const company of ['admin', 'caranda']) {
+    const data = (await call('GET', '/api/fichas', await login(company))).data;
+    const porNome = new Map(data.products.map((x) => [x.name, x]));
+    const ing = (prod, trecho) => porNome.get(prod).ingredients
+      .find((i) => (i.name || '').toLowerCase().includes(trecho));
+    // Quantidades: HF500 P=1, G 1 litro=2; batata palha bobó P=0,045, G=0,090.
+    assert.equal(ing('Moqueca de Tilápia P', 'hf500').qtyNum, 1);
+    assert.equal(ing('Moqueca de Tilápia G 1 litro', 'hf500').qtyNum, 2);
+    assert.equal(ing('Bobó de Frango G 1 litro', 'hf500').qtyNum, 2);
+    assert.equal(ing('Dobradinha G 1 litro', 'hf500').qtyNum, 2);
+    assert.equal(ing('Bobó de Frango P', 'batata palha').qtyNum, 0.045);
+    assert.equal(ing('Bobó de Frango G 1 litro', 'batata palha').qtyNum, 0.09);
+    // Moqueca, dobradinha e bobó calculam; bobó segue provisório (estimado).
+    for (const n of ['Moqueca de Tilápia P', 'Moqueca de Tilápia G 1 litro',
+      'Dobradinha P', 'Dobradinha G 1 litro', 'Bobó de Frango P', 'Bobó de Frango G 1 litro']) {
+      const p = porNome.get(n);
+      assert.ok(p.economics.costPerPortion > 0, `${company} ${n} calcula custo`);
+      assert.ok(p.canais.whatsapp.cmvPct > 0 && p.canais.ifood.precoIdeal > 0, `${n} CMV/ideal`);
+      assert.ok(!p.faltas.some((f) => /HF500|batata palha/i.test(f)), `${n} sem pendência HF500/batata`);
+    }
+    assert.equal(porNome.get('Bobó de Frango P').receitaEstimada, true, 'bobó provisório (preparações estimadas)');
+    const dobDb = (await pool.query(
+      "SELECT recipe_estimated FROM products WHERE name = 'Dobradinha P' LIMIT 1")).rows[0];
+    assert.equal(dobDb.recipe_estimated, false, 'receita da dobradinha é confirmada (não estimada)');
+    // Camarão: componente direto do item (peso cru), custo real R$ 70/kg,
+    // sem preparação de conversão e sem custo de referência sobrando.
+    const camP = porNome.get('Sobá Camarão P 500ml');
+    const compCam = camP.ingredients.find((i) => (i.name || '').toLowerCase().includes('camarão'));
+    assert.ok(compCam && compCam.itemId && !compCam.subProductId, 'sobá camarão usa o item direto (peso cru)');
+    assert.equal(compCam.qtyNum, 0.0424);
+    // Componente do camarão = peso cru x R$ 70,00/kg (0,0424 x 70 = 2,97);
+    // com ÷0,40 seria R$ 7,42 — a diferença prova que não houve conversão.
+    assert.ok(Math.abs(compCam.cost - 2.97) <= 0.01,
+      `${company} camarão cru no sobá P: ${compCam.cost} ≈ 2,97 (sem ÷0,40)`);
+    assert.ok(camP.economics.costPerPortion > 0, 'sobá camarão calcula (estimado)');
+    assert.equal(camP.receitaEstimada, true, 'receita do sobá camarão segue estimada');
+  }
+  const itens = (await pool.query(
+    `SELECT catalog_key, cost, market_cost, cost_source FROM items
+      WHERE catalog_key IN ('pote-hf500-pote-para-arroz','batata-palha','camarao-congelado')`)).rows;
+  const porChave = new Map(itens.map((i) => [i.catalog_key, i]));
+  assert.ok(itens.length >= 6, 'itens nas duas empresas');
+  assert.equal(Number(porChave.get('pote-hf500-pote-para-arroz').cost), 0.722);
+  assert.match(porChave.get('pote-hf500-pote-para-arroz').cost_source, /22,35.*13,75|13,75.*22,35/);
+  assert.equal(Number(porChave.get('batata-palha').cost), 39);
+  assert.equal(Number(porChave.get('camarao-congelado').cost), 70);
+  assert.equal(Number(porChave.get('camarao-congelado').market_cost), 0, 'referência antiga do camarão promovida/limpa');
+  assert.match(porChave.get('camarao-congelado').cost_source, /informado pelo Elvis em 24\/12\/2026/);
+  // Migração única e idempotente: a primeira chamada direta aplica (no
+  // migrate inicial as empresas ainda não existiam), a segunda não.
+  await seedCustosElvis2412(pool);
+  assert.equal((await seedCustosElvis2412(pool)).applied, false, MIGRATION_NAME);
 });
 
 test('fechamento do dia: veredito abre pelas 4 fontes, líquido iFood full service sem entrega, robô nunca soma e balcão ocasional', async () => {
@@ -3891,4 +3950,59 @@ test('fechamento do dia: veredito abre pelas 4 fontes, líquido iFood full servi
   await call('DELETE', `/api/admin/fechamento-dia/ifood/${ifc.data.registro.id}`, caldinAdmin);
   await call('DELETE', `/api/admin/fechamento-dia/ifood/${ifo.data.registro.id}`, caldinAdmin);
   await call('DELETE', `/api/admin/fechamento-dia/anotaai/${ana.data.registro.id}`, caldinAdmin);
+});
+
+test('fechamento do dia pela integração: escopo financeiro ou fechamento escreve e lê, sem escopo 403, relançar não duplica', async () => {
+  const ontem = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const v1 = (chave, method, path, body) => fetch(`${base}${path}`, {
+    method, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+
+  // chave sem escopo de fechamento/financeiro: 403 na leitura e na escrita
+  const chaveCompras = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Sem fechamento', scopes: ['compras'] })).data.token;
+  assert.equal((await v1(chaveCompras, 'GET', `/api/v1/fechamento-dia?data=${ontem}`)).status, 403, 'sem escopo, leitura 403');
+  assert.equal((await v1(chaveCompras, 'POST', '/api/v1/fechamento-dia/caixa', { data: ontem, referencia: 'int-fech-x' })).status, 403, 'sem escopo, escrita 403');
+  // sem chave: 401
+  assert.equal((await fetch(`${base}/api/v1/fechamento-dia?data=${ontem}`)).status, 401, 'sem chave, 401');
+
+  // chave com escopo financeiro (legado): escreve e lê
+  const chaveFin = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Fechamento financeiro', scopes: ['financeiro'] })).data.token;
+  const caixa = await v1(chaveFin, 'POST', '/api/v1/fechamento-dia/caixa', {
+    data: ontem, loja: 'Caldin Brilhante', statusCaixa: 'fechado', total: 500,
+    dinheiroEsperado: 100, dinheiroContado: 100, statusMaquininha: 'confrontado',
+    referencia: 'int-fechamento-caixa',
+  });
+  assert.equal(caixa.status, 201, 'escrita pela integração com financeiro');
+  const caixa2 = await v1(chaveFin, 'POST', '/api/v1/fechamento-dia/caixa', {
+    data: ontem, loja: 'Caldin Brilhante', statusCaixa: 'fechado', total: 550,
+    dinheiroEsperado: 100, dinheiroContado: 100, statusMaquininha: 'confrontado',
+    referencia: 'int-fechamento-caixa',
+  });
+  const caixa2Json = await caixa2.json();
+  assert.equal(caixa2.status, 200);
+  assert.equal(caixa2Json.jaExistia, true, 'mesma referência atualiza, não duplica');
+
+  const leitura = await (await v1(chaveFin, 'GET', `/api/v1/fechamento-dia?data=${ontem}`)).json();
+  assert.equal(leitura.saipos.filter((c) => c.referencia === 'int-fechamento-caixa').length, 1, 'um só caixa da integração');
+  assert.equal(leitura.faturamentoSaipos, 550);
+
+  // chave com o escopo novo "fechamento" também escreve
+  const chaveFech = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Fechamento dedicado', scopes: ['fechamento'] })).data.token;
+  const ana = await v1(chaveFech, 'POST', '/api/v1/fechamento-dia/anotaai', {
+    data: ontem, loja: 'Caldos Caldín', statusLeitura: 'lido', pedidos: 3, total: 210,
+    statusRobo: 'conferido', statusBalcao: 'sem_lancamento', referencia: 'int-fechamento-anota',
+  });
+  assert.equal(ana.status, 201, 'escopo fechamento escreve');
+
+  // o que a integração lançou aparece igual na tela do administrador (mesmo serviço)
+  const diaAdmin = (await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, caldinAdmin)).data;
+  assert.ok(diaAdmin.saipos.some((c) => c.referencia === 'int-fechamento-caixa'));
+  assert.ok(diaAdmin.anotaai.some((a) => a.referencia === 'int-fechamento-anota'));
+
+  // Limpeza pela tela do administrador
+  const cx = diaAdmin.saipos.find((c) => c.referencia === 'int-fechamento-caixa');
+  const an = diaAdmin.anotaai.find((a) => a.referencia === 'int-fechamento-anota');
+  await call('DELETE', `/api/admin/fechamento-dia/caixa/${cx.id}`, caldinAdmin);
+  await call('DELETE', `/api/admin/fechamento-dia/anotaai/${an.id}`, caldinAdmin);
 });

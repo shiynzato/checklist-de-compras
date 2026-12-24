@@ -11,6 +11,7 @@ const { seedCardapioFichas, seedCaldo1L } = require('./cardapio-fichas');
 const { seedSobaVariacoes } = require('./soba-variacoes');
 const { seedFamiliasTamanhos } = require('./familias-tamanhos');
 const { seedFichasIniciais } = require('./fichas-iniciais');
+const { seedCustosElvis2412 } = require('./custos-elvis-24-12');
 
 const SCHEMA = `
 -- Banco da mensagem de bom dia: um versículo e uma mensagem de incentivo por dia (gravado ao iniciar)
@@ -1036,6 +1037,7 @@ async function migrate(pool) {
   await seedSobaVariacoes(pool);
   await seedFamiliasTamanhos(pool);
   await seedFichasIniciais(pool);
+  await seedCustosElvis2412(pool);
   await seedVersiculos(pool);
 }
 

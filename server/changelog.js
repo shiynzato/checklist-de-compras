@@ -5,6 +5,25 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.65.0',
+    date: '2026-12-24',
+    time: '17:45',
+    changes: [
+      'Fechamento do dia agora também entra pela API de integração (/api/v1/fechamento-dia): POST de caixa, iFood e Anota Aí e GET de conferência por data, reusando exatamente as mesmas regras da tela de administrador. A chave de integração precisa do escopo novo "fechamento" ou do escopo "financeiro" que ela já pode ter — sem o escopo, a rota responde 403 e nada é lançado. Com isso a rotina das 23h20 consegue registrar o fechamento sozinha, sem depender do login de tela de administrador. Relançar com a mesma referência atualiza o registro, nunca duplica.',
+      'Primeiro fechamento registrado pela integração: o dia 23/12/2026, lido nas plataformas em 24/12, ficou EM ABERTO com faturamento Saipos de R$ 5.102,54 e as pendências nomeadas (diferença de caixa, maquininha não conferida, caixa do Ôyakisoba não lido e contas iFood sem a quebra completa do dia).',
+    ],
+  },
+  {
+    version: '2.64.0',
+    date: '2026-12-24',
+    time: '12:47',
+    changes: [
+      'Custos informados pelo Elvis em 24/12/2026, lançados como custo atual (não são compra registrada; valem até a primeira compra, que substitui): Pote HF500, o potinho do arroz cozido que acompanha moqueca, dobradinha, karê e bobó — conjunto pote + tampa R$ 0,722 (pote R$ 22,35 o pacote com 50 = R$ 0,447; tampa R$ 13,75 o pacote com 50 = R$ 0,275); batata palha R$ 39,00/kg; camarão R$ 70,00/kg confirmado (era referência antiga no mesmo valor, virou custo informado). Com isso moqueca, dobradinha e bobó voltaram a calcular custo, CMV e preço ideal por canal (bobó e moqueca provisórios, porque as preparações deles são estimadas; a dobradinha tem receita confirmada). O bobó estava travado só pela batata palha e pelo HF500 — os dois resolvidos.',
+      'Quantidade do potinho HF500 corrigida pela regra do tamanho: 1 potinho no tamanho menor e 2 potinhos no tamanho de litro (G 1 litro) — o Bobó G estava com 1 e passou a 2, igual a moqueca e dobradinha G; arroz extra leva 1 potinho. Batata palha do bobó corrigida de 50 g iguais nos dois tamanhos para 45 g por potinho: P 0,045 kg (R$ 1,76) e G 0,090 kg (R$ 3,51). Correção só vale enquanto a ficha ainda está com o valor antigo; edição manual é respeitada.',
+      'Camarão é peso CRU na ficha (esclarecimento do Elvis): no sobá de camarão a quantidade da receita já é o peso cru, custeado direto a R$ 70,00/kg, sem converter pelo rendimento. O rendimento de 40% ao fritar ficou registrado como regra de preparo (o cliente recebe frito 40% do peso cru lançado), sem mudar o custo; a conversão só se aplicaria a uma ficha com quantidade em peso frito/servido, e nenhuma ficha atual usa esse critério — o Kit Camarão do yakisoba também é quantidade crua e ficou sinalizado. A receita do sobá camarão segue estimada (gramas por tamanho a confirmar com a cozinha). Registrado também: o Elvis tratou o bobó menor como pote de 500; a divergência antiga Saipos 700ml x iFood 500ml fica sinalizada na ficha, não resolvida.',
+    ],
+  },
+  {
     version: '2.63.0',
     date: '2026-12-24',
     time: '12:10',

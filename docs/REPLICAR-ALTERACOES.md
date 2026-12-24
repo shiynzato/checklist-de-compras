@@ -241,3 +241,79 @@ empresas.
   America/Campo_Grande (agendamento no chat principal, não no código).
 - Ôyakisoba aparece zerado no Saipos: tratar por loja/empresa, nunca
   atribuir valores do Caldin ao Ôyakisoba.
+
+## v2.64.0 — Custos informados: HF500 por tamanho, batata palha e camarão peso cru
+
+### Regra genérica do programa
+- Custo informado pelo dono (sem compra registrada) entra como custo
+  atual com fonte datada ("informado pelo <dono> em <data>"), só se o
+  item estiver sem custo real e sem compra registrada; a primeira compra
+  registrada substitui. Nunca fingir compra.
+- Embalagem vendida em pacote: registrar preço do pacote e quantidade
+  por pacote na fonte, e lançar o custo unitário calculado (pacote ÷
+  quantidade). Se a embalagem tem parte separada (pote + tampa), o custo
+  do conjunto é a soma dos unitários, com a composição na fonte.
+- Embalagem que acompanha o prato pode ter quantidade por tamanho:
+  declarar a regra (ex.: 1 unidade no tamanho menor, 2 no tamanho de
+  litro) e corrigir as fichas por ela. Correção declarada só se aplica
+  enquanto a ficha ainda guarda o valor antigo que ela corrige; edição
+  manual posterior é respeitada.
+- Ingrediente com rendimento de preparo (fritura, cozimento): a ficha
+  declara se a quantidade da receita é o peso CRU ou o peso
+  SERVIDO/frito. Peso cru custeia direto pelo preço do kg cru, sem
+  conversão — o rendimento fica registrado como regra de preparo. A
+  conversão (servido ÷ rendimento) só se aplica a ficha cuja quantidade
+  esteja declarada em peso servido; ao encontrar uma, sinalizar o
+  critério na ficha em vez de converter silenciosamente. Rendimentos
+  conhecidos ficam documentados junto dos custos (ex.: macarrão cru
+  dobra ao cozinhar = rendimento 2,0; camarão ao fritar rende 0,40).
+- Divergência de porção entre canais (ex.: mesmo produto com volumes
+  diferentes em dois cardápios) fica sinalizada na nota da ficha com a
+  leitura do dono; não é resolvida silenciosamente.
+
+### Arquivos
+`server/custos-elvis-24-12.js` (novo: migração única
+`custos-elvis-hf500-batata-camarao-v1` — lança os custos, corrige as
+quantidades guardadas pelo valor antigo e sinaliza os critérios),
+`server/db.js` (chama a migração após o seed das fichas),
+`server/fichas-iniciais-dados.json` (custos e quantidades já nascem
+certos em instalação nova), `tests/api.test.js`, `server/changelog.js`,
+`package.json`.
+
+### Dado do negócio (não vai para outra instalação)
+- Pote HF500 (potinho do arroz cozido): pote R$ 22,35/pacote com 50
+  (R$ 0,447) + tampa R$ 13,75/pacote com 50 (R$ 0,275) = R$ 0,722 o
+  conjunto; 1 potinho no P e 2 no G 1 litro de moqueca, dobradinha,
+  karê e bobó; arroz extra = 1. Informado pelo Elvis em 24/12/2026.
+- Batata palha: R$ 39,00/kg (Elvis, 24/12/2026); bobó usa 45 g por
+  potinho — P 0,045 kg (R$ 1,76), G 0,090 kg (R$ 3,51).
+- Camarão: R$ 70,00/kg (Elvis, 24/12/2026); fichas em peso cru;
+  rendimento de fritura 40% só como regra de preparo.
+- Bobó menor tratado pelo Elvis como pote de 500; divergência Saipos
+  700ml x iFood 500ml sinalizada, não resolvida.
+
+## v2.65.0 — Fechamento do dia pela API de integração
+
+### Regra genérica do programa
+- Recurso que a rotina automática precisa escrever não pode depender só
+  do login de tela: exponha as mesmas operações na API de integração
+  (`/api/v1/...`), reusando o MESMO serviço/validadores das rotas de
+  administrador — nunca uma segunda lógica que possa divergir.
+- Escopo novo dedicado (`fechamento`) + aceite do escopo legado
+  correlato (`financeiro`) para a chave já existente não travar: sem
+  nenhum dos dois, 403; sem chave, 401. Supervisor sem chave não escreve
+  por essa rota.
+- Escrita idempotente pela mesma referência estável da tela: relançar
+  atualiza, nunca duplica. A leitura de conferência é a mesma função que
+  monta o veredito da tela.
+
+### Arquivos
+`server/integracoes.js` (escopo novo, guarda e rotas
+`GET/POST /api/v1/fechamento-dia...`), `server/fechamento-dia.js`
+(exporta `saveCash/saveIfood/saveAnotaai`), `tests/api.test.js`,
+`server/changelog.js`, `package.json`, `docs/FECHAMENTO-DO-DIA.md`.
+
+### Dado do negócio (não vai para outra instalação)
+- Primeiro fechamento lançado pela integração: 23/12/2026 (leitura das
+  plataformas em 24/12/2026), empresa Caldos Caldin – Brilhante.
+  Veredito EM ABERTO, faturamento Saipos R$ 5.102,54.

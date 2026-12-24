@@ -16,10 +16,11 @@ const { createEntry, updateEntry, editAuditText, listEntries, listPurchasesByDay
 const { listSales, createSale } = require('./vendas');
 const { createOccurrence, listOccurrences } = require('./ocorrencias');
 const { listReadings, upsertReading, addAnexo: addUtilidadeAnexo, listAnexos: listUtilidadeAnexos } = require('./utilidades');
+const fechamentoDia = require('./fechamento-dia');
 const { addAnexo, listAnexos, findEntry: findFinanceiroEntry, KIND_LABEL: ANEXO_LABEL } = require('./financeiro-anexos');
 
 // compras e checklist: lançar e dar baixa. presenca: ler e marcar presença. tarefas: criar tarefa.
-const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro', 'ocorrencias', 'utilidades', 'precos'];
+const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro', 'ocorrencias', 'utilidades', 'precos', 'fechamento'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function httpErr(status, msg) {
@@ -93,6 +94,36 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     }
     next();
   };
+
+  // Fechamento do dia: escopo "fechamento" ou "financeiro" (a chave atual do Muse,
+  // criada com financeiro, registra o fechamento das 23h20 sem precisar de tela de
+  // administrador). Reusa exatamente o mesmo serviço das rotas /api/admin/fechamento-dia.
+  const needFechamento = (req, res, next) => {
+    if (!req.integration.scopes.includes('fechamento') && !req.integration.scopes.includes('financeiro')) {
+      throw httpErr(403, 'Esta chave não tem permissão de fechamento do dia');
+    }
+    next();
+  };
+
+  app.get('/api/v1/fechamento-dia', apiKeyAuth, needFechamento, async (req, res) => {
+    res.json(await fechamentoDia.getClosing(pool, req.integration.actor.companyId, String(req.query.data || todayISO()).slice(0, 10)));
+  });
+
+  const fechamentoTipos = {
+    caixa: { save: fechamentoDia.saveCash, json: fechamentoDia.cashJson, rotulo: 'Fechamento de caixa (Saipos)' },
+    ifood: { save: fechamentoDia.saveIfood, json: fechamentoDia.ifoodJson, rotulo: 'Fechamento iFood' },
+    anotaai: { save: fechamentoDia.saveAnotaai, json: fechamentoDia.anotaJson, rotulo: 'Fechamento Anota Aí' },
+  };
+  for (const [tipo, cfg] of Object.entries(fechamentoTipos)) {
+    app.post(`/api/v1/fechamento-dia/${tipo}`, apiKeyAuth, needFechamento, async (req, res) => {
+      const actor = req.integration.actor;
+      const { row, jaExistia } = await cfg.save(pool, {
+        companyId: actor.companyId, actorId: actor.id, body: req.body || {}, today: todayISO(),
+      });
+      await audit(actor, 'fechamento_dia_registrado', `${cfg.rotulo} ${String(row.close_date).slice(0, 10)}${jaExistia ? ' (atualizado)' : ''} (via integração)`);
+      res.status(jaExistia ? 200 : 201).json({ ok: true, registro: cfg.json(row), jaExistia });
+    });
+  }
 
   // Mercado de concorrentes (busca de sexta): só chave com escopo "precos".
   registerMercadoIntegrationRoutes(app, { pool, apiKeyAuth, needScope, audit });

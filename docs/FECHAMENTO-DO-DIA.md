@@ -140,6 +140,13 @@ Tabelas: `daily_cash_closings`, `daily_ifood_closings`,
 API (só administradores): `GET /api/admin/fechamento-dia?data=`,
 `GET /api/admin/fechamento-dia/historico`,
 `POST/PUT/DELETE /api/admin/fechamento-dia/{caixa|ifood|anotaai}`.
+API de integração (chave `X-Api-Key`, desde a v2.65.0):
+`GET /api/v1/fechamento-dia?data=` e
+`POST /api/v1/fechamento-dia/{caixa|ifood|anotaai}`, reusando o mesmo
+serviço das rotas de administrador. A chave precisa do escopo
+`fechamento` ou do escopo `financeiro` (legado, para a chave que já o
+tem); sem o escopo, 403 e nada é lançado. É por essa rota que a rotina
+das 23h20 registra o fechamento sem depender do login de tela.
 Lançamento manual estruturado por enquanto; leitura/importação automática
 das fontes é integração futura documentada aqui — não prometer API de
 Saipos/iFood/Anota Aí que não existe neste sistema.
