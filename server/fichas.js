@@ -8,6 +8,7 @@ const { UNITS, convert, ingredientCost, productEconomics, channelEconomics, fami
 
 const newId = () => crypto.randomUUID();
 const { hasPerm } = require('./permissions');
+const { parseSobaVariation, groupSobaProducts, marketSummaries } = require('./mercado');
 
 function httpError(status, message) {
   const e = new Error(message);
@@ -270,6 +271,14 @@ async function loadFichas(pool, companyId) {
         ingredients,
       };
   });
+  // Mercado de concorrentes por variação (só iFood) + piloto sobá agrupado
+  // por tamanho. Sem observação: "aguardando busca", sem zero inventado.
+  const resumosMercado = await marketSummaries(pool, companyId, montados);
+  for (const p of montados) {
+    p.mercadoConcorrentes = resumosMercado.get(p.id);
+    p.soba = p.preparacao ? null : parseSobaVariation(p.name);
+  }
+  const sobaPiloto = groupSobaProducts(montados);
   const itens = items.map((i) => {
     const custoReal = Number(i.cost || 0);
     const custoMercado = Number(i.market_cost || 0);
@@ -296,6 +305,7 @@ async function loadFichas(pool, companyId) {
   return {
     today,
     products: montados,
+    sobaPiloto,
     items: itens,
     units: UNITS,
     painelCmv: { ifoodDescontoPct, ifoodDescontoConfirmado },
@@ -647,12 +657,41 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
     res.json({
       today: data.today,
       units: data.units,
-      products: data.products.map(({ economics, salePrice, salePriceIfood, canais, cmvTarget, ingredients, faltas, completa, ...p }) => ({
+      // Mercado de concorrentes também é preço: sem permissão, não vaza.
+      products: data.products.map(({ economics, salePrice, salePriceIfood, canais, cmvTarget, ingredients, faltas, completa, mercado, mercadoConcorrentes, marginTarget, ...p }) => ({
         ...p,
         faltas: (faltas || []).filter((f) => !f.includes('sem custo') && !f.includes('preço de venda')),
         ingredients: ingredients.map(({ itemCost, cost, semCusto, custoReal, custoMercado, custoEstimado, custoTipo, mercadoFonte, mercadoAtualizadoEm, custoAtualizadoEm, custoOrigem, ultimaCompra, ...x }) => x),
       })),
       items: data.items.map(({ cost, preco, custoReal, custoMercado, custoEstimado, semCusto, custoOrigem, custoAtualizadoEm, mercadoFonte, ultimaCompra, ...i }) => i),
+    });
+  });
+
+  // Piloto sobá: resultado agrupado por tamanho (Grande/Médio/Pequeno,
+  // Família e tamanho a confirmar quando existirem), cada sabor com custo,
+  // atual, ideal e CMV próprios e o mercado iFood da variação.
+  app.get('/api/fichas/soba', auth, manager, async (req, res) => {
+    requireCompany(req);
+    const data = await loadFichas(pool, req.user.companyId);
+    const byId = new Map(data.products.map((p) => [p.id, p]));
+    res.json({
+      total: data.sobaPiloto.total,
+      sabores: data.sobaPiloto.sabores,
+      grupos: data.sobaPiloto.grupos.map((g) => ({
+        chave: g.chave, rotulo: g.rotulo,
+        linhas: g.linhas.map((l) => {
+          const p = byId.get(l.productId);
+          return {
+            ...l,
+            custo: p.economics ? p.economics.costPerPortion : null,
+            completa: p.completa, faltas: p.faltas, temEstimativa: p.temEstimativa,
+            direto: p.canais.whatsapp,
+            ifood: p.canais.ifood,
+            mercado: p.mercadoConcorrentes,
+          };
+        }),
+      })),
+      painelCmv: data.painelCmv,
     });
   });
 

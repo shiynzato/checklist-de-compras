@@ -3376,3 +3376,125 @@ test('energia e água: admin monitora mês a mês, funcionário/supervisor sem a
   assert.ok(logs.some((l) => l.action === 'utilidade_lancada'));
   assert.ok(logs.some((l) => l.action === 'utilidade_anexo'));
 });
+
+// ---------- piloto sobá por tamanho + mercado de concorrentes (v2.60.0) ----------
+test('sobá agrupado por tamanho: 3x6=18 sem duplicar/sumir, mercado derivado e permissão', async () => {
+  const { groupSobaProducts, summarizeObservations } = require('../server/mercado');
+  // Unidade: 6 sabores x 3 tamanhos = 18, Família em grupo próprio,
+  // combo/adicional/preparação fora, soma dos grupos fecha com o total.
+  const sabores = ['Tradicional', 'Suíno', 'Vegetariano', 'Camarão', 'Bovino', 'Frango'];
+  const fixture = [];
+  for (const s of sabores) for (const [t, v] of [['P', '500ml'], ['M', '800ml'], ['G', '1,1L']]) {
+    fixture.push({ id: `${s}-${t}`, name: `Sobá ${s} ${t} ${v}`, kind: 'manipulado' });
+  }
+  fixture.push({ id: 'fam', name: 'Sobá Tradicional Família 1,5L', kind: 'manipulado' });
+  fixture.push({ id: 'combo', name: 'Combo Sobá Grande + Coca-Cola 350 ml', kind: 'manipulado' });
+  fixture.push({ id: 'prep', name: 'Preparação — Caldo do Sobá', kind: 'preparacao', preparacao: true });
+  const agrupado = groupSobaProducts(fixture);
+  assert.equal(agrupado.total, 19);
+  assert.deepEqual(agrupado.grupos.map((g) => [g.chave, g.linhas.length]),
+    [['grande', 6], ['medio', 6], ['pequeno', 6], ['familia', 1]]);
+  const ids = agrupado.grupos.flatMap((g) => g.linhas.map((l) => l.productId));
+  assert.equal(new Set(ids).size, 19, 'nenhuma variação duplica entre grupos');
+  assert.equal(agrupado.sabores.length, 6);
+  // Unidade: sem observação = aguardando busca, sem zero inventado.
+  const vazio = summarizeObservations([], 50);
+  assert.equal(vazio.status, 'aguardando busca');
+  assert.equal(vazio.media, null);
+  assert.equal(vazio.n, 0);
+  // Unidade: última coleta por concorrente, promoção fora da média.
+  const resumo = summarizeObservations([
+    { concorrente: 'Restaurante A', precoNormal: 40, observadoEm: '2026-12-18T19:00:00-04:00' },
+    { concorrente: 'restaurante a', precoNormal: 44, precoPromocional: 30, observadoEm: '2026-12-25T19:00:00-04:00' },
+    { concorrente: 'Restaurante B', precoNormal: 50, observadoEm: '2026-12-25T19:05:00-04:00' },
+    { concorrente: 'Restaurante C', precoNormal: 56, observadoEm: '2026-12-25T19:10:00-04:00' },
+  ], 47.5);
+  assert.equal(resumo.media, 50);
+  assert.equal(resumo.menor, 44);
+  assert.equal(resumo.maior, 56);
+  assert.equal(resumo.n, 3);
+  assert.equal(resumo.diferencaPct, -5);
+  assert.equal(resumo.posicao, 2);
+
+  // API: cria as 18 variações + Família na empresa de teste.
+  const fichas0 = (await call('GET', '/api/fichas', caldinAdmin)).data;
+  const itemId = fichas0.items[0].id;
+  const criados = {};
+  for (const s of sabores) for (const [t, v] of [['P', '500ml'], ['M', '800ml'], ['G', '1,1L']]) {
+    const nome = `Sobá ${s} ${t} ${v}`;
+    const r = await call('POST', '/api/admin/fichas', caldinAdmin, {
+      name: nome, yieldQty: 1, yieldUnit: 'unidade', portionQty: 1, portionUnit: 'unidade',
+      cmvTarget: 30, salePrice: 40, salePriceIfood: nome === 'Sobá Camarão G 1,1L' ? 47.5 : 50,
+      ingredients: [{ itemId, qtyNum: 1, qtyUnit: fichas0.items[0].unit }],
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    criados[nome] = r.data.id;
+  }
+  const fam = await call('POST', '/api/admin/fichas', caldinAdmin, {
+    name: 'Sobá Camarão Família 1,5L', yieldQty: 1, yieldUnit: 'unidade',
+    portionQty: 1, portionUnit: 'unidade', cmvTarget: 30, salePrice: 90, salePriceIfood: 99.9,
+    ingredients: [{ itemId, qtyNum: 1, qtyUnit: fichas0.items[0].unit }],
+  });
+  assert.equal(fam.status, 201, JSON.stringify(fam.data));
+
+  const piloto = (await call('GET', '/api/fichas/soba', caldinAdmin)).data;
+  const porChave = Object.fromEntries(piloto.grupos.map((g) => [g.chave, g.linhas]));
+  for (const chave of ['grande', 'medio', 'pequeno']) {
+    const nossas = porChave[chave].filter((l) => Object.values(criados).includes(l.productId));
+    assert.equal(nossas.length, 6, `${chave} tem os 6 sabores`);
+  }
+  assert.ok(porChave.familia.some((l) => l.productId === fam.data.id), 'Família em grupo próprio');
+  const todosIds = piloto.grupos.flatMap((g) => g.linhas.map((l) => l.productId));
+  assert.equal(todosIds.length, piloto.total, 'soma dos grupos fecha com o total');
+  assert.equal(new Set(todosIds).size, todosIds.length, 'sem duplicar');
+  // Sem busca: aguardando, sem zero; direto sem mercado.
+  const alvo = porChave.grande.find((l) => l.nome === 'Sobá Camarão G 1,1L');
+  assert.equal(alvo.mercado.status, 'aguardando busca');
+  assert.equal(alvo.mercado.media, null);
+  assert.equal(alvo.mercado.n, 0);
+  assert.ok(!('mercado' in alvo.direto), 'visão direta não tem mercado');
+  assert.equal(alvo.ifood.preco, 47.5);
+  assert.equal(alvo.direto.preco, 40);
+
+  // Registra coletas: média/menor/maior/posição/n derivados, promo à parte.
+  const obs = (body) => call('POST', '/api/admin/mercado/observacoes', caldinAdmin,
+    { productId: alvo.productId, produtoEquivalente: 'Sobá de Camarão Grande 1L', tamanho: 'grande', sabor: 'Camarão', canal: 'ifood', fonteUrl: 'https://exemplo.test/cardapio', criterioEquivalencia: 'mesmo tamanho e sabor', ...body });
+  assert.equal((await obs({ concorrente: 'Restaurante A', precoNormal: 40, observadoEm: '2026-12-18T19:00:00-04:00' })).status, 201);
+  assert.equal((await obs({ concorrente: 'Restaurante A', precoNormal: 44, precoPromocional: 30, observadoEm: '2026-12-25T19:00:00-04:00' })).status, 201);
+  assert.equal((await obs({ concorrente: 'Restaurante B', precoNormal: 50, observadoEm: '2026-12-25T19:05:00-04:00' })).status, 201);
+  assert.equal((await obs({ concorrente: 'Restaurante C', precoNormal: 56, observadoEm: '2026-12-25T19:10:00-04:00' })).status, 201);
+  assert.equal((await obs({ concorrente: 'Sem Fonte', precoNormal: 10, fonteUrl: '', observadoEm: '2026-12-25T19:10:00-04:00' })).status, 400);
+  const piloto2 = (await call('GET', '/api/fichas/soba', caldinAdmin)).data;
+  const alvo2 = piloto2.grupos.find((g) => g.chave === 'grande').linhas.find((l) => l.productId === alvo.productId);
+  assert.equal(alvo2.mercado.media, 50);
+  assert.equal(alvo2.mercado.menor, 44);
+  assert.equal(alvo2.mercado.maior, 56);
+  assert.equal(alvo2.mercado.n, 3);
+  assert.equal(alvo2.mercado.diferencaPct, -5);
+  assert.equal(alvo2.mercado.posicao, 2);
+  assert.ok(alvo2.mercado.ultimaBusca.startsWith('2026-12-25'));
+
+  // Permissão de preços: funcionário não vê nem registra, e nada vaza.
+  assert.equal((await call('GET', '/api/fichas/soba', joao)).status, 403);
+  assert.equal((await call('POST', '/api/admin/mercado/observacoes', joao,
+    { productId: alvo.productId, concorrente: 'X', produtoEquivalente: 'Y', precoNormal: 10, fonteUrl: 'https://exemplo.test', observadoEm: '2026-12-25T19:00:00-04:00' })).status, 403);
+  const fichasJoao = (await call('GET', '/api/fichas', joao)).data;
+  assert.ok(fichasJoao.products.every((p) => !('mercadoConcorrentes' in p) && !('mercado' in p) && !('salePriceIfood' in p)),
+    'mercado não vaza para quem não tem permissão de preços');
+
+  // Integração: só chave com escopo precos registra a busca de sexta.
+  const chaveCompras = (await call('POST', '/api/integrations', caldinAdmin,
+    { name: 'Muse sem precos', scopes: ['compras'] })).data.token;
+  const chavePrecos = (await call('POST', '/api/integrations', caldinAdmin,
+    { name: 'Muse busca sexta', scopes: ['precos'] })).data.token;
+  const viaChave = async (chave, body) => {
+    const res = await fetch(base + '/api/v1/mercado/observacoes', {
+      method: 'POST', headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  const corpoObs = { productId: alvo.productId, concorrente: 'Restaurante D', produtoEquivalente: 'Sobá Camarão G', precoNormal: 52, fonteUrl: 'https://exemplo.test/d', observadoEm: '2026-12-25T19:20:00-04:00' };
+  assert.equal((await viaChave(chaveCompras, corpoObs)).status, 403);
+  assert.equal((await viaChave(chavePrecos, corpoObs)).status, 201);
+});

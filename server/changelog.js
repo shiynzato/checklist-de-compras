@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.60.0',
+    date: '2026-12-24',
+    time: '14:05',
+    changes: [
+      'Piloto do sobá em Resultado e preços, pedido pelo Elvis ("começa pelo sobá e prepara a busca de sexta"): a tela abre agrupada por tamanho primeiro — Sobá Grande, Sobá Médio, Sobá Pequeno (e Família ou tamanho a confirmar quando houver produto nesses grupos) — com cada sabor em sua linha, mantendo custo, preço atual, preço ideal e CMV próprios, sem média entre sabores ou tamanhos. Toque na linha abre a ficha.',
+      'Mercado de concorrentes só no iFood: cada linha mostra atual e ideal do iFood, mercado médio, menor e maior, onde estamos (% abaixo/acima da média e posição), quantos restaurantes entraram (n) e a data da última busca. A visão direta (WhatsApp, Anota Aí e Saipos) fica separada, sem coluna de mercado. Sem coleta lançada, a linha mostra "aguardando busca" — nenhum número inventado; a busca de sexta alimenta produto a produto, com preço normal separado da promoção, fonte e data obrigatórias, valendo a última coleta de cada restaurante. Só quem tem permissão de preços vê ou registra mercado, na tela e na integração. Nenhum preço de venda, custo ou receita foi alterado.',
+    ],
+  },
+  {
     version: '2.59.0',
     date: '2026-12-24',
     time: '09:39',

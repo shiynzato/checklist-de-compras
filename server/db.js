@@ -465,6 +465,34 @@ ALTER TABLE products ADD COLUMN IF NOT EXISTS market_price_source TEXT NOT NULL 
 ALTER TABLE products ADD COLUMN IF NOT EXISTS market_price_sample TEXT NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS market_price_updated_at TIMESTAMPTZ;
 
+-- Observações de mercado por variação (piloto sobá, 24/12/2026): cada linha
+-- é uma coleta do produto equivalente num concorrente, com preço normal e
+-- promocional separados, data/hora, fonte e critério de equivalência.
+-- Média/menor/maior/posição são derivados na leitura (última coleta por
+-- concorrente, só preço normal); sem observação = "aguardando busca".
+-- Migração idempotente: pode rodar quantas vezes for, sem apagar coleta.
+CREATE TABLE IF NOT EXISTS market_observations (
+  id                   TEXT PRIMARY KEY,
+  company_id           TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  product_id           TEXT NOT NULL REFERENCES products(id) ON DELETE CASCADE,
+  competitor_name      TEXT NOT NULL,
+  competitor_key       TEXT NOT NULL DEFAULT '',
+  equivalent_product   TEXT NOT NULL DEFAULT '',
+  size_label           TEXT NOT NULL DEFAULT '',
+  flavor_label         TEXT NOT NULL DEFAULT '',
+  channel              TEXT NOT NULL DEFAULT 'ifood',
+  normal_price         NUMERIC(12,2) NOT NULL,
+  promo_price          NUMERIC(12,2),
+  observed_at          TIMESTAMPTZ NOT NULL,
+  source_url           TEXT NOT NULL DEFAULT '',
+  equivalence_criteria TEXT NOT NULL DEFAULT '',
+  note                 TEXT NOT NULL DEFAULT '',
+  created_by           TEXT NOT NULL DEFAULT '',
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS market_obs_company_product
+  ON market_observations (company_id, product_id, observed_at DESC);
+
 -- Preço médio de mercado (ESTIMATIVA) para ingrediente ainda sem compra registrada.
 -- Vale como custo provisório na ficha/painel, sempre marcado como estimativa, e é
 -- substituído (limpo) quando a compra real entra. Quem lança é o Muse, com fonte e data.

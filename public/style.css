@@ -812,6 +812,22 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .lp-nome { font-weight: 700; }
 
 .lp-opiniao { font-size: .85rem; }
+
+/* Piloto sobá por tamanho (24/12/2026): linha de sabor com células
+   rotuladas, legível no celular e no desktop sem rolagem lateral. */
+.soba-grupo { margin: 14px 0 6px; }
+.soba-card { overflow: hidden; }
+.soba-linha { display: grid; grid-template-columns: minmax(0,1.5fr) repeat(4, minmax(0,.8fr)) repeat(3, minmax(0,1.1fr)); gap: 8px; padding: 10px; align-items: start; cursor: pointer; font-size: .92rem; }
+.soba-linha + .soba-linha { border-top: 1px dashed var(--line); }
+.soba-linha-direto { grid-template-columns: minmax(0,1.5fr) repeat(4, minmax(0,.8fr)); }
+.soba-sabor { font-weight: 800; min-width: 0; overflow-wrap: anywhere; }
+.soba-cel { min-width: 0; overflow-wrap: anywhere; }
+.soba-cel span { display: block; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.soba-cel b { font-weight: 700; }
+@media (max-width: 760px) {
+  .soba-linha, .soba-linha-direto { grid-template-columns: repeat(2, minmax(0,1fr)); }
+  .soba-sabor { grid-column: span 2; }
+}
 @media (max-width: 640px) { .lp-head, .lp-row { grid-template-columns: minmax(0,1.3fr) minmax(0,.7fr) minmax(0,.7fr) minmax(0,1fr); } .lp-head > div:nth-child(5), .lp-head > div:nth-child(6), .lp-row > div:nth-child(5), .lp-row > div:nth-child(6) { grid-column: span 2; } }
 
 /* Financeiro visual (23/12/2026): painel moderno de contas a pagar/receber.

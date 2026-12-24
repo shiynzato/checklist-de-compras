@@ -9,6 +9,7 @@ const { validateTask, assertAssignee, upsertTaskType } = require('./tasks');
 const { ensureItem, registerPurchase, adjustStock, listStock, priceHistory, normalizeName, findByAlias, saveAlias, listAliases, setMarketPrice, updateItemUnit, setHistoricalCost, setPackagingUnitCost } = require('./estoque');
 const { tempStatus, recordTemp, isValidDate } = require('./camara');
 const { loadFichas, createFicha, updateFicha, mergeFichaIngredients, setIfoodDiscount } = require('./fichas');
+const { registerMercadoIntegrationRoutes } = require('./mercado');
 const { loadProduction, upsertProduction, generateActions } = require('./producao');
 const { addDays } = require('./tasks');
 const { createEntry, updateEntry, editAuditText, listEntries, listPurchasesByDay, settleEntry, unsettleEntry, findPendingEntry, entryJson } = require('./financeiro');
@@ -18,7 +19,7 @@ const { listReadings, upsertReading, addAnexo: addUtilidadeAnexo, listAnexos: li
 const { addAnexo, listAnexos, findEntry: findFinanceiroEntry, KIND_LABEL: ANEXO_LABEL } = require('./financeiro-anexos');
 
 // compras e checklist: lançar e dar baixa. presenca: ler e marcar presença. tarefas: criar tarefa.
-const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro', 'ocorrencias', 'utilidades'];
+const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro', 'ocorrencias', 'utilidades', 'precos'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function httpErr(status, msg) {
@@ -92,6 +93,9 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     }
     next();
   };
+
+  // Mercado de concorrentes (busca de sexta): só chave com escopo "precos".
+  registerMercadoIntegrationRoutes(app, { pool, apiKeyAuth, needScope, audit });
 
   // ---------- administrador: criar e revogar chaves ----------
   app.get('/api/integrations', auth, requireRole('admin'), async (req, res) => {

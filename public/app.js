@@ -965,7 +965,7 @@ function viewIntegrations() {
   const d = S.integrations;
   if (!d) return '';
   const lista = d.integrations || [];
-  const nomes = { compras: 'compras', checklist: 'checklist', presenca: 'presença (só leitura)', tarefas: 'tarefas', financeiro: 'financeiro (contas a pagar e a receber)', ocorrencias: 'ocorrências (livro)', utilidades: 'energia e água (consumo mensal)' };
+  const nomes = { compras: 'compras', checklist: 'checklist', presenca: 'presença (só leitura)', tarefas: 'tarefas', financeiro: 'financeiro (contas a pagar e a receber)', ocorrencias: 'ocorrências (livro)', utilidades: 'energia e água (consumo mensal)', precos: 'preços e mercado de concorrentes' };
   return `
   <section class="card pad">
     <h3>Integrações (Muse)</h3>
@@ -1523,6 +1523,7 @@ const ACT = {
         <label class="chk"><input type="checkbox" name="scopes" value="tarefas"> Tarefas (criar nova tarefa)</label>
         <label class="chk"><input type="checkbox" name="scopes" value="ocorrencias"> Ocorrências (registrar e consultar o livro)</label>
         <label class="chk"><input type="checkbox" name="scopes" value="utilidades"> Energia e água (consumo mensal)</label>
+        <label class="chk"><input type="checkbox" name="scopes" value="precos"> Preços (mercado de concorrentes — busca de sexta)</label>
       </fieldset>
       <p class="muted">Não é possível liberar usuários, senhas, relatórios ou questionários.</p>`;
     openModal('Nova integração', body, async (fd) => {
@@ -2993,6 +2994,62 @@ function viewPainelCmv() {
         </div>`;
       }).join('') : '<div class="pad center">Nenhum produto neste grupo ainda.</div>'}
     </div>`;
+  // Piloto sobá (24/12/2026): resultado agrupado por tamanho primeiro
+  // (Grande, Médio, Pequeno; Família e tamanho a confirmar quando houver
+  // produto), cada sabor com custo/atual/ideal/CMV próprios — sem média
+  // entre sabores ou tamanhos. Mercado compara só o iFood; a visão direta
+  // não tem coluna de mercado. Sem coleta: "aguardando busca".
+  const sobaPilotoHtml = (() => {
+    const piloto = d.sobaPiloto;
+    if (!piloto) return '';
+    const byId = new Map(d.products.map((p) => [p.id, p]));
+    const cel = (rotulo, valor) => `<div class="soba-cel"><span>${rotulo}</span><b>${valor}</b></div>`;
+    const val = (v) => (v == null ? '—' : money(v));
+    const linhaIfood = (l) => {
+      const p = byId.get(l.productId);
+      if (!p) return '';
+      const c = p.canais && p.canais.ifood;
+      const m = p.mercadoConcorrentes || { aguardandoBusca: true, n: 0 };
+      const onde = m.aguardandoBusca
+        ? '<span class="tag orange">aguardando busca</span>'
+        : m.diferencaPct == null ? '<span class="min">sem preço atual</span>'
+        : `${m.diferencaPct <= 0 ? '▼' : '▲'} ${pct1(Math.abs(m.diferencaPct))} ${m.diferencaPct <= 0 ? 'abaixo' : 'acima'} da média<br><span class="min">${esc(m.posicaoTexto || '')}</span>`;
+      return `<div class="soba-linha" data-act="openFicha" data-id="${p.id}" title="Abrir ficha">
+        <div class="soba-sabor">${esc(l.sabor)}<br><span class="min">${esc(p.name)}${p.completa ? '' : ' · incompleta'}${p.temEstimativa ? ' · custo estimado' : ''}</span></div>
+        ${cel('Custo', val(p.economics && p.economics.costPerPortion))}
+        ${cel('Atual iFood', c && c.preco ? money(c.preco) : 'a confirmar')}
+        ${cel('Ideal iFood', c && c.precoIdeal != null ? money(c.precoIdeal) : '—')}
+        ${cel('CMV iFood', c && c.cmvPct != null ? pct1(c.cmvPct) : '—')}
+        ${cel('Mercado médio', m.aguardandoBusca ? '<span class="tag orange">aguardando busca</span>' : money(m.media))}
+        ${cel('Menor – maior', m.aguardandoBusca ? 'aguardando busca' : `${money(m.menor)} – ${money(m.maior)}`)}
+        <div class="soba-cel"><span>Onde estamos</span><b>${onde}</b></div>
+        ${cel('Restaurantes / busca', m.aguardandoBusca ? 'aguardando busca de sexta' : `n=${m.n} · ${fmtDate(String(m.ultimaBusca).slice(0, 10))}`)}
+      </div>`;
+    };
+    const linhaDireto = (l) => {
+      const p = byId.get(l.productId);
+      if (!p) return '';
+      const c = p.canais && p.canais.whatsapp;
+      return `<div class="soba-linha soba-linha-direto" data-act="openFicha" data-id="${p.id}" title="Abrir ficha">
+        <div class="soba-sabor">${esc(l.sabor)}<br><span class="min">${esc(p.name)}</span></div>
+        ${cel('Custo', val(p.economics && p.economics.costPerPortion))}
+        ${cel('Atual direto', c && c.preco ? money(c.preco) : 'a confirmar')}
+        ${cel('Ideal direto', c && c.precoIdeal != null ? money(c.precoIdeal) : '—')}
+        ${cel('CMV direto', c && c.cmvPct != null ? pct1(c.cmvPct) : '—')}
+      </div>`;
+    };
+    const gruposHtml = (linhaFn) => piloto.grupos.map((g) => `
+      <h4 class="soba-grupo">${esc(g.rotulo)} (${g.linhas.length})</h4>
+      <div class="card soba-card">${g.linhas.length ? g.linhas.map(linhaFn).join('')
+        : '<div class="pad center">Nenhuma variação deste tamanho cadastrada ainda.</div>'}</div>`).join('');
+    return `
+  <h3 class="pad-top">Piloto Sobá por tamanho (${piloto.total} ${piloto.total === 1 ? 'variação' : 'variações'}${piloto.sabores.length ? ` · sabores: ${piloto.sabores.map(esc).join(', ')}` : ''})</h3>
+  <p class="muted">Agrupado por tamanho primeiro; cada sabor mantém custo, preço atual, preço ideal e CMV próprios. Mercado de concorrentes compara só o iFood (preço normal, sem entrega, última coleta por restaurante); sem coleta mostra “aguardando busca”, sem número inventado. Toque na linha para abrir a ficha.</p>
+  <h4 class="pad-top">Sobá no iFood — com mercado de concorrentes</h4>
+  ${gruposHtml(linhaIfood)}
+  <h4 class="pad-top">Sobá direto (WhatsApp, Anota Aí e Saipos) — sem mercado</h4>
+  ${gruposHtml(linhaDireto)}`;
+  })();
   const manipulados = d.products.filter((x) => !x.industrializado && !x.preparacao);
   const industrializados = d.products.filter((x) => x.industrializado);
   return `
@@ -3010,6 +3067,7 @@ function viewPainelCmv() {
     </div>
     <div class="ifood-desconto-nota">Comissão + pagamento + imposto + promoção/cupom, somados.${cfg.ifoodDescontoConfirmado ? '' : ' Enquanto for hipótese, o valor ideal do iFood é estimativa.'}</div>
   </div>
+  ${sobaPilotoHtml}
   <h3 class="pad-top">Manipulados (${manipulados.length}) — a cozinha faz, com receita e CMV</h3>
   ${lista('Preço para iFood', 'ifood', 'ifood', manipulados)}
   ${lista('Preço para WhatsApp, Anota Aí e Saipos', 'whatsapp', 'direto', manipulados)}

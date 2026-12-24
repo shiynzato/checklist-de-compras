@@ -40,3 +40,52 @@ fora da produção), `server/integracoes.js` (`tipo`/`margemAlvo` na API),
 `npm test` — 83/83, incluindo o teste "industrializado separado do
 manipulado" (sem custo zero, margem/ideal por canal, fora da produção,
 classificação editável) e os contadores do seed do cardápio.
+
+## v2.60.0 — Piloto sobá por tamanho + mercado de concorrentes (24/12/2026)
+
+### Regra genérica
+- Tela de resultado agrupada por tamanho primeiro (Grande, Médio,
+  Pequeno; Família e "tamanho a confirmar" só quando há produto vendável
+  neles), cada sabor com custo, preço atual, preço ideal e CMV próprios —
+  agrupamento é só visual, nunca média entre sabores/tamanhos. A soma dos
+  grupos fecha com o total de variações vendáveis, sem sumir nem duplicar.
+- Variação lida do nome do produto ("Sobá <Sabor> <P|M|G|Família>
+  <volume>"); preparação, combo e adicional/extra ficam fora do piloto.
+  Produto sem tamanho no nome cai em "tamanho a confirmar", visível, em
+  vez de sumir. Em outro restaurante, cadastrar as variações nesse padrão
+  de nome (ou adaptar `parseSobaVariation` em `server/mercado.js`).
+- Observações de mercado por variação em `market_observations`
+  (migração idempotente em `server/db.js`): concorrente, produto
+  equivalente, tamanho/sabor, preço normal, promocional separado,
+  data/hora, fonte/URL, critério de equivalência e observação.
+  Média/menor/maior/posição/`n`/última busca são derivados na leitura:
+  só preço normal, última coleta por concorrente. Sem observação =
+  "aguardando busca", nunca zero. Mercado compara só o iFood; a visão
+  direta não tem coluna de mercado.
+- Permissão: tela e API de mercado exigem a permissão de preços; a
+  integração exige o novo escopo `precos` da chave. Sem permissão, os
+  valores não vazam nem em `GET /api/fichas`.
+- Protocolo da busca semanal em `docs/PROTOCOLO-BUSCA-MERCADO-SEXTA.md`
+  (amostra fixa, equivalente mesmo tamanho/sabor, normal x promoção, sem
+  entrega, fonte/data, `n` explícito) com a rota e os campos da API.
+
+### Dado da Caldin (não vai no código)
+- Sabores/tamanhos de sobá cadastrados, a lista dos 15 concorrentes perto
+  da Brilhante e os preços coletados. Nenhum preço de venda, custo ou
+  receita foi alterado nesta versão.
+
+### Arquivos
+`server/mercado.js` (parser, agrupamento, resumo, validação e rotas),
+`server/db.js` (tabela `market_observations`), `server/fichas.js`
+(resumo por produto, `sobaPiloto`, `GET /api/fichas/soba`, sem vazar sem
+permissão), `server/app.js`, `server/integracoes.js` (escopo `precos`),
+`public/app.js` (seção piloto iFood x direto, escopo na tela de chaves),
+`public/style.css`, `docs/PROTOCOLO-BUSCA-MERCADO-SEXTA.md`,
+`tests/api.test.js`, `server/changelog.js`, `package.json`.
+
+### Verificação
+`npm test` incluindo: agrupamento 3 tamanhos x 6 sabores = 18 sem
+duplicar/sumir (mais Família em grupo próprio), média/menor/maior/
+posição/`n` com última coleta por concorrente e promoção fora da média,
+"aguardando busca" sem zero, direto sem mercado e permissão da API
+(tela e integração).

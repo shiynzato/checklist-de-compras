@@ -23,6 +23,7 @@ const { registerFormRoutes } = require('./questionarios');
 const { registerIntegrationRoutes } = require('./integracoes');
 const { CHANGELOG } = require('./changelog');
 const { registerFichaRoutes } = require('./fichas');
+const { registerMercadoRoutes } = require('./mercado');
 const { registerProducaoRoutes } = require('./producao');
 const { registerNoticeRoutes } = require('./avisos');
 const { registerPresencaRoutes, readPhoto, cleanTime } = require('./presenca');
@@ -1135,6 +1136,7 @@ function createApp({ pool, mailer = createMailer() }) {
 
   // ---------- fichas técnicas e produção planejada ----------
   registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit });
+  registerMercadoRoutes(app, { pool, auth, requirePerm, requireCompany, audit });
   registerProducaoRoutes(app, { pool, auth, requirePerm, requireCompany, audit });
 
   // ---------- financeiro (somente administradores): contas a pagar e a receber ----------
