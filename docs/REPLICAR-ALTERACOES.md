@@ -317,3 +317,49 @@ certos em instalação nova), `tests/api.test.js`, `server/changelog.js`,
 - Primeiro fechamento lançado pela integração: 23/12/2026 (leitura das
   plataformas em 24/12/2026), empresa Caldos Caldin – Brilhante.
   Veredito EM ABERTO, faturamento Saipos R$ 5.102,54.
+
+## v2.66.0 — Fechamento de caixa no menu principal, comparador por loja e caixas de verificação
+
+### Regra genérica do programa
+- Ferramenta de uso diário e de primeiro nível ganha item próprio no menu
+  principal, mesmo que a tela já exista dentro de outra área; na área
+  antiga fica só um atalho secundário para a mesma tela/rota (uma única
+  implementação, duas entradas).
+- Comparador de fechamento: eleja UMA fonte como referência oficial (a
+  que a equipe usa para entregar o fechamento) e bata as demais contra
+  ela, por unidade/loja, sempre separadas e explícitas; consolidado só
+  como visão extra. Diferença calculável aparece com número; o que não
+  dá para calcular aparece como pendência nomeada — nunca zero escondido
+  e nunca atribuição por chute (registro sem loja identificada no rótulo
+  vira pendência nomeada).
+- Fonte que é ORIGEM de outra (cópia automática entre sistemas) nunca
+  soma no comparador/consolidado: a diferença dela é o que a cópia não
+  levou, não um segundo faturamento.
+- Checklist de verificação de fechamento: itens marcáveis persistidos por
+  dia e por unidade, com aplicabilidade por unidade (item que não se
+  aplica a uma unidade simplesmente não existe para ela). Item resolvido
+  = marcado OU justificado. O veredito "fechado" exige fontes batidas E
+  verificações resolvidas; o que falta vira pendência nomeada por
+  unidade.
+
+### Arquivos
+`public/app.js` (aba própria `fechamentocaixa` no menu do administrador,
+blocos Comparador e Verificação na tela do fechamento, ações
+`fechCheck`/`fechCheckJust`, HOWTO), `public/style.css` (`.fech-check-row`),
+`public/sw.js` (cache v84), `server/fechamento-dia.js` (`STORE_DEFS`,
+`CHECK_DEFS`, `storeKeyOf`, `buildComparador`, `loadChecks`, `saveCheck`,
+rota `POST /api/admin/fechamento-dia/verificacoes`, veredito integrando
+comparador e verificações), `server/db.js` (tabela
+`daily_closing_checks`), `tests/api.test.js`, `server/changelog.js`,
+`package.json`, `docs/FECHAMENTO-DO-DIA.md`.
+
+### Dado do negócio (não vai para outra instalação)
+- Lojas do comparador: Caldin e Ôyakisoba (chaves `caldin`/`oyakisoba`);
+  Anota Aí só existe na Caldin. Ôyakisoba não tem caixa Saipos próprio: as
+  vendas dela rodam dentro da sessão Saipos da Caldin (96401).
+- Referência oficial do fechamento: caixa do Saipos, porque é nele que os
+  recepcionistas se baseiam para entregar o fechamento da noite ao Elvis.
+- Itens de verificação definidos pelo Elvis em 25/12/2026: dinheiro
+  contado confere; maquininha conferida; iFood batido; Anota Aí batido /
+  robô conectado; pagamentos identificados (sem "pagamento não
+  cadastrado" pendente).

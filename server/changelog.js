@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.66.0',
+    date: '2026-12-25',
+    time: '14:15',
+    changes: [
+      'Fechamento de caixa virou item PRÓPRIO do menu principal (🧾 Fechamento de caixa), fora do Financeiro — pedido do Elvis em 25/12/2026, para ser a ferramenta diária de primeiro nível dele e da Anney. É a mesma tela e a mesma rota de dados do Fechamento do dia, que continua existindo como atalho secundário dentro de Financeiro PJ → 🧾 Fechamento do dia.',
+      'Comparador novo na tela do fechamento, por dia e POR LOJA (Caldin e Ôyakisoba sempre separadas e explícitas, nunca só o consolidado): o caixa do Saipos é a referência oficial — é nele que os recepcionistas se baseiam para entregar o fechamento da noite — batido contra o Anota Aí e as duas contas iFood. Mostra total do Saipos x soma das formas de pagamento, diferença de dinheiro, o que o robô do Anota Aí não copiou (o Anota Aí nunca soma: o robô copia dele para o Saipos) e bruto x líquido de cada iFood com a retenção. Diferença aparece destacada e o que falta vira pendência nomeada, nunca zero escondido; fechamento de caixa sem loja identificada no rótulo também vira pendência nomeada, sem atribuição por chute.',
+      'Caixas de verificação do fechamento, marcáveis e guardadas por dia e por loja (tabela nova daily_closing_checks): dinheiro contado confere; maquininha conferida; iFood batido; Anota Aí batido / robô conectado (só Caldin — na Ôyakisoba não se aplica); pagamentos identificados (sem “pagamento não cadastrado” pendente). Cada item conta como resolvido quando marcado OU quando tem justificativa registrada. O veredito do dia só vira “fechado” com as fontes batidas e todas as verificações aplicáveis marcadas ou justificadas; o que falta aparece como pendência nomeada por loja.',
+    ],
+  },
+  {
     version: '2.65.0',
     date: '2026-12-24',
     time: '17:45',

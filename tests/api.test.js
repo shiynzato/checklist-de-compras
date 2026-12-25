@@ -3952,6 +3952,82 @@ test('fechamento do dia: veredito abre pelas 4 fontes, líquido iFood full servi
   await call('DELETE', `/api/admin/fechamento-dia/anotaai/${ana.data.registro.id}`, caldinAdmin);
 });
 
+test('fechamento de caixa v2.66.0: comparador por loja com Saipos de referência e verificações que seguram o veredito', async () => {
+  const ontem = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  // Dia completo nas 4 fontes, tudo batendo (mesmos números do teste anterior, referências próprias)
+  const caixa = await call('POST', '/api/admin/fechamento-dia/caixa', caldinAdmin, {
+    data: ontem, loja: 'Caldin Brilhante', statusCaixa: 'fechado', total: 1000,
+    formas: [{ forma: 'Pago Online', valor: 840 }, { forma: 'Dinheiro', valor: 160 }],
+    dinheiroEsperado: 160, dinheiroContado: 160, statusMaquininha: 'confrontado',
+    referencia: 'teste-v266-caixa',
+  });
+  assert.equal(caixa.status, 201, JSON.stringify(caixa.data));
+  const ifc = await call('POST', '/api/admin/fechamento-dia/ifood', caldinAdmin, {
+    data: ontem, conta: 'caldin', statusLeitura: 'lido', pedidos: 50, bruto: 3000,
+    descontoLoja: 100, descontoIfood: 0, bonus: 0, entrega: 400,
+    taxas: 600, promocoesLoja: 0, servicos: 0, ajustes: 0, descontoIfoodPago: 0,
+    referencia: 'teste-v266-ifood-caldin',
+  });
+  const ifo = await call('POST', '/api/admin/fechamento-dia/ifood', caldinAdmin, {
+    data: ontem, conta: 'oyakisoba', statusLeitura: 'lido', pedidos: 20, bruto: 1000,
+    descontoLoja: 0, descontoIfood: 0, bonus: 0, entrega: 150,
+    taxas: 230, promocoesLoja: 0, servicos: 0, ajustes: 0, descontoIfoodPago: 0,
+    referencia: 'teste-v266-ifood-oyaki',
+  });
+  const ana = await call('POST', '/api/admin/fechamento-dia/anotaai', caldinAdmin, {
+    data: ontem, loja: 'Caldos Caldín', statusLeitura: 'lido', pedidos: 40, total: 2800,
+    statusRobo: 'conferido', statusBalcao: 'sem_lancamento',
+    referencia: 'teste-v266-anota',
+  });
+
+  const dia = (await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, caldinAdmin)).data;
+  // Comparador: lojas separadas, Saipos referência, retenção iFood calculada
+  assert.equal(dia.comparador.caldin.saipos.total, 1000);
+  assert.equal(dia.comparador.caldin.saipos.diferencaFormas, 0);
+  assert.equal(dia.comparador.caldin.saipos.status, 'batido');
+  assert.equal(dia.comparador.caldin.anotaai.diferencaRobo, 0);
+  assert.equal(dia.comparador.caldin.ifood.retencao, 700, '3000 bruto - 2300 líquido');
+  assert.equal(dia.comparador.caldin.veredito, 'batido');
+  assert.equal(dia.comparador.oyakisoba.anotaai.aplicavel, false, 'Anota Aí não se aplica à Ôyakisoba');
+  assert.equal(dia.comparador.oyakisoba.ifood.liquido, 770);
+  // Sem verificações marcadas, o dia NÃO fecha, mesmo com as fontes batidas
+  assert.equal(dia.veredito, 'em_aberto');
+  assert.ok(dia.pendencias.some((p) => p.includes('Verificação do fechamento (Caldin)')), 'pendência de verificação da Caldin');
+  assert.ok(dia.pendencias.some((p) => p.includes('Verificação do fechamento (Ôyakisoba)')), 'pendência de verificação da Ôyakisoba');
+  // Ôyakisoba tem 4 itens (sem Anota Aí); Caldin tem 5
+  assert.equal(dia.verificacoes.caldin.length, 5);
+  assert.equal(dia.verificacoes.oyakisoba.length, 4);
+
+  // Marcar tudo na Caldin e justificar um item da Ôyakisoba não fecha ainda
+  for (const v of dia.verificacoes.caldin) {
+    const r = await call('POST', '/api/admin/fechamento-dia/verificacoes', caldinAdmin, { data: ontem, loja: 'caldin', item: v.item, marcado: true });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+  }
+  const just = await call('POST', '/api/admin/fechamento-dia/verificacoes', caldinAdmin, {
+    data: ontem, loja: 'oyakisoba', item: 'maquininha_conferida', marcado: false, justificativa: 'maquininha é a da Caldin',
+  });
+  assert.equal(just.status, 200);
+  // Item que não se aplica à loja é recusado
+  assert.equal((await call('POST', '/api/admin/fechamento-dia/verificacoes', caldinAdmin, { data: ontem, loja: 'oyakisoba', item: 'anotaai_batido', marcado: true })).status, 400);
+  const dia2 = (await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, caldinAdmin)).data;
+  assert.equal(dia2.veredito, 'em_aberto', 'Ôyakisoba ainda tem itens sem marcar nem justificar');
+
+  for (const v of dia2.verificacoes.oyakisoba) {
+    if (!v.marcado && !v.justificativa) {
+      await call('POST', '/api/admin/fechamento-dia/verificacoes', caldinAdmin, { data: ontem, loja: 'oyakisoba', item: v.item, marcado: true });
+    }
+  }
+  const dia3 = (await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, caldinAdmin)).data;
+  assert.equal(dia3.veredito, 'fechado', 'fontes batidas + verificações marcadas/justificadas = dia fechado');
+  assert.equal(dia3.verificacoes.oyakisoba.find((v) => v.item === 'maquininha_conferida').justificativa, 'maquininha é a da Caldin');
+
+  // Limpeza
+  await call('DELETE', `/api/admin/fechamento-dia/caixa/${caixa.data.registro.id}`, caldinAdmin);
+  await call('DELETE', `/api/admin/fechamento-dia/ifood/${ifc.data.registro.id}`, caldinAdmin);
+  await call('DELETE', `/api/admin/fechamento-dia/ifood/${ifo.data.registro.id}`, caldinAdmin);
+  await call('DELETE', `/api/admin/fechamento-dia/anotaai/${ana.data.registro.id}`, caldinAdmin);
+});
+
 test('fechamento do dia pela integração: escopo financeiro ou fechamento escreve e lê, sem escopo 403, relançar não duplica', async () => {
   const ontem = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
   const v1 = (chave, method, path, body) => fetch(`${base}${path}`, {

@@ -100,9 +100,63 @@ Qualquer um destes deixa o dia **em aberto** (veredito da tela):
 - Anota Aí sem leitura do dia;
 - cópia do robô não conferida, ou venda que o robô não copiou;
 - leitura do balcão do Anota Aí falhou/não foi feita (balcão sem lançamento
-  NÃO é pendência).
+  NÃO é pendência);
+- (desde a v2.66.0) qualquer caixa de verificação aplicável sem marcação e
+  sem justificativa (ver seção própria abaixo);
+- (desde a v2.66.0) formas de pagamento do Saipos cuja soma difere do
+  total do caixa, ou fechamento de caixa sem loja identificada no rótulo.
 
 Campo sem fonte real fica **pendência nomeada**, nunca zero escondido.
+
+## Comparador por loja (desde a v2.66.0)
+
+O caixa do Saipos é a **referência oficial** do fechamento: é nele que os
+recepcionistas se baseiam para entregar o fechamento da noite. A tela do
+fechamento traz o bloco **Comparador**, por dia e **por loja — Caldin e
+Ôyakisoba sempre separadas e explícitas**, nunca só o consolidado:
+
+- **Saipos (referência):** total, soma das formas de pagamento e diferença
+  entre os dois; diferença de dinheiro (esperado x contado).
+- **Anota Aí (só Caldin):** total de origem e a diferença do robô — o que
+  ele não copiou para o Saipos. O Anota Aí **nunca soma** ao Saipos.
+- **iFood da loja:** pedidos, bruto, nosso líquido e a retenção
+  (bruto − líquido = taxas + descontos da conta no dia).
+
+A loja de cada fechamento de caixa é identificada pelo rótulo livre
+(loja/unidade): contém "oyak" → Ôyakisoba; "caldin/caldos" → Caldin; sem
+identificação → pendência nomeada, sem atribuição por chute. Cada fonte
+ganha situação (batido / com diferença / pendente / não lido / não se
+aplica) e a loja ganha veredito próprio no comparador. A Ôyakisoba não
+tem caixa Saipos próprio lançado (as vendas dela rodam dentro da sessão
+Saipos da Caldin): o comparador mostra "não lido" para o Saipos dela sem
+travar o veredito do dia por isso — quem segura o veredito são as fontes
+e as verificações.
+
+## Caixas de verificação (desde a v2.66.0)
+
+Checklist marcável, **persistido por dia e por loja**
+(tabela `daily_closing_checks`), na mesma tela do fechamento:
+
+- Dinheiro contado confere (Caldin e Ôyakisoba);
+- Maquininha conferida (Caldin e Ôyakisoba);
+- iFood batido (Caldin e Ôyakisoba);
+- Anota Aí batido / robô conectado (**só Caldin** — não se aplica à
+  Ôyakisoba);
+- Pagamentos identificados, sem "pagamento não cadastrado" pendente
+  (Caldin e Ôyakisoba).
+
+Item resolvido = **marcado OU com justificativa registrada**. O veredito
+do dia só vira **fechado** com as fontes batidas e todas as verificações
+aplicáveis resolvidas; o que falta vira pendência nomeada por loja.
+Marcar/desmarcar e justificar: `POST /api/admin/fechamento-dia/verificacoes`
+com `{ data, loja: 'caldin'|'oyakisoba', item, marcado, justificativa }`
+(só administradores, com auditoria).
+
+## Navegação (desde a v2.66.0)
+
+O fechamento é **item próprio do menu principal**: "🧾 Fechamento de
+caixa", mesma tela e mesma rota de dados do Fechamento do dia. Dentro do
+Financeiro PJ fica apenas o **atalho secundário** (🧾 Fechamento do dia).
 
 ## O que a rotina diária precisa ler em cada fonte (lista exata)
 
@@ -136,10 +190,14 @@ Pendências: <lista curta, ou "nenhuma">
 
 Tabelas: `daily_cash_closings`, `daily_ifood_closings`,
 `daily_anotaai_closings` (por empresa, data, fonte e referência de origem
-única — relançar a mesma referência atualiza, nunca duplica).
+única — relançar a mesma referência atualiza, nunca duplica) e, desde a
+v2.66.0, `daily_closing_checks` (verificações por empresa, data, loja e
+item, única por combinação).
 API (só administradores): `GET /api/admin/fechamento-dia?data=`,
 `GET /api/admin/fechamento-dia/historico`,
-`POST/PUT/DELETE /api/admin/fechamento-dia/{caixa|ifood|anotaai}`.
+`POST/PUT/DELETE /api/admin/fechamento-dia/{caixa|ifood|anotaai}`,
+`POST /api/admin/fechamento-dia/verificacoes`. A resposta do GET traz
+também `comparador` (por loja) e `verificacoes` (por loja).
 API de integração (chave `X-Api-Key`, desde a v2.65.0):
 `GET /api/v1/fechamento-dia?data=` e
 `POST /api/v1/fechamento-dia/{caixa|ifood|anotaai}`, reusando o mesmo

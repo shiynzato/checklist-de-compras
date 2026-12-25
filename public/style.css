@@ -717,6 +717,9 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .fin-filtros select:focus { outline: none; box-shadow: var(--focus); border-color: var(--primary); }
 .fin-limpar { min-height: 44px; white-space: nowrap; }
 .fin-filtro-nota { font-size: .78rem; margin: 6px 0 0; }
+/* Verificação do fechamento (v2.66.0): linhas das caixas marcáveis por loja */
+.fech-check-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: .88rem; }
+.fech-check-row .btn.small { margin-left: auto; }
 .fin-bloco-titulo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .fin-bloco-titulo b { font-size: clamp(.8rem, 3.6vw, .95rem); letter-spacing: -.02em; white-space: nowrap; }
 .fin-bloco-titulo b.fin-longo { font-size: clamp(.72rem, 3.2vw, .85rem); }

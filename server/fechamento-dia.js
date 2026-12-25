@@ -48,6 +48,33 @@ const READ_STATUS = { lido: 'Lido', parcial: 'Leitura parcial', nao_lido: 'Não 
 const OVERLAP_STATUS = { nao_conferida: 'Cópia do robô a conferir', conferido: 'Cópia do robô conferida', copia_faltando: 'Robô não copiou tudo' };
 const BALCAO_STATUS = { com_lancamento: 'Teve lançamento de balcão', sem_lancamento: 'Sem lançamento hoje', nao_lido: 'Balcão não conferido' };
 
+// Lojas do comparador e das verificações (v2.66.0, regra do Elvis de
+// 25/12/2026): Caldin e Ôyakisoba SEMPRE separadas e explícitas, em toda
+// tela e relatório — o que serve para uma pode não servir para a outra.
+// Consolidado só como visão extra, nunca no lugar das duas.
+const STORE_DEFS = { caldin: 'Caldin', oyakisoba: 'Ôyakisoba' };
+// Caixas de verificação do fechamento, marcáveis por dia e por loja.
+// Item aplicável só conta como resolvido quando marcado OU quando tem
+// justificativa registrada (pendência justificada). O Anota Aí não se
+// aplica à Ôyakisoba (canal só da Caldin).
+const CHECK_DEFS = [
+  { key: 'dinheiro_conferido', rotulo: 'Dinheiro contado confere', lojas: ['caldin', 'oyakisoba'] },
+  { key: 'maquininha_conferida', rotulo: 'Maquininha conferida', lojas: ['caldin', 'oyakisoba'] },
+  { key: 'ifood_batido', rotulo: 'iFood batido', lojas: ['caldin', 'oyakisoba'] },
+  { key: 'anotaai_batido', rotulo: 'Anota Aí batido / robô conectado', lojas: ['caldin'] },
+  { key: 'pagamentos_identificados', rotulo: 'Pagamentos identificados (sem “pagamento não cadastrado” pendente)', lojas: ['caldin', 'oyakisoba'] },
+];
+
+// Atribui um registro a uma loja pelo rótulo livre (loja/unidade). Sem
+// identificação, volta null e o comparador mostra pendência nomeada —
+// nunca atribui chute nem esconde o registro.
+function storeKeyOf(...texts) {
+  const t = texts.filter(Boolean).join(' ').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  if (t.includes('oyak')) return 'oyakisoba';
+  if (t.includes('caldin') || t.includes('caldos')) return 'caldin';
+  return null;
+}
+
 function moneyField(body, keys, label, { required = false } = {}) {
   let raw;
   for (const k of keys) { if (body[k] !== undefined) { raw = body[k]; break; } }
@@ -281,6 +308,127 @@ function anotaJson(r) {
   };
 }
 
+// ---------- comparador por loja (v2.66.0) ----------
+// O caixa do Saipos é a REFERÊNCIA oficial do fechamento: é nele que os
+// recepcionistas se baseiam para entregar o fechamento da noite. O
+// comparador bate as outras fontes contra ele, loja por loja, e nomeia a
+// pendência quando algo não bate. O Anota Aí NUNCA soma ao Saipos (o robô
+// copia Anota Aí → Saipos); a diferença dele é o que o robô não copiou.
+function buildComparador(caixas, ifoods, anotas) {
+  const soma = (list, campo) => (list.some((x) => x[campo] != null)
+    ? round2(list.reduce((s, x) => s + (x[campo] || 0), 0)) : null);
+  const lojas = {};
+  const pendencias = [];
+  const naoAtribuidos = caixas.filter((c) => !storeKeyOf(c.loja, c.unidade));
+  for (const c of naoAtribuidos) {
+    pendencias.push(`Comparador: fechamento de caixa “${c.loja || c.unidade || 'Saipos'}” sem loja identificada no rótulo — não atribuído a Caldin nem a Ôyakisoba`);
+  }
+  for (const key of Object.keys(STORE_DEFS)) {
+    const rotulo = STORE_DEFS[key];
+    const meusCaixas = caixas.filter((c) => storeKeyOf(c.loja, c.unidade) === key);
+    const saiposTotal = soma(meusCaixas, 'total');
+    const formasCompletas = meusCaixas.length > 0 && meusCaixas.every((c) => c.somaFormas != null);
+    const formasTotal = formasCompletas ? round2(meusCaixas.reduce((s, c) => s + c.somaFormas, 0)) : null;
+    const diferencaFormas = saiposTotal != null && formasTotal != null ? round2(saiposTotal - formasTotal) : null;
+    if (diferencaFormas != null && diferencaFormas !== 0) {
+      pendencias.push(`Comparador (${rotulo}): formas de pagamento do Saipos somam ${formasTotal.toFixed(2).replace('.', ',')}, diferente do total ${saiposTotal.toFixed(2).replace('.', ',')} (diferença de ${diferencaFormas.toFixed(2).replace('.', ',')})`);
+    }
+    const difs = meusCaixas.filter((c) => c.diferenca != null);
+    const diferencaDinheiro = difs.length ? round2(difs.reduce((s, c) => s + c.diferenca, 0)) : null;
+
+    // Anota Aí: só existe na Caldin. Na Ôyakisoba, não se aplica.
+    let anota = { aplicavel: key === 'caldin', total: null, diferencaRobo: null, statusRobo: null, status: 'nao_se_aplica' };
+    if (key === 'caldin') {
+      const meus = anotas.filter((a) => storeKeyOf(a.loja, a.unidade) !== 'oyakisoba');
+      anota.total = soma(meus, 'total');
+      const faltando = meus.filter((a) => a.statusRobo === 'copia_faltando');
+      anota.diferencaRobo = faltando.length
+        ? (faltando.some((a) => a.valorNaoCopiado != null) ? round2(faltando.reduce((s, a) => s + (a.valorNaoCopiado || 0), 0)) : null)
+        : (meus.length && meus.every((a) => a.statusRobo === 'conferido') ? 0 : null);
+      anota.statusRobo = meus.length ? meus.map((a) => a.statusRobo).join(',') : null;
+      anota.status = !meus.length || meus.some((a) => a.statusLeitura === 'nao_lido') ? 'nao_lido'
+        : anota.diferencaRobo == null ? 'pendente' : anota.diferencaRobo === 0 ? 'batido' : 'diferenca';
+    }
+
+    const f = ifoods.find((x) => x.conta === key) || null;
+    const retencaoIfood = f && f.bruto != null && f.liquido != null ? round2(f.bruto - f.liquido) : null;
+    const ifood = {
+      conta: key, contaRotulo: IFOOD_ACCOUNTS[key],
+      pedidos: f ? f.pedidos : null, bruto: f ? f.bruto : null, liquido: f ? f.liquido : null,
+      retencao: retencaoIfood,
+      status: !f || f.statusLeitura === 'nao_lido' ? 'nao_lido' : f.liquido == null ? 'pendente' : 'batido',
+    };
+
+    const saipos = {
+      referencia: true,
+      total: saiposTotal, formasTotal, diferencaFormas, diferencaDinheiro,
+      registros: meusCaixas.length,
+      status: !meusCaixas.length ? 'nao_lido'
+        : meusCaixas.some((c) => c.statusCaixa === 'nao_lido' || c.statusCaixa === 'aberto') ? 'pendente'
+        : (diferencaFormas != null && diferencaFormas !== 0) || (diferencaDinheiro != null && diferencaDinheiro !== 0 && difs.some((c) => !c.justificativaDiferenca)) ? 'diferenca'
+        : 'batido',
+    };
+    const fontes = [saipos.status, ifood.status, ...(anota.aplicavel ? [anota.status] : [])];
+    lojas[key] = {
+      loja: key, lojaRotulo: rotulo, saipos, anotaai: anota, ifood,
+      veredito: fontes.every((s) => s === 'batido') ? 'batido' : 'com_pendencias',
+    };
+  }
+  return { lojas, naoAtribuidos: naoAtribuidos.length, pendencias };
+}
+
+// ---------- verificações do fechamento (v2.66.0) ----------
+async function loadChecks(db, companyId, date) {
+  const { rows } = await db.query(
+    'SELECT * FROM daily_closing_checks WHERE company_id = $1 AND close_date = $2 ORDER BY store_key, check_key',
+    [companyId, date]);
+  const porLoja = {};
+  for (const key of Object.keys(STORE_DEFS)) {
+    porLoja[key] = CHECK_DEFS.filter((d) => d.lojas.includes(key)).map((d) => {
+      const r = rows.find((x) => x.store_key === key && x.check_key === d.key);
+      return {
+        item: d.key, rotulo: d.rotulo,
+        marcado: r ? !!r.checked : false,
+        justificativa: r ? (r.justification || '') : '',
+        atualizadoEm: r ? r.updated_at : null,
+      };
+    });
+  }
+  return porLoja;
+}
+
+function checksPendencias(verificacoes) {
+  const out = [];
+  for (const [key, itens] of Object.entries(verificacoes)) {
+    const faltam = itens.filter((i) => !i.marcado && !String(i.justificativa || '').trim());
+    if (faltam.length) {
+      out.push(`Verificação do fechamento (${STORE_DEFS[key]}): faltam marcar ou justificar: ${faltam.map((i) => i.rotulo).join('; ')}`);
+    }
+  }
+  return out;
+}
+
+async function saveCheck(db, { companyId, actorId, body, today }) {
+  const date = String(body.data || body.date || '').slice(0, 10);
+  if (!isDate(date)) throw httpErr(400, 'Data inválida (use AAAA-MM-DD)');
+  if (date > today) throw httpErr(400, 'Data da verificação não pode ser futura');
+  const loja = String(body.loja || body.storeKey || '').trim().toLowerCase();
+  if (!STORE_DEFS[loja]) throw httpErr(400, 'Loja inválida (caldin ou oyakisoba)');
+  const def = CHECK_DEFS.find((d) => d.key === String(body.item || body.checkKey || '').trim());
+  if (!def || !def.lojas.includes(loja)) throw httpErr(400, 'Item de verificação inválido para esta loja');
+  const marcado = body.marcado === true || body.checked === true || body.marcado === 'true';
+  const justificativa = String(body.justificativa || body.justification || '').trim().slice(0, 500);
+  const { rows } = await db.query(
+    `INSERT INTO daily_closing_checks (id, company_id, close_date, store_key, check_key, checked, justification, updated_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+     ON CONFLICT (company_id, close_date, store_key, check_key)
+     DO UPDATE SET checked = EXCLUDED.checked, justification = EXCLUDED.justification,
+                   updated_by = EXCLUDED.updated_by, updated_at = now()
+     RETURNING *`,
+    [crypto.randomUUID(), companyId, date, loja, def.key, marcado, justificativa, actorId || null]);
+  return rows[0];
+}
+
 async function getClosing(db, companyId, date) {
   if (!isDate(date)) throw httpErr(400, 'Data inválida (use AAAA-MM-DD)');
   const [cash, ifood, anota] = await Promise.all([
@@ -301,6 +449,14 @@ async function getClosing(db, companyId, date) {
   for (const f of ifoods) pendencias.push(...f.pendencias);
   for (const a of anotas) pendencias.push(...a.pendencias);
 
+  // Comparador por loja (Saipos = referência) e caixas de verificação:
+  // o dia só vira "fechado" com as fontes batidas E cada verificação
+  // aplicável marcada ou justificada (regra do Elvis, 25/12/2026).
+  const comparador = buildComparador(caixas, ifoods, anotas);
+  pendencias.push(...comparador.pendencias);
+  const verificacoes = await loadChecks(db, companyId, date);
+  pendencias.push(...checksPendencias(verificacoes));
+
   const somaNull = (list, campo) => (list.some((x) => x[campo] != null)
     ? round2(list.reduce((s, x) => s + (x[campo] || 0), 0)) : null);
   const faturamentoSaipos = somaNull(caixas, 'total');
@@ -317,7 +473,7 @@ async function getClosing(db, companyId, date) {
     data: date,
     veredito,
     vereditoRotulo: veredito === 'fechado'
-      ? 'Dia fechado: caixa conferido, maquininha confrontada e as quatro fontes lidas'
+      ? 'Dia fechado: caixa conferido, maquininha confrontada, fontes batidas no comparador e verificações marcadas ou justificadas'
       : 'Dia em aberto: ver as pendências abaixo',
     faturamentoSaipos,
     faturamentoConsolidado,
@@ -327,6 +483,9 @@ async function getClosing(db, companyId, date) {
     nossoLiquidoIfoodCompleto: nossoLiquidoIfood != null,
     diferencasCaixa: diferencas.map((c) => ({ loja: c.loja || c.unidade || 'Saipos', diferenca: c.diferenca, justificada: !!c.justificativaDiferenca })),
     pendencias,
+    comparador: comparador.lojas,
+    comparadorPendencias: comparador.pendencias,
+    verificacoes,
     saipos: caixas, ifood: ifoods, anotaai: anotas,
     formulas: {
       ifoodLiquido: 'bruto − desconto da loja − taxas/comissões − promoções e cupons da loja − serviços + bônus + ajustes − descontos do iFood Pago (entrega fora da conta: contrato full service, entrega é do iFood)',
@@ -466,6 +625,15 @@ function registerFechamentoDiaRoutes(app, { pool, auth, requireRole, requireComp
     res.json(await getClosing(pool, req.user.companyId, String(req.query.data || todayISO()).slice(0, 10)));
   });
 
+  app.post('/api/admin/fechamento-dia/verificacoes', ...adminOnly, async (req, res) => {
+    requireCompany(req);
+    const row = await saveCheck(pool, {
+      companyId: req.user.companyId, actorId: req.user.id, body: req.body || {}, today: todayISO(),
+    });
+    await audit(req.user, 'fechamento_dia_verificacao', `Verificação ${row.store_key}/${row.check_key} em ${dateStr(row.close_date)}: ${row.checked ? 'marcada' : 'desmarcada'}${row.justification ? ' (com justificativa)' : ''}`);
+    res.json({ ok: true, verificacao: { loja: row.store_key, item: row.check_key, marcado: !!row.checked, justificativa: row.justification || '' } });
+  });
+
   app.get('/api/admin/fechamento-dia/historico', ...adminOnly, async (req, res) => {
     requireCompany(req);
     const dias = Math.min(62, Math.max(1, Number(req.query.dias) || 31));
@@ -503,7 +671,8 @@ function registerFechamentoDiaRoutes(app, { pool, auth, requireRole, requireComp
 
 module.exports = {
   registerFechamentoDiaRoutes, getClosing, listHistory,
-  saveCash, saveIfood, saveAnotaai,
+  saveCash, saveIfood, saveAnotaai, saveCheck, loadChecks, buildComparador, storeKeyOf,
   validateCash, validateIfood, validateAnotaai, cashJson, ifoodJson, anotaJson, ifoodNet,
   IFOOD_ACCOUNTS, CASH_STATUS, CARD_STATUS, READ_STATUS, OVERLAP_STATUS, BALCAO_STATUS,
+  STORE_DEFS, CHECK_DEFS,
 };

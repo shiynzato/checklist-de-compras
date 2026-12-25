@@ -833,6 +833,23 @@ ALTER TABLE daily_anotaai_closings ADD COLUMN IF NOT EXISTS robot_missing_orders
 ALTER TABLE daily_anotaai_closings ADD COLUMN IF NOT EXISTS robot_missing_amount NUMERIC(12,2) CHECK (robot_missing_amount IS NULL OR robot_missing_amount >= 0);
 CREATE INDEX IF NOT EXISTS daily_anotaai_closings_day ON daily_anotaai_closings (company_id, close_date DESC);
 CREATE UNIQUE INDEX IF NOT EXISTS daily_anotaai_closings_ref ON daily_anotaai_closings (company_id, source_ref) WHERE source_ref IS NOT NULL AND source_ref <> '';
+-- Verificações do fechamento de caixa (v2.66.0): caixas marcáveis por dia e
+-- por loja (caldin | oyakisoba), persistidas. O veredito do dia só vira
+-- "fechado" com cada item aplicável marcado ou com justificativa registrada.
+CREATE TABLE IF NOT EXISTS daily_closing_checks (
+  id          TEXT PRIMARY KEY,
+  company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  close_date  DATE NOT NULL,
+  store_key   TEXT NOT NULL CHECK (store_key IN ('caldin','oyakisoba')),
+  check_key   TEXT NOT NULL,
+  checked     BOOLEAN NOT NULL DEFAULT false,
+  justification TEXT NOT NULL DEFAULT '',
+  updated_by  TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (company_id, close_date, store_key, check_key)
+);
+CREATE INDEX IF NOT EXISTS daily_closing_checks_day ON daily_closing_checks (company_id, close_date DESC);
 -- Embalagem: teto semanal de gasto definido pelo administrador e contagem
 -- física separada do estoque do sistema (contar não muda o estoque; a
 -- diferença fica registrada para conferir consumo, perda ou lançamento).

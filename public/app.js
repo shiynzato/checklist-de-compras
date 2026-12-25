@@ -359,6 +359,11 @@ async function loadTab(tab = S.tab) {
     case 'platform':
       S.companies = (await api('GET', '/api/platform/companies')).companies;
       break;
+    case 'fechamentocaixa': {
+      // Item próprio do menu: mesma tela/rota do Fechamento do dia.
+      S.fechamento = await api('GET', `/api/admin/fechamento-dia?data=${S.vendasDate}`);
+      break;
+    }
     case 'financeiro': {
       // Somente administradores: a API recusa os demais papéis (contas e
       // compras por data, que fica dentro do Financeiro)
@@ -426,7 +431,10 @@ function tabsFor(user) {
     // Energia e água fica dentro de Gestão (Elvis, 23/12/2026): Gestão → ⚡ Energia e água, só administrador.
     // Questionários dentro de Registros (Elvis, 23/12/2026): cadastra o freelancer
     // e pede para preencher o questionário, tudo nos Registros, sem aba própria.
-    tabs.push(['financeiro', 'Financeiro', '💰'], ['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
+    // Fechamento de caixa é item PRÓPRIO do menu principal (Elvis, 25/12/2026):
+    // ferramenta diária de primeiro nível, fora do Financeiro (onde fica só
+    // um atalho secundário em Financeiro PJ → 🧾 Fechamento do dia).
+    tabs.push(['financeiro', 'Financeiro', '💰'], ['fechamentocaixa', 'Fechamento de caixa', '🧾'], ['users', 'Usuários', '👥'], ['logs', 'Registros', '📜']);
   }
   tabs.push(['account', 'Conta', '👤']);
   return tabs;
@@ -1096,6 +1104,7 @@ const HOWTO = {
   presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela). No botão Redefinir senha, o administrador logado define uma senha provisória para qualquer pessoa da empresa, sem precisar da senha antiga dela nem da própria; a pessoa cria a senha dela no próximo acesso.',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa. Dentro de Registros também ficam Presença, o Livro de Ocorrências e os Questionários: cadastre o freelancer e peça para ele preencher o questionário pelo link, sem login, e veja as respostas na subaba 📝 Questionários.',
+  fechamentocaixa: 'Fechamento de caixa do dia, em item próprio do menu (o mesmo Fechamento do dia que também aparece como atalho dentro do Financeiro PJ). Os recepcionistas fecham o caixa pelo Saipos, que é a referência oficial: o comparador bate o Saipos contra o Anota Aí e as duas contas iFood, sempre com Caldin e Ôyakisoba separadas, e nomeia a pendência quando algo não bate. O Anota Aí nunca soma no total (o robô copia as vendas dele para o Saipos). No fim, marque as caixas de verificação de cada loja — dinheiro conferido, maquininha, iFood, Anota Aí/robô e pagamentos identificados — ou registre a justificativa: o dia só aparece como fechado com tudo marcado ou justificado. Só administradores veem esta tela.',
   financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe a data início e a data fim (hoje já vem nas duas) e toca em Filtrar: vê tudo que foi comprado no período só da aba aberta (PJ ou PF), item por item, agrupado por dia, com fornecedor, quantidade, valor, total de cada dia e total do período daquela aba, sem misturar com a outra. A linha do total da nota tem fundo laranja e selo “total da nota”, para não confundir com as linhas dos itens; os cabeçalhos e cartões de total do Financeiro seguem o mesmo padrão laranja. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
   utilidades: 'Energia e água (dentro da aba Gestão, na subaba ⚡ Energia e água): monitoramento mensal de consumo e custo, só para administradores. Lance a fatura do mês em + Lançar energia ou + Lançar água. Na água, informe a leitura anterior e a atual do hidrômetro: o consumo em m³ é calculado automaticamente (atual − anterior) e aparece em destaque no histórico e no gráfico; leitura atual menor que a anterior é recusada para conferência, e se a fatura informar m³ direto diferente da diferença, o sistema avisa a divergência sem apagar nenhum número. Na energia, lance consumo kWh, injeção própria, injeção solar/de terceiro, saldo acumulado, fatura, Pix ao fornecedor solar e tarifa do acordo. O painel mostra o mês mais recente, custo energia + água, variação contra o mês anterior, média dos meses anteriores e gráfico mensal; subida maior que 20% acende alerta. Campo sem dado fica vazio, nunca zero inventado; estimativa é marcada. A fatura e o comprovante ficam guardados no botão Fatura/comprovante de cada mês.',
@@ -5468,6 +5477,68 @@ function fechRowAnota(a) {
   </article>`;
 }
 
+// Comparador por loja (v2.66.0): o caixa do Saipos é a referência oficial
+// (os recepcionistas se baseiam nele para entregar o fechamento da noite).
+// Caldin e Ôyakisoba sempre separadas; diferença destacada; o que falta
+// aparece como pendência nomeada, nunca como zero.
+const FECH_FONTE_STATUS = { batido: '✓ batido', diferenca: '⚠ com diferença', pendente: 'pendente', nao_lido: 'não lido', nao_se_aplica: 'não se aplica' };
+function fechComparadorHtml(d) {
+  const comp = d.comparador || {};
+  const bloco = (c) => {
+    if (!c) return '';
+    const s = c.saipos; const a = c.anotaai; const f = c.ifood;
+    const difFormas = s.diferencaFormas == null ? 'formas pendentes'
+      : s.diferencaFormas === 0 ? 'formas batem com o total' : `formas somam ${finMoney(s.formasTotal)} — diferença de ${finMoney(s.diferencaFormas)}`;
+    const difDin = s.diferencaDinheiro == null ? 'dinheiro esperado x contado pendente'
+      : s.diferencaDinheiro === 0 ? 'dinheiro confere' : `diferença de dinheiro ${finMoney(s.diferencaDinheiro)}`;
+    const anotaLinha = !a.aplicavel
+      ? `<div class="who fin-meta">Anota Aí: não se aplica a esta loja (canal só da Caldin)</div>`
+      : `<div class="who fin-meta">Anota Aí (origem, nunca soma): ${fechMoneyOr(a.total)} · robô: ${a.diferencaRobo == null ? 'cópia a conferir' : a.diferencaRobo === 0 ? 'copiou tudo, diferença R$ 0,00' : `não copiou ${finMoney(a.diferencaRobo)}`} · ${esc(FECH_FONTE_STATUS[a.status] || a.status)}</div>`;
+    return `
+  <article class="item compact list-row fin-row">
+    <div class="name">${esc(c.lojaRotulo)} <span class="tag">${c.veredito === 'batido' ? '✓ comparador batido' : '⚠ comparador com pendências'}</span></div>
+    <div class="btns fin-btns"><span class="fin-valor">${fechMoneyOr(s.total)}</span></div>
+    <div class="who fin-meta">Saipos (referência): ${s.registros ? `${s.registros} fechamento(s) · ` : 'sem fechamento lançado · '}${difFormas} · ${difDin} · ${esc(FECH_FONTE_STATUS[s.status] || s.status)}</div>
+    ${anotaLinha}
+    <div class="who fin-meta">${esc(f.contaRotulo)}: ${f.pedidos != null ? `${f.pedidos} pedido(s) · ` : 'pedidos pendentes · '}bruto ${fechMoneyOr(f.bruto)} · nosso líquido ${fechMoneyOr(f.liquido)} · retenção do iFood (bruto − líquido) ${fechMoneyOr(f.retencao)} · ${esc(FECH_FONTE_STATUS[f.status] || f.status)}</div>
+  </article>`;
+  };
+  return `
+  <section class="group fin-bloco">
+    <h3 class="fin-bloco-titulo"><span>Comparador — Saipos é a referência</span></h3>
+    <p class="muted fin-filtro-nota">Os recepcionistas fecham pelo caixa do Saipos; aqui ele é batido contra Anota Aí e os dois iFood, <b>loja por loja</b>. O Anota Aí nunca soma (o robô copia para o Saipos): a diferença dele é o que o robô não copiou.</p>
+    ${bloco(comp.caldin)}
+    ${bloco(comp.oyakisoba)}
+  </section>`;
+}
+
+// Caixas de verificação por loja (v2.66.0): marcáveis e persistidas.
+// O dia só vira "fechado" com cada item marcado ou justificado.
+function fechVerificacoesHtml(d) {
+  const ver = d.verificacoes || {};
+  const loja = (key, rotulo) => {
+    const itens = ver[key] || [];
+    if (!itens.length) return '';
+    return `
+    <article class="item compact list-row fin-row">
+      <div class="name">${esc(rotulo)}</div>
+      ${itens.map((i) => `
+      <div class="fech-check-row">
+        <button class="btn icon-btn square-btn" data-act="fechCheck" data-loja="${key}" data-item="${esc(i.item)}" title="${i.marcado ? 'Desmarcar' : 'Marcar'}: ${esc(i.rotulo)}" aria-label="${i.marcado ? 'Desmarcar' : 'Marcar'}: ${esc(i.rotulo)}">${i.marcado ? '☑' : '☐'}</button>
+        <span class="${i.marcado ? '' : 'muted'}">${esc(i.rotulo)}${i.justificativa ? ` — justificado: ${esc(i.justificativa)}` : ''}</span>
+        ${!i.marcado ? `<button class="btn small" data-act="fechCheckJust" data-loja="${key}" data-item="${esc(i.item)}">Justificar</button>` : ''}
+      </div>`).join('')}
+    </article>`;
+  };
+  return `
+  <section class="group fin-bloco">
+    <h3 class="fin-bloco-titulo"><span>Verificação do fechamento</span></h3>
+    <p class="muted fin-filtro-nota">Marque o que foi conferido, por loja. O que não puder ser marcado, justifique. O dia só aparece como <b>fechado</b> com tudo marcado ou justificado.</p>
+    ${loja('caldin', 'Caldin')}
+    ${loja('oyakisoba', 'Ôyakisoba')}
+  </section>`;
+}
+
 function viewFechamentoDia() {
   const d = S.fechamento;
   const data = S.vendasDate;
@@ -5499,6 +5570,8 @@ function viewFechamentoDia() {
     ${finTotal('Nosso líquido iFood do dia', d.nossoLiquidoIfood == null ? 0 : d.nossoLiquidoIfood, d.nossoLiquidoIfoodCompleto ? 'Caldin + Ôyakisoba (fecha domingo, paga quarta)' : 'falta ler as duas contas').replace(finMoney(d.nossoLiquidoIfood == null ? 0 : d.nossoLiquidoIfood), fechMoneyOr(d.nossoLiquidoIfood))}
     ${finTotal('Diferenças de caixa', 0, d.diferencasCaixa.length ? d.diferencasCaixa.map((x) => `${esc(x.loja)} ${finMoney(x.diferenca)}${x.justificada ? ' (justificada)' : ' (sem justificativa)'}`).join(' · ') : 'nenhuma diferença registrada').replace(finMoney(0), d.diferencasCaixa.length ? String(d.diferencasCaixa.length) : '0')}
   </div>
+  ${fechComparadorHtml(d)}
+  ${fechVerificacoesHtml(d)}
   <section class="group fin-bloco">
     <h3 class="fin-bloco-titulo"><span>Caixa — Saipos</span><button class="btn small" data-act="fechNewCaixa">+ Registrar caixa</button></h3>
     ${d.saipos.length ? d.saipos.map(fechRowSaipos).join('') : '<div class="card pad center">Nenhum fechamento de caixa registrado neste dia. Pendência: Saipos não lido.</div>'}
@@ -5965,7 +6038,7 @@ async function finComprasLoad() {
   S.comprasDia = await api('GET', `/api/admin/financeiro/compras-dia?de=${S.comprasPeriodo.deAplicado}&ate=${S.comprasPeriodo.ateAplicado}`);
 }
 
-Object.assign(VIEWS, { financeiro: viewFinanceiro });
+Object.assign(VIEWS, { financeiro: viewFinanceiro, fechamentocaixa: viewFechamentoDia });
 Object.assign(ACT, {
   finView: async (el) => {
     S.finView = ['compras', 'vendas', 'fechamento'].includes(el.dataset.key) ? el.dataset.key : 'contas';
@@ -6037,6 +6110,29 @@ Object.assign(ACT, {
     render();
     await fechLoad();
     render();
+  },
+  fechCheck: async (el) => {
+    const loja = el.dataset.loja; const item = el.dataset.item;
+    const atual = (S.fechamento?.verificacoes?.[loja] || []).find((i) => i.item === item);
+    await api('POST', '/api/admin/fechamento-dia/verificacoes', {
+      data: S.vendasDate, loja, item, marcado: !(atual && atual.marcado),
+      justificativa: atual?.justificativa || '',
+    });
+    await fechLoad();
+    render();
+  },
+  fechCheckJust: (el) => {
+    const loja = el.dataset.loja; const item = el.dataset.item;
+    const atual = (S.fechamento?.verificacoes?.[loja] || []).find((i) => i.item === item);
+    openModal(`Justificar — ${atual?.rotulo || item} (${loja === 'caldin' ? 'Caldin' : 'Ôyakisoba'})`, `
+      <label>Justificativa da pendência
+        <textarea name="justificativa" rows="3" maxlength="500" placeholder="ex.: maquininha conferida no dia seguinte">${esc(atual?.justificativa || '')}</textarea></label>
+      <p class="muted">Com a justificativa registrada, o item conta como resolvido para o veredito do dia, sem precisar marcar a caixa.</p>`, async (fd) => {
+      await api('POST', '/api/admin/fechamento-dia/verificacoes', {
+        data: S.vendasDate, loja, item, marcado: false, justificativa: fd.get('justificativa'),
+      });
+      await fechLoad();
+    }, 'Salvar justificativa');
   },
   fechNewCaixa: () => {
     openModal('Registrar fechamento de caixa (Saipos)', fechCaixaForm(null), async (fd) => {
