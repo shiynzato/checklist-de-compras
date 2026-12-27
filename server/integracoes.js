@@ -17,10 +17,11 @@ const { listSales, createSale } = require('./vendas');
 const { createOccurrence, listOccurrences } = require('./ocorrencias');
 const { listReadings, upsertReading, addAnexo: addUtilidadeAnexo, listAnexos: listUtilidadeAnexos } = require('./utilidades');
 const fechamentoDia = require('./fechamento-dia');
+const consumoEquipe = require('./consumo-equipe');
 const { addAnexo, listAnexos, findEntry: findFinanceiroEntry, KIND_LABEL: ANEXO_LABEL } = require('./financeiro-anexos');
 
 // compras e checklist: lançar e dar baixa. presenca: ler e marcar presença. tarefas: criar tarefa.
-const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro', 'ocorrencias', 'utilidades', 'precos', 'fechamento'];
+const SCOPES = ['compras', 'checklist', 'presenca', 'tarefas', 'financeiro', 'ocorrencias', 'utilidades', 'precos', 'fechamento', 'consumo'];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 function httpErr(status, msg) {
@@ -124,6 +125,40 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
       res.status(jaExistia ? 200 : 201).json({ ok: true, registro: cfg.json(row), jaExistia });
     });
   }
+
+  // Consumo da equipe: escopo "consumo" ou "presenca" (consumo é da equipe;
+  // chave de presença já acompanha a rotina das pessoas). Reusa exatamente
+  // o mesmo serviço das rotas /api/consumo-equipe: só quantidade, sem valor.
+  const needConsumo = (req, res, next) => {
+    if (!req.integration.scopes.includes('consumo') && !req.integration.scopes.includes('presenca')) {
+      throw httpErr(403, 'Esta chave não tem permissão de consumo da equipe');
+    }
+    next();
+  };
+
+  app.get('/api/v1/consumo-equipe/opcoes', apiKeyAuth, needConsumo, async (req, res) => {
+    res.json(await consumoEquipe.listOptions(pool, req.integration.actor.companyId));
+  });
+
+  app.get('/api/v1/consumo-equipe', apiKeyAuth, needConsumo, async (req, res) => {
+    const period = consumoEquipe.parsePeriod(req.query, todayISO());
+    res.json({ de: period.de, ate: period.ate, lancamentos: await consumoEquipe.listEntries(pool, req.integration.actor.companyId, period) });
+  });
+
+  app.post('/api/v1/consumo-equipe', apiKeyAuth, needConsumo, async (req, res) => {
+    const actor = req.integration.actor;
+    const row = await consumoEquipe.createEntry(pool, {
+      companyId: actor.companyId, actor, body: req.body || {}, today: todayISO(),
+    });
+    await audit(actor, 'consumo_equipe_lancado',
+      `${row.employee_name}: ${row.item_name} x${Number(row.qty)} em ${String(row.consumption_date).slice(0, 10)} (via integração)`);
+    res.status(201).json({ ok: true, lancamento: consumoEquipe.entryJson(row) });
+  });
+
+  app.get('/api/v1/consumo-equipe/totais', apiKeyAuth, needConsumo, async (req, res) => {
+    const period = consumoEquipe.parsePeriod(req.query, todayISO());
+    res.json(await consumoEquipe.totals(pool, req.integration.actor.companyId, period));
+  });
 
   // Mercado de concorrentes (busca de sexta): só chave com escopo "precos".
   registerMercadoIntegrationRoutes(app, { pool, apiKeyAuth, needScope, audit });

@@ -32,6 +32,7 @@ const { registerFinanceiroRoutes, entryJson } = require('./financeiro');
 const { registerFinanceiroAnexoRoutes } = require('./financeiro-anexos');
 const { registerVendasRoutes } = require('./vendas');
 const { registerFechamentoDiaRoutes } = require('./fechamento-dia');
+const { registerConsumoEquipeRoutes } = require('./consumo-equipe');
 const { registerEmbalagemRoutes } = require('./embalagem');
 const { createMailer } = require('./mailer');
 const { registerSenhaRoutes, cleanEmail } = require('./senha');
@@ -1145,6 +1146,7 @@ function createApp({ pool, mailer = createMailer() }) {
   registerFinanceiroAnexoRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO, entryJson });
   registerVendasRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
   registerFechamentoDiaRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
+  registerConsumoEquipeRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
   registerEmbalagemRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
 
   // ---------- livro de ocorrências (leitura só administradores) ----------

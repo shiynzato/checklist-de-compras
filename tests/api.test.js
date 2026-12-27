@@ -4082,3 +4082,114 @@ test('fechamento do dia pela integração: escopo financeiro ou fechamento escre
   await call('DELETE', `/api/admin/fechamento-dia/caixa/${cx.id}`, caldinAdmin);
   await call('DELETE', `/api/admin/fechamento-dia/anotaai/${an.id}`, caldinAdmin);
 });
+
+test('consumo da equipe: funcionário lança só quantidade, lista mostra quem lançou e totais são só do administrador', async () => {
+  const hoje = todayISO();
+  // Roni e Fabrício: usuários comuns, como na loja de verdade
+  const r = await call('POST', '/api/admin/users', caldinAdmin, {
+    username: 'roni', name: 'Roni Consumo', password: 'roni1234', role: 'user', sectors: ['recepcao'],
+  });
+  assert.equal(r.status, 201, JSON.stringify(r.data));
+  const f = await call('POST', '/api/admin/users', caldinAdmin, {
+    username: 'fab', name: 'Fabrício Consumo', password: 'fab12345', role: 'user', sectors: ['recepcao'],
+  });
+  assert.equal(f.status, 201, JSON.stringify(f.data));
+  const roni = (await call('POST', '/api/login', null, { company: 'caldin', username: 'roni', password: 'roni1234' })).data.token;
+  const fab = (await call('POST', '/api/login', null, { company: 'caldin', username: 'fab', password: 'fab12345' })).data.token;
+  assert.ok(roni && fab);
+
+  // Opções: qualquer usuário comum carrega pessoas e produtos da empresa
+  const op = (await call('GET', '/api/consumo-equipe/opcoes', roni)).data;
+  const roniId = op.funcionarios.find((u) => u.nome === 'Roni Consumo').id;
+  const fabId = op.funcionarios.find((u) => u.nome === 'Fabrício Consumo').id;
+  assert.ok(roniId && fabId && op.produtos.length > 0, 'opções trazem a equipe e os produtos');
+  const produto = op.produtos[0];
+
+  // Fabrício lança o consumo do Roni: só quantidade, sem campo de valor
+  const l1 = await call('POST', '/api/consumo-equipe', fab, {
+    funcionarioId: roniId, itemId: produto.id, quantidade: 2,
+  });
+  assert.equal(l1.status, 201, JSON.stringify(l1.data));
+  assert.equal(l1.data.lancamento.funcionario, 'Roni Consumo');
+  assert.equal(l1.data.lancamento.item, produto.nome);
+  assert.equal(l1.data.lancamento.quantidade, 2);
+  assert.equal(l1.data.lancamento.lancadoPor, 'Fabrício Consumo');
+  assert.equal(l1.data.lancamento.data, hoje);
+  assert.ok(!('valor' in l1.data.lancamento) && !('amount' in l1.data.lancamento), 'lançamento não tem valor nenhum');
+
+  // Segundo lançamento (pelo nome do produto, como a integração pode mandar) soma no mesmo produto
+  const l2 = await call('POST', '/api/consumo-equipe', roni, {
+    funcionarioId: roniId, item: produto.nome, quantidade: '3,5',
+  });
+  assert.equal(l2.status, 201, JSON.stringify(l2.data));
+  assert.equal(l2.data.lancamento.quantidade, 3.5);
+
+  // Validações: quantidade zero, funcionário de fora e data futura são recusados
+  assert.equal((await call('POST', '/api/consumo-equipe', fab, { funcionarioId: roniId, itemId: produto.id, quantidade: 0 })).status, 400, 'quantidade zero recusada');
+  assert.equal((await call('POST', '/api/consumo-equipe', fab, { funcionarioId: 'ninguem', itemId: produto.id, quantidade: 1 })).status, 400, 'funcionário inexistente recusado');
+  assert.equal((await call('POST', '/api/consumo-equipe', fab, { funcionarioId: roniId, itemId: produto.id, quantidade: 1, data: '2999-01-01' })).status, 400, 'data futura recusada');
+
+  // Lista do dia: os dois lançamentos, com quem lançou
+  const lista = (await call('GET', `/api/consumo-equipe?de=${hoje}&ate=${hoje}`, roni)).data;
+  const doRoni = lista.lancamentos.filter((l) => l.funcionario === 'Roni Consumo' && l.item === produto.nome);
+  assert.equal(doRoni.length, 2, 'lista do dia traz os lançamentos');
+  assert.ok(doRoni.some((l) => l.lancadoPor === 'Fabrício Consumo'));
+
+  // Totais: funcionário comum não vê; administrador vê a soma por produto e o total geral
+  assert.equal((await call('GET', `/api/consumo-equipe/totais?de=${hoje}&ate=${hoje}`, roni)).status, 403, 'totais são só do administrador');
+  const totais = (await call('GET', `/api/consumo-equipe/totais?de=${hoje}&ate=${hoje}`, caldinAdmin)).data;
+  const totRoni = totais.funcionarios.find((x) => x.funcionario === 'Roni Consumo');
+  assert.ok(totRoni, 'totais trazem o Roni');
+  assert.equal(totRoni.totalGeral, 5.5, 'total geral soma as quantidades (2 + 3,5)');
+  assert.equal(totRoni.lancamentos, 2);
+  const totProd = totRoni.porProduto.find((x) => x.item === produto.nome);
+  assert.equal(totProd.quantidade, 5.5, 'soma por produto confere');
+
+  // Excluir: outro funcionário comum não exclui o lançamento alheio; quem lançou exclui; admin exclui qualquer um
+  const ze = await call('POST', '/api/admin/users', caldinAdmin, {
+    username: 'ze', name: 'Zé Terceiro', password: 'ze123456', role: 'user', sectors: [],
+  });
+  assert.equal(ze.status, 201);
+  const zeToken = (await call('POST', '/api/login', null, { company: 'caldin', username: 'ze', password: 'ze123456' })).data.token;
+  assert.equal((await call('DELETE', `/api/consumo-equipe/${l1.data.lancamento.id}`, zeToken)).status, 403, 'terceiro não exclui lançamento alheio');
+  assert.equal((await call('DELETE', `/api/consumo-equipe/${l1.data.lancamento.id}`, fab)).status, 200, 'quem lançou exclui');
+  assert.equal((await call('DELETE', `/api/consumo-equipe/${l2.data.lancamento.id}`, caldinAdmin)).status, 200, 'administrador exclui');
+  const depois = (await call('GET', `/api/consumo-equipe/totais?de=${hoje}&ate=${hoje}`, caldinAdmin)).data;
+  assert.ok(!depois.funcionarios.some((x) => x.funcionario === 'Roni Consumo'), 'totais zeram depois das exclusões');
+});
+
+test('consumo da equipe pela integração: escopo consumo (ou presenca) lança e soma; sem escopo, 403', async () => {
+  const hoje = todayISO();
+  const v1post = async (token, url, body) => {
+    const res = await fetch(base + url, {
+      method: 'POST', headers: { 'X-Api-Key': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  const v1get = async (token, url) => {
+    const res = await fetch(base + url, { headers: { 'X-Api-Key': token } });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+
+  const chaveConsumo = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Consumo teste', scopes: ['consumo'] })).data.token;
+  assert.ok(chaveConsumo);
+  const op = await v1get(chaveConsumo, '/api/v1/consumo-equipe/opcoes');
+  assert.equal(op.status, 200, JSON.stringify(op.data));
+  const roniOp = op.data.funcionarios.find((u) => u.nome === 'Roni Consumo');
+  const produto = op.data.produtos[0];
+  const lanc = await v1post(chaveConsumo, '/api/v1/consumo-equipe', {
+    funcionarioId: roniOp.id, itemId: produto.id, quantidade: 4,
+  });
+  assert.equal(lanc.status, 201, JSON.stringify(lanc.data));
+  const totais = await v1get(chaveConsumo, `/api/v1/consumo-equipe/totais?de=${hoje}&ate=${hoje}`);
+  assert.equal(totais.status, 200);
+  assert.equal(totais.data.funcionarios.find((x) => x.funcionario === 'Roni Consumo').totalGeral, 4);
+
+  // chave sem o escopo não lança nem lê
+  const chaveCompras = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Consumo sem escopo', scopes: ['compras'] })).data.token;
+  assert.equal((await v1post(chaveCompras, '/api/v1/consumo-equipe', { funcionarioId: roniOp.id, itemId: produto.id, quantidade: 1 })).status, 403, 'sem escopo consumo/presenca, 403');
+  assert.equal((await v1get(chaveCompras, '/api/v1/consumo-equipe')).status, 403);
+
+  // limpeza: administrador exclui o lançamento da integração
+  await call('DELETE', `/api/consumo-equipe/${lanc.data.lancamento.id}`, caldinAdmin);
+});

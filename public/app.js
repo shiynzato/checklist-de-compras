@@ -144,6 +144,10 @@ const S = {
   vendasDate: todayISO(), // dia aberto em Vendas e repasse (abre em hoje)
   vendas: null, // administrador: vendas do dia por canal e turno (PJ)
   fechamento: null, // administrador: fechamento do dia (Saipos + 2x iFood + Anota Aí)
+  consumo: null, // consumo da equipe: lançamentos do período aplicado
+  consumoOpcoes: null, // consumo da equipe: funcionários e produtos da empresa
+  consumoTotais: null, // consumo da equipe: totais por funcionário (só administrador)
+  consumoPeriodo: { de: todayISO(), ate: todayISO(), deAplicado: todayISO(), ateAplicado: todayISO() },
   // Compras por data: período com data início e data fim (abre hoje/hoje),
   // aplicado no botão Filtrar — sem deslizar dia a dia (Elvis, 23/12/2026).
   comprasPeriodo: { de: todayISO(), ate: todayISO(), deAplicado: todayISO(), ateAplicado: todayISO() },
@@ -364,6 +368,10 @@ async function loadTab(tab = S.tab) {
       S.fechamento = await api('GET', `/api/admin/fechamento-dia?data=${S.vendasDate}`);
       break;
     }
+    case 'consumoequipe': {
+      await consumoLoad();
+      break;
+    }
     case 'financeiro': {
       // Somente administradores: a API recusa os demais papéis (contas e
       // compras por data, que fica dentro do Financeiro)
@@ -414,6 +422,7 @@ function tabsFor(user) {
       ['checklist', 'Checklist', '✅'],
       ['purchases', 'Compras', '🛒'],
       ['ocorrencias', 'Ocorrência', '📕'],
+      ['consumoequipe', 'Consumo da equipe', '🍽️'],
       ['account', 'Conta', '👤'],
     ];
   }
@@ -421,6 +430,9 @@ function tabsFor(user) {
   const tabs = [['hoje', 'Meu dia', '☀️']];
   if (hasPerm('tarefas', user)) tabs.push(['painel', 'Gestão', '🚨']);
   tabs.push(['checklist', 'Checklist', '✅'], ['purchases', 'Compras', '🛒']);
+  // Consumo da equipe (v2.67.0): a equipe lança o próprio consumo; o
+  // administrador vê a mesma tela e, só ele, os totais por funcionário.
+  tabs.push(['consumoequipe', 'Consumo da equipe', '🍽️']);
   if (hasPerm('itens', user)) tabs.push(['items', 'Itens', '🧩']);
   if (hasPerm('relatorios', user)) tabs.push(['reports', 'Relatórios', '📊']);
   // Ocorrências faz parte dos Registros (Elvis, 23/12/2026): administrador
@@ -1105,6 +1117,7 @@ const HOWTO = {
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela). No botão Redefinir senha, o administrador logado define uma senha provisória para qualquer pessoa da empresa, sem precisar da senha antiga dela nem da própria; a pessoa cria a senha dela no próximo acesso.',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa. Dentro de Registros também ficam Presença, o Livro de Ocorrências e os Questionários: cadastre o freelancer e peça para ele preencher o questionário pelo link, sem login, e veja as respostas na subaba 📝 Questionários.',
   fechamentocaixa: 'Fechamento de caixa do dia, em item próprio do menu (o mesmo Fechamento do dia que também aparece como atalho dentro do Financeiro PJ). Os recepcionistas fecham o caixa pelo Saipos, que é a referência oficial: o comparador bate o Saipos contra o Anota Aí e as duas contas iFood, sempre com Caldin e Ôyakisoba separadas, e nomeia a pendência quando algo não bate. O Anota Aí nunca soma no total (o robô copia as vendas dele para o Saipos). No fim, marque as caixas de verificação de cada loja — dinheiro conferido, maquininha, iFood, Anota Aí/robô e pagamentos identificados — ou registre a justificativa: o dia só aparece como fechado com tudo marcado ou justificado. Só administradores veem esta tela.',
+  consumoequipe: 'Aqui a equipe lança, na hora, o que cada funcionário pegou para consumo (uma bebida da geladeira, um caldo da janta...). É rapidinho: escolha quem consumiu (o seu nome já vem escolhido), digite o começo do nome do produto e toque na sugestão, informe a quantidade e toque em “Lançar consumo”. Só entra a quantidade — nenhum valor. Errou? Toque na lixeira do lançamento na lista (só quem lançou ou um administrador consegue excluir) e lance de novo. Embaixo aparecem os lançamentos do período. Só administradores veem o bloco “Totais por funcionário”, com a soma das quantidades por produto e o total de cada pessoa no período — é a conta que o Elvis confere no pagamento dos freelancers.',
   financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe a data início e a data fim (hoje já vem nas duas) e toca em Filtrar: vê tudo que foi comprado no período só da aba aberta (PJ ou PF), item por item, agrupado por dia, com fornecedor, quantidade, valor, total de cada dia e total do período daquela aba, sem misturar com a outra. A linha do total da nota tem fundo laranja e selo “total da nota”, para não confundir com as linhas dos itens; os cabeçalhos e cartões de total do Financeiro seguem o mesmo padrão laranja. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
   utilidades: 'Energia e água (dentro da aba Gestão, na subaba ⚡ Energia e água): monitoramento mensal de consumo e custo, só para administradores. Lance a fatura do mês em + Lançar energia ou + Lançar água. Na água, informe a leitura anterior e a atual do hidrômetro: o consumo em m³ é calculado automaticamente (atual − anterior) e aparece em destaque no histórico e no gráfico; leitura atual menor que a anterior é recusada para conferência, e se a fatura informar m³ direto diferente da diferença, o sistema avisa a divergência sem apagar nenhum número. Na energia, lance consumo kWh, injeção própria, injeção solar/de terceiro, saldo acumulado, fatura, Pix ao fornecedor solar e tarifa do acordo. O painel mostra o mês mais recente, custo energia + água, variação contra o mês anterior, média dos meses anteriores e gráfico mensal; subida maior que 20% acende alerta. Campo sem dado fica vazio, nunca zero inventado; estimativa é marcada. A fatura e o comprovante ficam guardados no botão Fatura/comprovante de cada mês.',
@@ -5691,6 +5704,94 @@ async function fechLoad() {
   S.fechamento = await api('GET', `/api/admin/fechamento-dia?data=${S.vendasDate}`);
 }
 
+// ================= consumo da equipe (v2.67.0) =================
+// Lançamento simples do que cada funcionário pegou para consumo: só
+// quantidade, sem valor. Totais por funcionário só para administradores.
+async function consumoLoad() {
+  const p = S.consumoPeriodo;
+  const [opcoes, lista] = await Promise.all([
+    api('GET', '/api/consumo-equipe/opcoes'),
+    api('GET', `/api/consumo-equipe?de=${p.deAplicado}&ate=${p.ateAplicado}`),
+  ]);
+  S.consumoOpcoes = opcoes;
+  S.consumo = lista;
+  S.consumoTotais = S.user.role === 'admin'
+    ? await api('GET', `/api/consumo-equipe/totais?de=${p.deAplicado}&ate=${p.ateAplicado}`)
+    : null;
+}
+
+function consumoQtd(n) {
+  return String(Number(n)).replace('.', ',');
+}
+
+function viewConsumoEquipe() {
+  const op = S.consumoOpcoes;
+  const lista = S.consumo?.lancamentos || [];
+  const p = S.consumoPeriodo;
+  const souAdmin = S.user.role === 'admin';
+  if (!op) return '<p class="muted pad">Carregando o consumo da equipe…</p>';
+  const form = `
+  <div class="card pad">
+    <h3>🍽️ Lançar consumo</h3>
+    <div class="form">
+      <label>Quem consumiu?
+        <select id="consumoFuncionario">
+          ${op.funcionarios.map((f) => `<option value="${f.id}" ${f.id === S.user.id ? 'selected' : ''}>${esc(f.nome)}</option>`).join('')}
+        </select>
+      </label>
+      <label>O que pegou? (digite o começo e toque na sugestão)
+        <input id="consumoProduto" list="consumoProdutos" autocomplete="off" placeholder="ex.: Coca-Cola">
+        <datalist id="consumoProdutos">
+          ${op.produtos.map((i) => `<option value="${esc(i.nome)}"></option>`).join('')}
+        </datalist>
+      </label>
+      <label>Quantidade
+        <input id="consumoQtd" type="number" inputmode="decimal" step="any" min="0" placeholder="ex.: 1">
+      </label>
+      <button class="btn primary block" data-act="consumoSalvar">✔ Lançar consumo</button>
+      <p class="muted">Só a quantidade — nenhum valor. Errou? Exclua o lançamento na lista e lance de novo.</p>
+    </div>
+  </div>`;
+  const filtro = `
+  <div class="fin-compras-nav" aria-label="Escolher o período do consumo">
+    <label class="fin-dia-campo">De
+      <input id="consumoDe" type="date" value="${esc(p.de)}" aria-label="Data inicial">
+    </label>
+    <label class="fin-dia-campo">Até
+      <input id="consumoAte" type="date" value="${esc(p.ate)}" aria-label="Data final">
+    </label>
+    <button class="btn fin-dia-btn" data-act="consumoFiltrar">Filtrar</button>
+    <button class="btn fin-dia-btn" data-act="consumoHoje">Hoje</button>
+  </div>`;
+  const linhas = lista.length ? lista.map((l) => {
+    const podeExcluir = souAdmin || l.lancadoPorId === S.user.id;
+    return `<article class="item compact list-row">
+      <div class="name">${esc(l.funcionario)} — ${esc(l.item)} × ${consumoQtd(l.quantidade)} ${esc(l.unidade)}</div>
+      <div class="who">${fmtDate(l.data)} · lançado por ${esc(l.lancadoPor || '—')}</div>
+      ${podeExcluir ? `<div class="btns"><button class="btn icon-btn square-btn" data-act="consumoExcluir" data-id="${l.id}" title="Excluir lançamento" aria-label="Excluir lançamento">🗑</button></div>` : ''}
+    </article>`;
+  }).join('') : '<div class="card pad center">Nenhum consumo lançado neste período.</div>';
+  let totais = '';
+  if (souAdmin && S.consumoTotais) {
+    const t = S.consumoTotais;
+    totais = `
+    <h3 class="fin-bloco-titulo"><span>Totais por funcionário — ${fmtDate(t.de)} a ${fmtDate(t.ate)}</span></h3>
+    ${t.funcionarios.length ? t.funcionarios.map((f) => `
+    <article class="item compact list-row fin-row">
+      <div class="name">${esc(f.funcionario)} — total: ${consumoQtd(f.totalGeral)} itens (${f.lancamentos} lançamento(s))</div>
+      <div class="who fin-meta">${f.porProduto.map((pp) => `${esc(pp.item)} × ${consumoQtd(pp.quantidade)} ${esc(pp.unidade)}`).join(' · ')}</div>
+    </article>`).join('') : '<div class="card pad center">Sem consumo de ninguém neste período.</div>'}
+    <p class="muted pad">Só quantidades, sem valor — a soma para descontar no pagamento dos freelancers é feita pelo Elvis a partir daqui.</p>`;
+  }
+  return `
+  ${howTo('consumoequipe')}
+  ${form}
+  ${filtro}
+  <h3 class="fin-bloco-titulo"><span>Lançamentos de ${fmtDate(p.deAplicado)} a ${fmtDate(p.ateAplicado)}</span></h3>
+  ${linhas}
+  ${totais}`;
+}
+
 async function vendasLoad() {
   S.vendas = await api('GET', `/api/admin/vendas?data=${S.vendasDate}`);
 }
@@ -6038,7 +6139,47 @@ async function finComprasLoad() {
   S.comprasDia = await api('GET', `/api/admin/financeiro/compras-dia?de=${S.comprasPeriodo.deAplicado}&ate=${S.comprasPeriodo.ateAplicado}`);
 }
 
-Object.assign(VIEWS, { financeiro: viewFinanceiro, fechamentocaixa: viewFechamentoDia });
+Object.assign(VIEWS, { financeiro: viewFinanceiro, fechamentocaixa: viewFechamentoDia, consumoequipe: viewConsumoEquipe });
+Object.assign(ACT, {
+  consumoSalvar: async () => {
+    const funcionarioId = document.getElementById('consumoFuncionario')?.value || '';
+    const produtoNome = (document.getElementById('consumoProduto')?.value || '').trim();
+    const qtdRaw = document.getElementById('consumoQtd')?.value || '';
+    if (!funcionarioId) { toast('Escolha quem consumiu', 'error'); return; }
+    const prod = (S.consumoOpcoes?.produtos || [])
+      .find((i) => i.nome.toLowerCase() === produtoNome.toLowerCase());
+    if (!prod) { toast('Digite o produto e toque na sugestão da lista', 'error'); return; }
+    const quantidade = Number(String(qtdRaw).replace(',', '.'));
+    if (!quantidade || quantidade <= 0) { toast('Informe a quantidade (maior que zero)', 'error'); return; }
+    await api('POST', '/api/consumo-equipe', { funcionarioId, itemId: prod.id, quantidade });
+    toast(`Consumo lançado: ${prod.nome} × ${consumoQtd(quantidade)} ✔`);
+    await consumoLoad();
+    render();
+  },
+  consumoExcluir: async (el) => {
+    if (!confirm('Excluir este lançamento de consumo?')) return;
+    await api('DELETE', `/api/consumo-equipe/${el.dataset.id}`);
+    await consumoLoad();
+    render();
+    toast('Lançamento excluído');
+  },
+  consumoFiltrar: async () => {
+    const de = document.getElementById('consumoDe')?.value;
+    const ate = document.getElementById('consumoAte')?.value;
+    if (de) S.consumoPeriodo.de = de;
+    if (ate) S.consumoPeriodo.ate = ate;
+    S.consumoPeriodo.deAplicado = S.consumoPeriodo.de;
+    S.consumoPeriodo.ateAplicado = S.consumoPeriodo.ate;
+    await consumoLoad();
+    render();
+  },
+  consumoHoje: async () => {
+    const h = todayISO();
+    S.consumoPeriodo = { de: h, ate: h, deAplicado: h, ateAplicado: h };
+    await consumoLoad();
+    render();
+  },
+});
 Object.assign(ACT, {
   finView: async (el) => {
     S.finView = ['compras', 'vendas', 'fechamento'].includes(el.dataset.key) ? el.dataset.key : 'contas';

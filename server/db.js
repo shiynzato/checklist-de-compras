@@ -1015,6 +1015,32 @@ CREATE UNIQUE INDEX IF NOT EXISTS utility_attachments_hash
 CREATE UNIQUE INDEX IF NOT EXISTS utility_attachments_ref
   ON utility_attachments (reading_id, source_ref) WHERE source_ref <> '';
 
+-- Consumo da equipe (v2.67.0, pedido do Elvis em 27/12/2026): o que cada
+-- funcionário pegou para consumo, lançado na hora por Roni/Fabrício (e pelos
+-- administradores) numa tela própria e simples. Guarda SÓ a quantidade —
+-- sem valor nenhum (decisão expressa do Elvis). Nome do funcionário e do
+-- produto ficam copiados na linha (denormalizados) para o histórico não
+-- mudar se o cadastro for renomeado depois. No pagamento dos freelancers,
+-- o Elvis soma o consumo por pessoa no período (tela de totais, só admin).
+CREATE TABLE IF NOT EXISTS staff_consumption (
+  id                  TEXT PRIMARY KEY,
+  company_id          TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  consumption_date    DATE NOT NULL,
+  employee_user_id    TEXT REFERENCES users(id) ON DELETE SET NULL,
+  employee_name       TEXT NOT NULL,
+  item_id             TEXT REFERENCES items(id) ON DELETE SET NULL,
+  item_name           TEXT NOT NULL,
+  item_unit           TEXT NOT NULL DEFAULT 'unidade',
+  qty                 NUMERIC(12,3) NOT NULL CHECK (qty > 0),
+  launched_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  launched_by_name    TEXT NOT NULL DEFAULT '',
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS staff_consumption_company_day
+  ON staff_consumption (company_id, consumption_date DESC, created_at DESC);
+CREATE INDEX IF NOT EXISTS staff_consumption_company_employee
+  ON staff_consumption (company_id, employee_user_id, consumption_date DESC);
+
 `;
 
 function createPool(connectionString, { max = 10 } = {}) {

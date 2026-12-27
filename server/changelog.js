@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.67.0',
+    date: '2026-12-27',
+    time: '11:30',
+    changes: [
+      'Nova tela 🍽️ Consumo da equipe, item próprio do menu para todo mundo da empresa (pedido do Elvis em 27/12/2026): é onde se lança, na hora, o que cada funcionário pegou para consumo — uma bebida da geladeira, um caldo da janta. Quem lança no dia a dia são os próprios funcionários (Roni e Fabrício), em poucos toques: escolher quem consumiu (o próprio nome já vem escolhido), digitar o começo do nome do produto e tocar na sugestão, informar a quantidade e tocar em Lançar consumo. Administradores (Elvis e Anney) veem e lançam pela mesma tela.',
+      'No consumo entra SÓ a quantidade, nenhum valor — decisão do Elvis. Cada lançamento guarda quem consumiu, o produto, a quantidade, o dia e quem lançou (tabela nova staff_consumption, criada automaticamente na subida do sistema). Errou, exclui e lança de novo: só quem lançou ou um administrador consegue excluir um lançamento.',
+      'Bloco “Totais por funcionário” na mesma tela, visível só para administradores: escolhendo o período, mostra a soma das quantidades por produto e o total de itens de cada pessoa — é a conta que o Elvis soma no pagamento dos freelancers para descontar o consumo. A lista de lançamentos do período fica visível para toda a equipe.',
+      'Consumo da equipe também entrou na API de integração (/api/v1/consumo-equipe): opções, lançar, listar e totais, reusando as mesmas regras da tela. A chave precisa do escopo novo "consumo" ou do escopo "presenca"; sem ele, a rota responde 403 e nada é lançado.',
+    ],
+  },
+  {
     version: '2.66.1',
     date: '2026-12-27',
     time: '14:50',
