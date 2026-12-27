@@ -850,6 +850,29 @@ CREATE TABLE IF NOT EXISTS daily_closing_checks (
   UNIQUE (company_id, close_date, store_key, check_key)
 );
 CREATE INDEX IF NOT EXISTS daily_closing_checks_day ON daily_closing_checks (company_id, close_date DESC);
+-- Mini Metas do dia (v2.68.0, pedido do Elvis em 27/12/2026): o fechamento
+-- de caixa do Saipos passa a guardar também os pedidos do dia e a quebra
+-- por canal lida na plataforma (iFood, Anota Aí, Totem, Balcão/WhatsApp),
+-- para a tela de Mini Metas calcular "fora do iFood" sem chute: total do
+-- Saipos menos o canal iFood. Canal sem leitura fica fora da lista (a tela
+-- cai para a soma das duas contas do fechamento iFood, rotulando a fonte).
+ALTER TABLE daily_cash_closings ADD COLUMN IF NOT EXISTS orders INTEGER CHECK (orders IS NULL OR orders >= 0);
+ALTER TABLE daily_cash_closings ADD COLUMN IF NOT EXISTS channels JSONB NOT NULL DEFAULT '[]'::jsonb;
+-- Metas do dia e gasto manual com entregas, por empresa e por dia. Sem
+-- registro no dia, a tela usa o padrão do Elvis (90 pedidos e R$ 6.000,00
+-- de vendas brutas) e o gasto com entregas fica NÃO lançado (NULL), nunca
+-- zero escondido: zero só quando lançado como zero.
+CREATE TABLE IF NOT EXISTS daily_goals (
+  company_id      TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  goal_date       DATE NOT NULL,
+  orders_target   INTEGER NOT NULL DEFAULT 90 CHECK (orders_target >= 0),
+  revenue_target  NUMERIC(12,2) NOT NULL DEFAULT 6000 CHECK (revenue_target >= 0),
+  delivery_expense NUMERIC(12,2) CHECK (delivery_expense IS NULL OR delivery_expense >= 0),
+  updated_by      TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (company_id, goal_date)
+);
 -- Embalagem: teto semanal de gasto definido pelo administrador e contagem
 -- física separada do estoque do sistema (contar não muda o estoque; a
 -- diferença fica registrada para conferir consumo, perda ou lançamento).

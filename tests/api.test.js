@@ -4083,6 +4083,86 @@ test('fechamento do dia pela integração: escopo financeiro ou fechamento escre
   await call('DELETE', `/api/admin/fechamento-dia/anotaai/${an.id}`, caldinAdmin);
 });
 
+test('mini metas v2.68.0: caixa guarda pedidos e canais, fora do iFood sai do Saipos, metas padrão e salvas, gasto com entregas soma iFood e manual', async () => {
+  const ontem = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  // supervisor não salva mini metas (só administrador)
+  assert.equal((await call('POST', '/api/admin/mini-metas', supervisorToken, { data: ontem, metaPedidos: 90 })).status, 403, 'supervisor não salva mini metas');
+
+  // Dia sem registro e sem fechamento: padrão 90/6000 e tudo null (pendência, nunca zero)
+  const vazio = (await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, caldinAdmin)).data;
+  assert.equal(vazio.miniMetas.metaPedidos, 90);
+  assert.equal(vazio.miniMetas.metaVendas, 6000);
+  assert.equal(vazio.miniMetas.registrada, false);
+  assert.equal(vazio.miniMetas.pedidosSaipos, null);
+  assert.equal(vazio.miniMetas.faltaPedidos, null);
+  assert.equal(vazio.miniMetas.faltaVendas, null);
+  assert.equal(vazio.miniMetas.gastoEntregas.total, null);
+  assert.equal(vazio.ultimaAtualizacao, null);
+
+  // Caixa do Saipos com pedidos e canais (aliases em português: pedidos/canais)
+  const caixa = await call('POST', '/api/admin/fechamento-dia/caixa', caldinAdmin, {
+    data: ontem, loja: 'Caldin Brilhante', statusCaixa: 'fechado', total: 5000,
+    pedidos: 80,
+    canais: [
+      { canal: 'iFood', pedidos: 30, valor: 2000 },
+      { canal: 'Anota Aí', pedidos: 20, valor: 1200 },
+      { canal: 'Balcão/WhatsApp', pedidos: 30, valor: 1800 },
+    ],
+    referencia: 'teste-mini-metas-caixa',
+  });
+  assert.equal(caixa.status, 201, JSON.stringify(caixa.data));
+  assert.equal(caixa.data.registro.pedidos, 80);
+  assert.equal(caixa.data.registro.canais.length, 3);
+
+  const dia = (await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, caldinAdmin)).data;
+  const mm = dia.miniMetas;
+  assert.equal(mm.pedidosSaipos, 80);
+  assert.equal(mm.vendasSaipos, 5000);
+  assert.equal(mm.faltaPedidos, 10, '90 - 80');
+  assert.equal(mm.faltaVendas, 1000, '6000 - 5000');
+  assert.equal(mm.ifood.fonte, 'saipos');
+  assert.equal(mm.ifood.pedidos, 30);
+  assert.equal(mm.ifood.valor, 2000);
+  assert.equal(mm.foraIfood.pedidos, 50, '80 - 30 do iFood');
+  assert.equal(mm.foraIfood.valor, 3000, '5000 - 2000 do iFood (Anota Aí fica dentro, nunca soma de novo)');
+  assert.ok(dia.ultimaAtualizacao, 'última atualização presente com lançamento no dia');
+
+  // Salvar metas do dia e o gasto manual com entregas
+  const salvo = await call('POST', '/api/admin/mini-metas', caldinAdmin, { data: ontem, metaPedidos: 100, metaVendas: 7000, gastoEntregas: 45.5 });
+  assert.equal(salvo.status, 200, JSON.stringify(salvo.data));
+  assert.equal(salvo.data.metas.metaPedidos, 100);
+  assert.equal(salvo.data.metas.metaVendas, 7000);
+  assert.equal(salvo.data.metas.gastoEntregasManual, 45.5);
+  const dia2 = (await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, caldinAdmin)).data;
+  assert.equal(dia2.miniMetas.registrada, true);
+  assert.equal(dia2.miniMetas.faltaPedidos, 20, '100 - 80');
+  assert.equal(dia2.miniMetas.faltaVendas, 2000, '7000 - 5000');
+  assert.equal(dia2.miniMetas.gastoEntregas.manual, 45.5);
+  assert.equal(dia2.miniMetas.gastoEntregas.total, 45.5, 'sem fechamento iFood, o total é só o manual');
+
+  // Entrega do fechamento iFood soma no gasto do dia (informativo)
+  const ifc = await call('POST', '/api/admin/fechamento-dia/ifood', caldinAdmin, {
+    data: ontem, conta: 'caldin', statusLeitura: 'lido', pedidos: 30, bruto: 2000,
+    descontoLoja: 0, descontoIfood: 0, bonus: 0, entrega: 300,
+    taxas: 0, promocoesLoja: 0, servicos: 0, ajustes: 0, descontoIfoodPago: 0,
+    referencia: 'teste-mini-metas-ifood',
+  });
+  assert.equal(ifc.status, 201, JSON.stringify(ifc.data));
+  const dia3 = (await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, caldinAdmin)).data;
+  assert.equal(dia3.miniMetas.gastoEntregas.ifood, 300);
+  assert.equal(dia3.miniMetas.gastoEntregas.total, 345.5, '300 do iFood + 45,50 manual');
+
+  // Limpar o gasto volta a "não lançado" sem apagar as metas do dia
+  await call('POST', '/api/admin/mini-metas', caldinAdmin, { data: ontem, gastoEntregas: null });
+  const dia4 = (await call('GET', `/api/admin/fechamento-dia?data=${ontem}`, caldinAdmin)).data;
+  assert.equal(dia4.miniMetas.gastoEntregasManual, null);
+  assert.equal(dia4.miniMetas.metaPedidos, 100, 'limpar o gasto não apaga as metas');
+
+  // Limpeza
+  await call('DELETE', `/api/admin/fechamento-dia/caixa/${caixa.data.registro.id}`, caldinAdmin);
+  await call('DELETE', `/api/admin/fechamento-dia/ifood/${ifc.data.registro.id}`, caldinAdmin);
+});
+
 test('consumo da equipe: funcionário lança só quantidade, lista mostra quem lançou e totais são só do administrador', async () => {
   const hoje = todayISO();
   // Roni e Fabrício: usuários comuns, como na loja de verdade

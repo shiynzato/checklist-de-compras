@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.68.0',
+    date: '2026-12-27',
+    time: '18:00',
+    changes: [
+      'Nova aba 🎯 Mini Metas no Financeiro (só Pessoa Jurídica), pedido do Elvis em 27/12/2026: é a tela do dia a dia para acompanhar a meta em tempo real — quantos pedidos faltam para 90 e quantos reais faltam para R$ 6.000,00 de vendas brutas, com barra de progresso e o valor que falta em destaque (quando bate, aparece “META BATIDA 🎉”). A aba tem fundo PRETO, só ela, para se destacar das demais. Os números vêm do fechamento do Saipos do dia, que continua sendo a referência; a tela se atualiza sozinha a cada minuto enquanto está aberta e mostra a hora da última atualização.',
+      'Na mesma tela: quanto passou FORA do iFood (pedidos e R$ = total do Saipos menos a parte do iFood; o Anota Aí já está dentro do Saipos pelo robô e nunca soma de novo), a parte do iFood separada com a fonte rotulada (canais do Saipos ou, sem canais lançados, a soma das duas contas do fechamento iFood) e o gasto com entregas do dia (o valor de entrega registrado no fechamento iFood mais o gasto direto lançado na tela, como motoboy próprio). Para isso, o fechamento de caixa do Saipos passou a guardar também os pedidos do dia e a quebra por canal (colunas novas orders e channels), e o lançamento do fechamento — pela tela, pela API de integração e pela rotina das 23h20 — aceita os campos pedidos/canais (ou orders/channels).',
+      'Metas editáveis por dia na própria tela (tabela nova daily_goals): dá para mudar a meta de pedidos e de vendas brutas do dia exibido e lançar o gasto direto com entregas; dia sem registro usa o padrão do Elvis, 90 pedidos e R$ 6.000,00, e gasto não lançado fica “não lançado”, nunca zero escondido. Sem fechamento lançado no dia, a aba mostra a pendência nomeada “Fechamento do dia ainda não lançado” em vez de número inventado; pedidos não informados no fechamento também viram pendência nomeada. Nada mudou no Saipos, no iFood ou no Anota Aí.',
+    ],
+  },
+  {
     version: '2.67.0',
     date: '2026-12-27',
     time: '11:30',

@@ -944,3 +944,64 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .ifood-desconto-salvar { min-height: 30px; padding: 3px 10px; font-size: .8rem; font-weight: 500; border-radius: 8px; }
 .ifood-desconto-nota { color: var(--muted); font-size: .76rem; font-weight: 400; margin-top: 2px; }
 .ficha-grupos { margin: 6px 0 2px; }
+
+/* Mini Metas do dia (v2.68.0, pedido do Elvis em 27/12/2026): aba do
+   Financeiro PJ com FUNDO PRETO — só esta aba é preta. Os valores que
+   faltam para bater a meta são o destaque da tela. */
+.mini-metas {
+  background: #000; color: #fff; border-radius: var(--radius);
+  padding: 14px 12px 16px; margin-top: 10px;
+}
+.mini-metas .mm-titulo { color: #fff; margin: 10px 0 12px; }
+.mini-metas .mm-nav .fin-dia-campo { color: #bbb; }
+.mini-metas .mm-nav .fin-dia-campo input[type="date"] {
+  background: #1a1a1a; border-color: #444; color: #fff; color-scheme: dark;
+}
+.mini-metas .btn { background: #1a1a1a; border: 1px solid #444; color: #fff; }
+.mini-metas .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+.mini-metas .mm-card {
+  background: #111; border: 1px solid #2c2c2c; border-radius: var(--radius-sm);
+  padding: 14px; margin: 0 0 10px;
+}
+.mini-metas .mm-card-titulo { color: #fff; margin: 0 0 10px; }
+.mini-metas .mm-rotulo {
+  font-size: .8rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .05em; color: #bbb; margin-bottom: 6px;
+}
+.mini-metas .mm-grande { font-size: 2rem; font-weight: 800; line-height: 1.15; color: #fff; }
+.mini-metas .mm-grande .mm-de { font-size: 1.05rem; font-weight: 600; color: #bbb; }
+.mini-metas .mm-falta {
+  font-size: 1.45rem; font-weight: 800; color: #fbbf24; margin-top: 6px;
+}
+.mini-metas .mm-batida {
+  font-size: 1.45rem; font-weight: 800; color: #4ade80; margin-top: 6px;
+}
+.mini-metas .mm-bar {
+  height: 12px; border-radius: 999px; background: #2c2c2c;
+  overflow: hidden; margin-top: 10px;
+}
+.mini-metas .mm-bar-fill { height: 100%; background: #4ade80; border-radius: 999px; }
+.mini-metas .mm-sub { color: #bbb; font-size: .88rem; margin: 8px 0 0; }
+.mini-metas .mm-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+@media (min-width: 640px) { .mini-metas .mm-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
+.mini-metas .mm-alerta { border-color: #fbbf24; }
+.mini-metas .mm-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
+@media (min-width: 640px) { .mini-metas .mm-form { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+.mini-metas .mm-form label {
+  display: flex; flex-direction: column; gap: 4px; min-width: 0;
+  font-size: .78rem; font-weight: 700; color: #bbb;
+  text-transform: uppercase; letter-spacing: .04em;
+}
+.mini-metas .mm-form input {
+  font: inherit; font-size: .95rem; font-weight: 600; text-transform: none; letter-spacing: normal;
+  min-height: 46px; padding: 8px; border-radius: 10px; width: 100%; min-width: 0;
+  border: 1px solid #444; background: #1a1a1a; color: #fff; color-scheme: dark;
+}
+.mini-metas .mm-form input:focus { outline: none; border-color: var(--primary); box-shadow: var(--focus); }
+.mini-metas .mm-salvar { margin-top: 12px; min-height: 46px; }
+.mini-metas .mm-canal {
+  display: flex; justify-content: space-between; gap: 10px;
+  padding: 6px 0; border-bottom: 1px solid #2c2c2c; color: #fff;
+}
+.mini-metas .mm-canal:last-child { border-bottom: none; }
+.mini-metas .mm-atualizacao { color: #888; font-size: .82rem; margin: 4px 0 0; }

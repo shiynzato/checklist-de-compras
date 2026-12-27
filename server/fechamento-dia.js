@@ -110,6 +110,27 @@ function paymentsField(value) {
   });
 }
 
+function channelsField(value) {
+  if (value == null || value === '') return [];
+  let arr = value;
+  if (typeof arr === 'string') {
+    try { arr = JSON.parse(arr); } catch { throw httpErr(400, 'Canais do Saipos inválidos'); }
+  }
+  if (!Array.isArray(arr)) throw httpErr(400, 'Canais do Saipos inválidos');
+  return arr.map((c) => {
+    const canal = String((c && (c.canal ?? c.nome ?? c.name ?? c.channel)) || '').trim();
+    if (!canal) throw httpErr(400, 'Cada canal do Saipos precisa de nome');
+    const pedidosRaw = c.pedidos ?? c.orders;
+    const pedidos = pedidosRaw == null || pedidosRaw === '' ? null : Number(pedidosRaw);
+    if (pedidos != null && (!Number.isInteger(pedidos) || pedidos < 0)) {
+      throw httpErr(400, `Pedidos do canal ${canal} deve ser um número inteiro (zero ou maior)`);
+    }
+    const valor = parseMoney(c.valor ?? c.amount ?? c.value);
+    if (valor == null || !(valor >= 0)) throw httpErr(400, `Valor do canal ${canal} inválido`);
+    return { canal: canal.slice(0, 60), pedidos, valor: round2(valor) };
+  });
+}
+
 function baseFields(body, today) {
   const date = String(body.data || body.closeDate || body.close_date || today).slice(0, 10);
   if (!isDate(date)) throw httpErr(400, 'Data inválida (use AAAA-MM-DD)');
@@ -124,8 +145,13 @@ function baseFields(body, today) {
 
 function validateCash(body, today) {
   const b = baseFields(body, today);
+  const pedidosRaw = body.pedidos ?? body.orders;
+  const orders = pedidosRaw == null || pedidosRaw === '' ? null : Number(pedidosRaw);
+  if (orders != null && (!Number.isInteger(orders) || orders < 0)) throw httpErr(400, 'Pedidos do dia deve ser um número inteiro (zero ou maior)');
   return {
     ...b,
+    orders,
+    channels: channelsField(body.canais ?? body.channels),
     unit: String(body.unidade || body.unit || '').trim().slice(0, 60),
     storeLabel: String(body.loja || body.storeLabel || '').trim().slice(0, 120),
     cashStatus: enumField(body.statusCaixa || body.cashStatus, CASH_STATUS, 'Situação do caixa', 'nao_lido'),
@@ -212,6 +238,10 @@ function cashJson(r) {
     unidade: r.unit || '', loja: r.store_label || '',
     statusCaixa: r.cash_status, statusCaixaRotulo: CASH_STATUS[r.cash_status] || r.cash_status,
     total: num(r.total_amount),
+    pedidos: r.orders == null ? null : Number(r.orders),
+    canais: (Array.isArray(r.channels) ? r.channels : []).map((c) => ({
+      canal: String(c.canal || ''), pedidos: c.pedidos == null ? null : Number(c.pedidos), valor: Number(c.valor),
+    })),
     formas: payments.map((p) => ({ forma: p.forma, valor: Number(p.valor) })),
     somaFormas: payments.length ? round2(payments.reduce((s, p) => s + Number(p.valor || 0), 0)) : null,
     dinheiroEsperado: expected, dinheiroContado: counted, diferenca,
@@ -429,13 +459,172 @@ async function saveCheck(db, { companyId, actorId, body, today }) {
   return rows[0];
 }
 
+// ---------- mini metas do dia (v2.68.0) ----------
+// Metas do Elvis: 90 pedidos e R$ 6.000,00 de vendas brutas por dia, como
+// padrão quando o dia não tem registro próprio em daily_goals. A tela de
+// Mini Metas mostra quanto FALTA para bater cada meta, o que passou FORA
+// do iFood (total do Saipos − canal iFood) e o gasto com entregas do dia.
+// Sem fonte real, o campo fica null e a tela nomeia a pendência — nunca
+// zero escondido.
+const GOAL_DEFAULTS = { ordersTarget: 90, revenueTarget: 6000 };
+
+function goalJson(r) {
+  if (!r) {
+    return {
+      registrada: false,
+      metaPedidos: GOAL_DEFAULTS.ordersTarget,
+      metaVendas: GOAL_DEFAULTS.revenueTarget,
+      gastoEntregasManual: null,
+    };
+  }
+  return {
+    registrada: true,
+    metaPedidos: Number(r.orders_target),
+    metaVendas: num(r.revenue_target),
+    gastoEntregasManual: num(r.delivery_expense),
+  };
+}
+
+async function loadGoal(db, companyId, date) {
+  const { rows } = await db.query(
+    'SELECT * FROM daily_goals WHERE company_id = $1 AND goal_date = $2',
+    [companyId, date]);
+  return rows[0] || null;
+}
+
+// Salva as metas do dia (e o gasto manual com entregas). Campo não enviado
+// mantém o valor já registrado (ou o padrão); gastoEntregas vazio/null
+// limpa para "não lançado" — nunca vira zero escondido.
+async function saveGoal(db, { companyId, actorId, body, today }) {
+  const date = String(body.data || body.date || today).slice(0, 10);
+  if (!isDate(date)) throw httpErr(400, 'Data inválida (use AAAA-MM-DD)');
+  if (date > today) throw httpErr(400, 'Data das metas não pode ser futura');
+  const atual = await loadGoal(db, companyId, date);
+  const base = goalJson(atual);
+
+  let ordersTarget = base.metaPedidos;
+  const rawPedidos = body.metaPedidos ?? body.ordersTarget ?? body.orders_target;
+  if (rawPedidos !== undefined) {
+    const n = Number(rawPedidos);
+    if (!Number.isInteger(n) || n < 0) throw httpErr(400, 'Meta de pedidos inválida (número inteiro, zero ou maior)');
+    ordersTarget = n;
+  }
+  let revenueTarget = base.metaVendas;
+  const rawVendas = body.metaVendas ?? body.revenueTarget ?? body.revenue_target;
+  if (rawVendas !== undefined) {
+    const n = parseMoney(rawVendas);
+    if (n == null || !(n >= 0)) throw httpErr(400, 'Meta de vendas inválida');
+    revenueTarget = round2(n);
+  }
+  let deliveryExpense = base.gastoEntregasManual;
+  // null explícito é significativo aqui (limpa para "não lançado"), então a
+  // presença do campo é testada com !== undefined, nunca com ??.
+  const rawGasto = body.gastoEntregas !== undefined ? body.gastoEntregas
+    : body.deliveryExpense !== undefined ? body.deliveryExpense
+    : body.delivery_expense;
+  if (rawGasto !== undefined) {
+    if (rawGasto === null || rawGasto === '') deliveryExpense = null;
+    else {
+      const n = parseMoney(rawGasto);
+      if (n == null || !(n >= 0)) throw httpErr(400, 'Gasto com entregas inválido');
+      deliveryExpense = round2(n);
+    }
+  }
+  const { rows } = await db.query(
+    `INSERT INTO daily_goals (company_id, goal_date, orders_target, revenue_target, delivery_expense, updated_by)
+     VALUES ($1,$2,$3,$4,$5,$6)
+     ON CONFLICT (company_id, goal_date)
+     DO UPDATE SET orders_target = EXCLUDED.orders_target, revenue_target = EXCLUDED.revenue_target,
+                   delivery_expense = EXCLUDED.delivery_expense, updated_by = EXCLUDED.updated_by,
+                   updated_at = now()
+     RETURNING *`,
+    [companyId, date, ordersTarget, revenueTarget, deliveryExpense, actorId || null]);
+  return rows[0];
+}
+
+const canalEhIfood = (nome) => String(nome || '').trim().toLowerCase()
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '') === 'ifood';
+
+// Monta o bloco das Mini Metas a partir das fontes já carregadas do dia.
+// pedidos/vendas do Saipos: soma dos fechamentos de caixa (null quando
+// nenhuma fonte informou — pendência nomeada na tela, nunca zero).
+// iFood: primeiro tenta o canal iFood dos canais do Saipos; sem canais,
+// cai para a soma das duas contas do fechamento iFood, com a fonte
+// rotulada. Fora do iFood = total do Saipos − iFood (só quando os dois
+// lados existem).
+function buildMiniMetas({ date, caixas, ifoods, faturamentoSaipos, goalRow }) {
+  const metas = goalJson(goalRow);
+  const somaNull = (list, campo) => (list.some((x) => x[campo] != null)
+    ? round2(list.reduce((s, x) => s + (x[campo] || 0), 0)) : null);
+  const pedidosSaipos = (() => {
+    const com = caixas.filter((c) => c.pedidos != null);
+    return com.length ? com.reduce((s, c) => s + c.pedidos, 0) : null;
+  })();
+
+  const canaisMap = new Map();
+  for (const c of caixas) {
+    for (const ch of c.canais || []) {
+      const chave = ch.canal.toLowerCase();
+      const atual = canaisMap.get(chave) || { canal: ch.canal, pedidos: null, valor: 0 };
+      atual.valor = round2(atual.valor + Number(ch.valor || 0));
+      if (ch.pedidos != null) atual.pedidos = (atual.pedidos || 0) + ch.pedidos;
+      canaisMap.set(chave, atual);
+    }
+  }
+  const canaisSaipos = [...canaisMap.values()];
+
+  let ifood = { pedidos: null, valor: null, fonte: null };
+  const canalIfood = canaisSaipos.find((c) => canalEhIfood(c.canal));
+  if (canalIfood) {
+    ifood = { pedidos: canalIfood.pedidos, valor: canalIfood.valor, fonte: 'saipos' };
+  } else if (ifoods.length) {
+    const p = somaNull(ifoods, 'pedidos');
+    const v = somaNull(ifoods, 'bruto');
+    if (p != null || v != null) ifood = { pedidos: p, valor: v, fonte: 'fechamento_ifood' };
+  }
+  const foraIfood = {
+    pedidos: pedidosSaipos != null && ifood.pedidos != null ? pedidosSaipos - ifood.pedidos : null,
+    valor: faturamentoSaipos != null && ifood.valor != null ? round2(faturamentoSaipos - ifood.valor) : null,
+  };
+
+  // Gasto com entregas: o que o fechamento iFood registrou como entrega
+  // (informativo) + o gasto manual do dia (motoboy/direto), quando lançado.
+  const entregaIfood = somaNull(ifoods, 'entrega');
+  const partes = [entregaIfood, metas.gastoEntregasManual].filter((v) => v != null);
+  const gastoEntregas = {
+    ifood: entregaIfood,
+    manual: metas.gastoEntregasManual,
+    total: partes.length ? round2(partes.reduce((s, v) => s + v, 0)) : null,
+  };
+
+  return {
+    data: date,
+    ...metas,
+    pedidosSaipos,
+    vendasSaipos: faturamentoSaipos,
+    canaisSaipos,
+    ifood,
+    foraIfood,
+    gastoEntregas,
+    faltaPedidos: pedidosSaipos != null ? Math.max(0, metas.metaPedidos - pedidosSaipos) : null,
+    faltaVendas: faturamentoSaipos != null ? round2(Math.max(0, metas.metaVendas - faturamentoSaipos)) : null,
+  };
+}
+
 async function getClosing(db, companyId, date) {
   if (!isDate(date)) throw httpErr(400, 'Data inválida (use AAAA-MM-DD)');
-  const [cash, ifood, anota] = await Promise.all([
+  const [cash, ifood, anota, goalRow] = await Promise.all([
     db.query('SELECT * FROM daily_cash_closings WHERE company_id = $1 AND close_date = $2 ORDER BY unit, store_label, created_at', [companyId, date]),
     db.query('SELECT * FROM daily_ifood_closings WHERE company_id = $1 AND close_date = $2 ORDER BY account', [companyId, date]),
     db.query('SELECT * FROM daily_anotaai_closings WHERE company_id = $1 AND close_date = $2 ORDER BY store_label, created_at', [companyId, date]),
+    loadGoal(db, companyId, date),
   ]);
+  // Última atualização do dia: o maior updated_at entre todas as fontes
+  // (caixa, iFood, Anota Aí e metas) — a tela de Mini Metas mostra a hora
+  // para o Elvis saber se o número que está vendo é o de agora.
+  const ultimaAtualizacao = [...cash.rows, ...ifood.rows, ...anota.rows, ...(goalRow ? [goalRow] : [])]
+    .map((r) => r.updated_at).filter(Boolean)
+    .reduce((max, v) => (max == null || new Date(v) > new Date(max) ? v : max), null);
   const caixas = cash.rows.map(cashJson);
   const ifoods = ifood.rows.map(ifoodJson);
   const anotas = anota.rows.map(anotaJson);
@@ -483,6 +672,8 @@ async function getClosing(db, companyId, date) {
     nossoLiquidoIfoodCompleto: nossoLiquidoIfood != null,
     diferencasCaixa: diferencas.map((c) => ({ loja: c.loja || c.unidade || 'Saipos', diferenca: c.diferenca, justificada: !!c.justificativaDiferenca })),
     pendencias,
+    miniMetas: buildMiniMetas({ date, caixas, ifoods, faturamentoSaipos, goalRow }),
+    ultimaAtualizacao,
     comparador: comparador.lojas,
     comparadorPendencias: comparador.pendencias,
     verificacoes,
@@ -533,28 +724,28 @@ async function saveCash(db, { companyId, actorId, body, today, id = null }) {
   const v = validateCash(body, today);
   const params = (rid) => [rid, companyId, v.date, v.unit, v.storeLabel, v.cashStatus, v.total,
     JSON.stringify(v.payments), v.expectedCash, v.countedCash, v.withdrawal, v.cardMachineStatus,
-    v.cardMachineNotes, v.differenceJustification, v.source, v.sourceRef, v.notes, actorId || null];
+    v.cardMachineNotes, v.differenceJustification, v.source, v.sourceRef, v.notes,
+    v.orders, JSON.stringify(v.channels), actorId || null];
+  const updSql = (where) =>
+    `UPDATE daily_cash_closings SET close_date=$3, unit=$4, store_label=$5, cash_status=$6, total_amount=$7,
+            payments=$8, expected_cash=$9, counted_cash=$10, withdrawal_amount=$11, card_machine_status=$12,
+            card_machine_notes=$13, difference_justification=$14, source=$15, source_ref=$16, notes=$17,
+            orders=$18, channels=$19, updated_at=now()
+      WHERE ${where} RETURNING *`;
+  const updParams = (rid) => params(rid).slice(0, 19);
   if (id) {
-    const { rows } = await db.query(
-      `UPDATE daily_cash_closings SET close_date=$3, unit=$4, store_label=$5, cash_status=$6, total_amount=$7,
-              payments=$8, expected_cash=$9, counted_cash=$10, withdrawal_amount=$11, card_machine_status=$12,
-              card_machine_notes=$13, difference_justification=$14, source=$15, source_ref=$16, notes=$17, updated_at=now()
-        WHERE id=$1 AND company_id=$2 RETURNING *`,
-      [id, companyId, ...params(id).slice(2, 17)]);
+    const { rows } = await db.query(updSql('id=$1 AND company_id=$2'), updParams(id));
     if (!rows[0]) throw httpErr(404, 'Fechamento de caixa não encontrado');
     return { row: rows[0], jaExistia: true };
   }
   return upsertByRef(db, 'daily_cash_closings', companyId, v,
     `INSERT INTO daily_cash_closings (id, company_id, close_date, unit, store_label, cash_status, total_amount,
         payments, expected_cash, counted_cash, withdrawal_amount, card_machine_status, card_machine_notes,
-        difference_justification, source, source_ref, notes, created_by)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
+        difference_justification, source, source_ref, notes, orders, channels, created_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING *`,
     params,
-    `UPDATE daily_cash_closings SET close_date=$3, unit=$4, store_label=$5, cash_status=$6, total_amount=$7,
-            payments=$8, expected_cash=$9, counted_cash=$10, withdrawal_amount=$11, card_machine_status=$12,
-            card_machine_notes=$13, difference_justification=$14, source=$15, source_ref=$16, notes=$17, updated_at=now()
-      WHERE id=$1 AND company_id=$2 RETURNING *`,
-    (rid) => [rid, companyId, ...params(rid).slice(2, 17)]);
+    updSql('id=$1 AND company_id=$2'),
+    (rid) => params(rid).slice(0, 19));
 }
 
 async function saveIfood(db, { companyId, actorId, body, today, id = null }) {
@@ -625,6 +816,17 @@ function registerFechamentoDiaRoutes(app, { pool, auth, requireRole, requireComp
     res.json(await getClosing(pool, req.user.companyId, String(req.query.data || todayISO()).slice(0, 10)));
   });
 
+  // Mini Metas (v2.68.0): salva as metas do dia (pedidos e vendas brutas) e
+  // o gasto manual com entregas. Sem registro, o dia usa o padrão 90/6000.
+  app.post('/api/admin/mini-metas', ...adminOnly, async (req, res) => {
+    requireCompany(req);
+    const row = await saveGoal(pool, {
+      companyId: req.user.companyId, actorId: req.user.id, body: req.body || {}, today: todayISO(),
+    });
+    await audit(req.user, 'mini_metas_salvas', `Mini metas ${dateStr(row.goal_date)}: ${row.orders_target} pedidos · R$ ${Number(row.revenue_target).toFixed(2)}${row.delivery_expense != null ? ` · entregas R$ ${Number(row.delivery_expense).toFixed(2)}` : ''}`);
+    res.json({ ok: true, metas: { data: dateStr(row.goal_date), ...goalJson(row) } });
+  });
+
   app.post('/api/admin/fechamento-dia/verificacoes', ...adminOnly, async (req, res) => {
     requireCompany(req);
     const row = await saveCheck(pool, {
@@ -672,6 +874,7 @@ function registerFechamentoDiaRoutes(app, { pool, auth, requireRole, requireComp
 module.exports = {
   registerFechamentoDiaRoutes, getClosing, listHistory,
   saveCash, saveIfood, saveAnotaai, saveCheck, loadChecks, buildComparador, storeKeyOf,
+  saveGoal, loadGoal, goalJson, buildMiniMetas, GOAL_DEFAULTS,
   validateCash, validateIfood, validateAnotaai, cashJson, ifoodJson, anotaJson, ifoodNet,
   IFOOD_ACCOUNTS, CASH_STATUS, CARD_STATUS, READ_STATUS, OVERLAP_STATUS, BALCAO_STATUS,
   STORE_DEFS, CHECK_DEFS,

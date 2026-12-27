@@ -140,7 +140,7 @@ const S = {
   freelancersAdmin: null,
   about: null, // administrador: versão e histórico
   financeiro: null, // administrador: contas a pagar e a receber
-  finView: 'contas', // dentro do Financeiro: contas | compras (compras por data) | vendas (só PJ)
+  finView: 'contas', // dentro do Financeiro: contas | compras (compras por data) | vendas, fechamento e metas (só PJ)
   vendasDate: todayISO(), // dia aberto em Vendas e repasse (abre em hoje)
   vendas: null, // administrador: vendas do dia por canal e turno (PJ)
   fechamento: null, // administrador: fechamento do dia (Saipos + 2x iFood + Anota Aí)
@@ -400,6 +400,7 @@ async function goTo(tab) {
     S.finView = 'contas';
   }
   S.tab = tab;
+  miniMetasAutoRefresh();
   render();
   try {
     await loadTab();
@@ -1117,8 +1118,9 @@ const HOWTO = {
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela). No botão Redefinir senha, o administrador logado define uma senha provisória para qualquer pessoa da empresa, sem precisar da senha antiga dela nem da própria; a pessoa cria a senha dela no próximo acesso.',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa. Dentro de Registros também ficam Presença, o Livro de Ocorrências e os Questionários: cadastre o freelancer e peça para ele preencher o questionário pelo link, sem login, e veja as respostas na subaba 📝 Questionários.',
   fechamentocaixa: 'Fechamento de caixa do dia, em item próprio do menu (o mesmo Fechamento do dia que também aparece como atalho dentro do Financeiro PJ). Os recepcionistas fecham o caixa pelo Saipos, que é a referência oficial: o comparador bate o Saipos contra o Anota Aí e as duas contas iFood, sempre com Caldin e Ôyakisoba separadas, e nomeia a pendência quando algo não bate. O Anota Aí nunca soma no total (o robô copia as vendas dele para o Saipos). No fim, marque as caixas de verificação de cada loja — dinheiro conferido, maquininha, iFood, Anota Aí/robô e pagamentos identificados — ou registre a justificativa: o dia só aparece como fechado com tudo marcado ou justificado. Só administradores veem esta tela.',
+  metas: 'Mini Metas do dia (dentro do Financeiro, só na Pessoa Jurídica): a aba de fundo preto que mostra, em destaque, quanto FALTA para bater a meta do dia — pedidos e vendas brutas — com os números do fechamento do Saipos, que é a referência. Embaixo aparece quanto passou fora do iFood (total do Saipos menos a parte do iFood; o Anota Aí já está dentro do Saipos pelo robô e nunca soma de novo) e o gasto com entregas do dia (o do fechamento iFood mais o gasto direto lançado na tela, como motoboy próprio). As metas são editáveis por dia: dia sem registro usa o padrão de 90 pedidos e R$ 6.000,00 de vendas brutas. A tela se atualiza sozinha a cada minuto enquanto está aberta e mostra a hora da última atualização; sem fechamento lançado no dia, ela mostra a pendência nomeada em vez de número inventado. Só administradores veem esta aba.',
   consumoequipe: 'Aqui a equipe lança, na hora, o que cada funcionário pegou para consumo (uma bebida da geladeira, um caldo da janta...). É rapidinho: escolha quem consumiu (o seu nome já vem escolhido), digite o começo do nome do produto e toque na sugestão, informe a quantidade e toque em “Lançar consumo”. Só entra a quantidade — nenhum valor. Errou? Toque na lixeira do lançamento na lista (só quem lançou ou um administrador consegue excluir) e lance de novo. Embaixo aparecem os lançamentos do período. Só administradores veem o bloco “Totais por funcionário”, com a soma das quantidades por produto e o total de cada pessoa no período — é a conta que o Elvis confere no pagamento dos freelancers.',
-  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe a data início e a data fim (hoje já vem nas duas) e toca em Filtrar: vê tudo que foi comprado no período só da aba aberta (PJ ou PF), item por item, agrupado por dia, com fornecedor, quantidade, valor, total de cada dia e total do período daquela aba, sem misturar com a outra. A linha do total da nota tem fundo laranja e selo “total da nota”, para não confundir com as linhas dos itens; os cabeçalhos e cartões de total do Financeiro seguem o mesmo padrão laranja. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia.',
+  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe a data início e a data fim (hoje já vem nas duas) e toca em Filtrar: vê tudo que foi comprado no período só da aba aberta (PJ ou PF), item por item, agrupado por dia, com fornecedor, quantidade, valor, total de cada dia e total do período daquela aba, sem misturar com a outra. A linha do total da nota tem fundo laranja e selo “total da nota”, para não confundir com as linhas dos itens; os cabeçalhos e cartões de total do Financeiro seguem o mesmo padrão laranja. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia. No botão 🎯 Mini Metas, também só na Pessoa Jurídica, a aba de fundo preto mostra quanto falta para bater a meta do dia (pedidos e vendas brutas), quanto passou fora do iFood e o gasto com entregas, atualizando sozinha a cada minuto.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
   utilidades: 'Energia e água (dentro da aba Gestão, na subaba ⚡ Energia e água): monitoramento mensal de consumo e custo, só para administradores. Lance a fatura do mês em + Lançar energia ou + Lançar água. Na água, informe a leitura anterior e a atual do hidrômetro: o consumo em m³ é calculado automaticamente (atual − anterior) e aparece em destaque no histórico e no gráfico; leitura atual menor que a anterior é recusada para conferência, e se a fatura informar m³ direto diferente da diferença, o sistema avisa a divergência sem apagar nenhum número. Na energia, lance consumo kWh, injeção própria, injeção solar/de terceiro, saldo acumulado, fatura, Pix ao fornecedor solar e tarifa do acordo. O painel mostra o mês mais recente, custo energia + água, variação contra o mês anterior, média dos meses anteriores e gráfico mensal; subida maior que 20% acende alerta. Campo sem dado fica vazio, nunca zero inventado; estimativa é marcada. A fatura e o comprovante ficam guardados no botão Fatura/comprovante de cada mês.',
   ocorrencias: 'Livro de Ocorrências (administrador: dentro da aba Registros, na subaba Ocorrências): toda reclamação ou problema fica registrado, com fotos, para futuras reuniões. Funcionário e supervisor só relatam: preenchem o formulário, anexam foto se tiver, e enviam — depois do envio não leem o livro. Somente administradores leem as ocorrências, veem as fotos, editam, mudam o status e registram a providência tomada.',
@@ -5313,7 +5315,7 @@ function finBloco(titulo, list, vazio, classe = '', soma = finSoma) {
 function finViewSwitch() {
   const btn = (key, label) => `<button class="fin-view-btn ${S.finView === key ? 'on' : ''}" role="tab" aria-selected="${S.finView === key}" data-act="finView" data-key="${key}">${label}</button>`;
   // Vendas são da loja: só existem na aba Pessoa Jurídica, nunca na PF.
-  const vendas = S.finFilter.titularidade === 'pj' ? btn('vendas', '📈 Vendas e repasse') + btn('fechamento', '🧾 Fechamento do dia') : '';
+  const vendas = S.finFilter.titularidade === 'pj' ? btn('vendas', '📈 Vendas e repasse') + btn('fechamento', '🧾 Fechamento do dia') + btn('metas', '🎯 Mini Metas') : '';
   return `<div class="fin-view-switch" role="tablist" aria-label="Contas, compras por data ou vendas">${btn('contas', 'Contas')}${btn('compras', '🛒 Compras por data')}${vendas}</div>`;
 }
 
@@ -5704,6 +5706,173 @@ async function fechLoad() {
   S.fechamento = await api('GET', `/api/admin/fechamento-dia?data=${S.vendasDate}`);
 }
 
+// ================= mini metas do dia (v2.68.0) =================
+// Aba PRETA do Financeiro PJ (pedido do Elvis em 27/12/2026): quanto falta
+// para bater a meta do dia — pedidos e vendas brutas —, o que passou fora
+// do iFood e o gasto com entregas. Os números vêm do mesmo GET do
+// fechamento do dia (bloco miniMetas): Saipos é a referência, Anota Aí
+// nunca soma, e campo sem fonte real aparece como pendência nomeada.
+// A tela se atualiza sozinha a cada 60s enquanto está aberta.
+let miniMetasTimer = null;
+function miniMetasAutoRefresh() {
+  const ativo = S.tab === 'financeiro' && S.finView === 'metas' && S.finFilter.titularidade === 'pj';
+  if (ativo && !miniMetasTimer) {
+    miniMetasTimer = setInterval(async () => {
+      if (S.tab !== 'financeiro' || S.finView !== 'metas') { miniMetasAutoRefresh(); return; }
+      // Não interrompe quem está editando metas ou gasto na tela
+      const ae = document.activeElement;
+      if (ae && ae.closest && ae.closest('.mini-metas')) return;
+      try { await fechLoad(); render(); } catch { /* tenta de novo no próximo ciclo */ }
+    }, 60000);
+  } else if (!ativo && miniMetasTimer) {
+    clearInterval(miniMetasTimer);
+    miniMetasTimer = null;
+  }
+}
+
+const mmHora = (iso) => {
+  if (!iso) return null;
+  const dt = new Date(iso);
+  return Number.isNaN(dt.getTime()) ? null : dt.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+};
+const mmBar = (feito, meta) => {
+  const pct = meta > 0 && feito != null ? Math.max(0, Math.min(100, (feito / meta) * 100)) : 0;
+  return `<div class="mm-bar" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><div class="mm-bar-fill" style="width:${pct}%"></div></div>`;
+};
+const mmValorInput = (v) => (v == null || v === '' ? '' : esc(String(v).replace('.', ',')));
+
+function miniMetasForm(m) {
+  return `
+  <section class="mm-card">
+    <h3 class="mm-card-titulo">Metas e entregas deste dia</h3>
+    <div class="mm-form">
+      <label>Meta de pedidos
+        <input id="mmMetaPedidos" type="number" min="0" step="1" inputmode="numeric" value="${m.metaPedidos}">
+      </label>
+      <label>Meta de vendas brutas (R$)
+        <input id="mmMetaVendas" inputmode="decimal" value="${mmValorInput(m.metaVendas)}">
+      </label>
+      <label>Gasto com entregas do dia (R$) — motoboy/direto, vazio = não lançado
+        <input id="mmGastoEntregas" inputmode="decimal" value="${mmValorInput(m.gastoEntregasManual)}" placeholder="não lançado">
+      </label>
+    </div>
+    <button class="btn primary mm-salvar" data-act="metasSave">Salvar metas e gasto</button>
+    <p class="mm-sub">As metas valem para o dia exibido. Dia sem registro usa o padrão do Elvis: 90 pedidos e R$ 6.000,00. O gasto com entregas do iFood entra sozinho quando o fechamento iFood do dia é lançado; o campo acima é só o gasto direto (motoboy próprio etc.).</p>
+  </section>`;
+}
+
+function viewMiniMetas() {
+  const d = S.fechamento;
+  const data = S.vendasDate;
+  const hoje = todayISO();
+  const nav = `
+  <div class="fin-compras-nav mm-nav" aria-label="Escolher o dia das mini metas">
+    <button class="btn fin-dia-btn" data-act="fechDay" data-delta="-1" aria-label="Dia anterior">‹ Anterior</button>
+    <label class="fin-dia-campo">Data
+      <input id="mmData" type="date" value="${esc(data)}" aria-label="Data das mini metas">
+    </label>
+    <button class="btn fin-dia-btn" data-act="fechDay" data-delta="1" aria-label="Dia seguinte">Seguinte ›</button>
+  </div>
+  ${data !== hoje ? '<button class="btn small fin-compras-hoje" data-act="fechToday">Voltar para hoje</button>' : ''}`;
+  const wrap = (inner) => `<div class="mini-metas">${nav}<h3 class="mm-titulo">🎯 Mini Metas — ${fmtDate(data)}</h3>${inner}</div>`;
+  if (!d || d.data !== data) return wrap(`<p class="mm-sub pad">Carregando as mini metas de ${fmtDate(data)}…</p>`);
+  const m = d.miniMetas || {};
+  const hora = mmHora(d.ultimaAtualizacao);
+  const atualizacao = hora ? `<p class="mm-atualizacao">Última atualização: ${hora} · a tela se atualiza sozinha a cada minuto</p>` : '';
+  const form = miniMetasForm(m);
+
+  if (!d.saipos.length) {
+    return wrap(`
+    <section class="mm-card mm-alerta">
+      <div class="mm-grande">⚠ Fechamento do dia ainda não lançado</div>
+      <p class="mm-sub">Sem o fechamento de caixa do Saipos de ${fmtDate(data)}, as mini metas não têm número real para mostrar — aqui nada é zero inventado. Lance o fechamento (aba 🧾 Fechamento do dia ou a rotina das 23h20) e esta tela passa a mostrar quanto falta para bater a meta.</p>
+    </section>
+    ${form}
+    ${atualizacao}`);
+  }
+
+  const pedidosBloco = m.pedidosSaipos == null
+    ? `<section class="mm-card">
+        <div class="mm-rotulo">Pedidos do dia (Saipos)</div>
+        <div class="mm-grande">Pendente</div>
+        <p class="mm-sub">Pendência: pedidos do dia ainda não informados no fechamento do Saipos — sem eles, não dá para dizer quanto falta para a meta de ${m.metaPedidos} pedidos.</p>
+      </section>`
+    : `<section class="mm-card">
+        <div class="mm-rotulo">Pedidos do dia (Saipos)</div>
+        <div class="mm-grande">${m.pedidosSaipos} <span class="mm-de">de ${m.metaPedidos}</span></div>
+        ${m.faltaPedidos > 0
+          ? `<div class="mm-falta">FALTAM ${m.faltaPedidos} pedidos</div>`
+          : '<div class="mm-batida">META BATIDA 🎉</div>'}
+        ${mmBar(m.pedidosSaipos, m.metaPedidos)}
+      </section>`;
+
+  const vendasBloco = m.vendasSaipos == null
+    ? `<section class="mm-card">
+        <div class="mm-rotulo">Vendas brutas do dia (Saipos)</div>
+        <div class="mm-grande">Pendente</div>
+        <p class="mm-sub">Pendência: total do Saipos não informado neste dia — sem ele, não dá para dizer quanto falta para a meta de ${finMoney(m.metaVendas)}.</p>
+      </section>`
+    : `<section class="mm-card">
+        <div class="mm-rotulo">Vendas brutas do dia (Saipos)</div>
+        <div class="mm-grande">${finMoney(m.vendasSaipos)} <span class="mm-de">de ${finMoney(m.metaVendas)}</span></div>
+        ${m.faltaVendas > 0
+          ? `<div class="mm-falta">FALTAM ${finMoney(m.faltaVendas)}</div>`
+          : '<div class="mm-batida">META BATIDA 🎉</div>'}
+        ${mmBar(m.vendasSaipos, m.metaVendas)}
+      </section>`;
+
+  const ifoodFonte = m.ifood && m.ifood.fonte === 'saipos' ? 'canais do Saipos'
+    : m.ifood && m.ifood.fonte === 'fechamento_ifood' ? 'fechamento iFood (duas contas)' : null;
+  const ifoodBloco = !ifoodFonte
+    ? `<section class="mm-card">
+        <div class="mm-rotulo">iFood</div>
+        <div class="mm-grande">Pendente</div>
+        <p class="mm-sub">Pendência: nem os canais do Saipos nem o fechamento iFood do dia foram lançados — o iFood do dia não dá para separar ainda.</p>
+      </section>`
+    : `<section class="mm-card">
+        <div class="mm-rotulo">iFood</div>
+        <div class="mm-grande">${finMoney(m.ifood.valor)}</div>
+        <p class="mm-sub">${m.ifood.pedidos != null ? `${m.ifood.pedidos} pedido(s) · ` : 'pedidos pendentes · '}fonte: ${ifoodFonte}</p>
+      </section>`;
+  const foraBloco = m.foraIfood && (m.foraIfood.pedidos != null || m.foraIfood.valor != null)
+    ? `<section class="mm-card">
+        <div class="mm-rotulo">Fora do iFood (direto, balcão, Anota Aí, WhatsApp…)</div>
+        <div class="mm-grande">${m.foraIfood.valor != null ? finMoney(m.foraIfood.valor) : '—'}</div>
+        <p class="mm-sub">${m.foraIfood.pedidos != null ? `${m.foraIfood.pedidos} pedido(s)` : 'pedidos pendentes'} · total do Saipos menos o iFood (o Anota Aí já está dentro do Saipos pelo robô; nunca soma de novo)</p>
+      </section>`
+    : `<section class="mm-card">
+        <div class="mm-rotulo">Fora do iFood</div>
+        <div class="mm-grande">Pendente</div>
+        <p class="mm-sub">Pendência: falta o total do Saipos ou a parte do iFood para separar o que passou fora do iFood.</p>
+      </section>`;
+
+  const g = m.gastoEntregas || { ifood: null, manual: null, total: null };
+  const entregasBloco = `
+  <section class="mm-card">
+    <div class="mm-rotulo">Gasto com entregas do dia</div>
+    <div class="mm-grande">${g.total != null ? finMoney(g.total) : 'Não lançado'}</div>
+    <p class="mm-sub">${g.ifood != null ? `entregas no fechamento iFood: ${finMoney(g.ifood)} · ` : ''}${g.manual != null ? `gasto direto lançado: ${finMoney(g.manual)}` : 'gasto direto (motoboy) não lançado — lance no campo abaixo'}${g.total == null ? ' · nada de entrega lançado neste dia' : ''}</p>
+  </section>`;
+
+  const canaisBloco = (m.canaisSaipos || []).length ? `
+  <section class="mm-card">
+    <div class="mm-rotulo">Canais do Saipos no dia</div>
+    ${m.canaisSaipos.map((c) => `<div class="mm-canal"><span>${esc(c.canal)}</span><b>${c.pedidos != null ? `${c.pedidos} pedido(s) · ` : ''}${finMoney(c.valor)}</b></div>`).join('')}
+  </section>` : '';
+
+  return wrap(`
+  ${pedidosBloco}
+  ${vendasBloco}
+  <div class="mm-grid">
+    ${foraBloco}
+    ${ifoodBloco}
+  </div>
+  ${entregasBloco}
+  ${canaisBloco}
+  ${form}
+  ${atualizacao}`);
+}
+
 // ================= consumo da equipe (v2.67.0) =================
 // Lançamento simples do que cada funcionário pegou para consumo: só
 // quantidade, sem valor. Totais por funcionário só para administradores.
@@ -6025,7 +6194,7 @@ function viewFinanceiro() {
   </div>
   <div class="fin-painel" role="tabpanel" aria-label="Financeiro de ${rotuloAba}">
   ${finViewSwitch()}
-  ${S.finView === 'fechamento' && titularidade === 'pj' ? viewFechamentoDia() : S.finView === 'vendas' && titularidade === 'pj' ? viewVendas() : S.finView === 'compras' ? viewComprasDia() : `
+  ${S.finView === 'metas' && titularidade === 'pj' ? viewMiniMetas() : S.finView === 'fechamento' && titularidade === 'pj' ? viewFechamentoDia() : S.finView === 'vendas' && titularidade === 'pj' ? viewVendas() : S.finView === 'compras' ? viewComprasDia() : `
   ${finPainelVisual(daAba, rotuloAba)}
   <div class="fin-totais">
     ${finTotal('A pagar', finSoma(pendentes.filter((c) => c.tipo !== 'receber')), `${pendentes.filter((c) => c.tipo !== 'receber').length} conta(s) em aberto`)}
@@ -6182,7 +6351,7 @@ Object.assign(ACT, {
 });
 Object.assign(ACT, {
   finView: async (el) => {
-    S.finView = ['compras', 'vendas', 'fechamento'].includes(el.dataset.key) ? el.dataset.key : 'contas';
+    S.finView = ['compras', 'vendas', 'fechamento', 'metas'].includes(el.dataset.key) ? el.dataset.key : 'contas';
     render();
     if (S.finView === 'compras' && (S.comprasDia?.de !== S.comprasPeriodo.deAplicado || S.comprasDia?.ate !== S.comprasPeriodo.ateAplicado)) {
       await finComprasLoad();
@@ -6196,6 +6365,27 @@ Object.assign(ACT, {
       await fechLoad();
       render();
     }
+    if (S.finView === 'metas' && S.fechamento?.data !== S.vendasDate) {
+      await fechLoad();
+      render();
+    }
+    miniMetasAutoRefresh();
+  },
+  metasSave: async () => {
+    const pedidos = document.getElementById('mmMetaPedidos')?.value;
+    const vendas = document.getElementById('mmMetaVendas')?.value;
+    const gasto = document.getElementById('mmGastoEntregas')?.value;
+    await api('POST', '/api/admin/mini-metas', {
+      data: S.vendasDate,
+      // Campo de meta vazio mantém o valor atual/padrão; gasto vazio limpa
+      // para "não lançado" (o servidor trata '' como null).
+      metaPedidos: pedidos === '' || pedidos == null ? undefined : Number(pedidos),
+      metaVendas: vendas === '' || vendas == null ? undefined : vendas,
+      gastoEntregas: gasto == null ? undefined : gasto,
+    });
+    await fechLoad();
+    toast('Mini metas salvas');
+    render();
   },
   vendasDay: async (el) => {
     S.vendasDate = shiftDate(S.vendasDate, Number(el.dataset.delta) || 0);
@@ -6387,8 +6577,9 @@ Object.assign(ACT, {
   },
   finFilter: (el) => {
     S.finFilter[el.dataset.group] = el.dataset.key;
-    if (S.finFilter.titularidade !== 'pj' && S.finView === 'vendas') S.finView = 'contas';
+    if (S.finFilter.titularidade !== 'pj' && (S.finView === 'vendas' || S.finView === 'metas')) S.finView = 'contas';
     render();
+    miniMetasAutoRefresh();
   },
   // Botão Filtrar: só aqui o período escolhido nas datas passa a valer
   finFiltrar: () => {
@@ -6619,6 +6810,20 @@ document.addEventListener('change', async (e) => {
     render();
     try {
       await vendasLoad();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    render();
+    return;
+  }
+  if (e.target.id === 'mmData') {
+    // Mini Metas usa os mesmos dados do fechamento do dia (S.fechamento)
+    if (!e.target.value) return;
+    S.vendasDate = e.target.value;
+    S.fechamento = null;
+    render();
+    try {
+      await fechLoad();
     } catch (err) {
       toast(err.message, 'error');
     }
