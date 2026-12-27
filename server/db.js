@@ -873,6 +873,11 @@ CREATE TABLE IF NOT EXISTS daily_goals (
   updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (company_id, goal_date)
 );
+-- Mix de canais (v2.69.0, pedido do Elvis em 27/12/2026): o mix também é
+-- meta — o iFood pode ser no MÁXIMO 65% das vendas do dia (teto editável
+-- por dia na tela de Mini Metas) para a loja não depender demais do canal
+-- que fica com a maior taxa. Teto em percentual do valor (0 a 100).
+ALTER TABLE daily_goals ADD COLUMN IF NOT EXISTS ifood_max_pct NUMERIC(5,2) NOT NULL DEFAULT 65;
 -- Embalagem: teto semanal de gasto definido pelo administrador e contagem
 -- física separada do estoque do sistema (contar não muda o estoque; a
 -- diferença fica registrada para conferir consumo, perda ou lançamento).

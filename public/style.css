@@ -987,6 +987,7 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .mini-metas .mm-alerta { border-color: #fbbf24; }
 .mini-metas .mm-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 @media (min-width: 640px) { .mini-metas .mm-form { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (min-width: 1024px) { .mini-metas .mm-form { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .mini-metas .mm-form label {
   display: flex; flex-direction: column; gap: 4px; min-width: 0;
   font-size: .78rem; font-weight: 700; color: #bbb;
@@ -1005,3 +1006,23 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 }
 .mini-metas .mm-canal:last-child { border-bottom: none; }
 .mini-metas .mm-atualizacao { color: #888; font-size: .82rem; margin: 4px 0 0; }
+/* Mix de canais (v2.69.0): % iFood x outros com barra de proporção e a
+   marca do teto do iFood (padrão 65%). Vermelho = iFood, verde = outros. */
+.mini-metas .mm-mix-numeros { display: flex; gap: 12px; }
+.mini-metas .mm-mix-lado { flex: 1 1 0; min-width: 0; }
+.mini-metas .mm-mix-num { font-size: 1.9rem; font-weight: 800; line-height: 1.15; color: #fff; }
+.mini-metas .mm-mix-leg {
+  font-size: .8rem; font-weight: 700; text-transform: uppercase;
+  letter-spacing: .05em; color: #bbb; margin-top: 2px;
+}
+.mini-metas .mm-mix-bar { position: relative; margin-top: 14px; }
+.mini-metas .mm-mix-track {
+  display: flex; height: 16px; border-radius: 999px;
+  overflow: hidden; background: #2c2c2c;
+}
+.mini-metas .mm-mix-seg-ifood { background: #ef4444; height: 100%; }
+.mini-metas .mm-mix-seg-outros { background: #4ade80; height: 100%; }
+.mini-metas .mm-mix-teto {
+  position: absolute; top: -4px; bottom: -4px; width: 3px;
+  background: #fbbf24; border-radius: 2px; transform: translateX(-50%);
+}

@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.69.0',
+    date: '2026-12-27',
+    time: '16:00',
+    changes: [
+      'Mini Metas ganhou o MIX DE CANAIS (pedido do Elvis em 27/12/2026): a aba preta do Financeiro PJ agora mostra, em destaque, quantos % das vendas do dia são iFood e quantos % são outros canais (direto, balcão, Anota Aí, WhatsApp…), calculados por valor e também por pedidos, com uma barra de proporção e a marca do teto. Os percentuais usam a mesma fonte do iFood já mostrada na tela (canal iFood dos canais do Saipos ou, sem canais lançados, a soma das duas contas do fechamento iFood, sempre com a fonte rotulada); sem os dois lados da conta, o bloco mostra a pendência nomeada em vez de número inventado.',
+      'O mix também virou META: o iFood pode ser no máximo 65% das vendas do dia — passou do teto, a tela avisa em destaque “iFood acima do teto de 65%”; dentro do teto, mostra “Mix dentro da meta 🎉”. A ideia é saúde financeira: quanto menos depender do iFood (que fica com a maior taxa), melhor. O teto é editável por dia no mesmo formulário das metas (campo novo ifood_max_pct na tabela daily_goals, padrão 65%) e vale para o dia exibido, como as metas de pedidos e de vendas.',
+    ],
+  },
+  {
     version: '2.68.0',
     date: '2026-12-27',
     time: '18:00',

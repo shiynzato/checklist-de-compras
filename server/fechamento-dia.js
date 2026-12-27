@@ -466,7 +466,7 @@ async function saveCheck(db, { companyId, actorId, body, today }) {
 // do iFood (total do Saipos − canal iFood) e o gasto com entregas do dia.
 // Sem fonte real, o campo fica null e a tela nomeia a pendência — nunca
 // zero escondido.
-const GOAL_DEFAULTS = { ordersTarget: 90, revenueTarget: 6000 };
+const GOAL_DEFAULTS = { ordersTarget: 90, revenueTarget: 6000, ifoodMaxPct: 65 };
 
 function goalJson(r) {
   if (!r) {
@@ -474,6 +474,7 @@ function goalJson(r) {
       registrada: false,
       metaPedidos: GOAL_DEFAULTS.ordersTarget,
       metaVendas: GOAL_DEFAULTS.revenueTarget,
+      ifoodMaxPct: GOAL_DEFAULTS.ifoodMaxPct,
       gastoEntregasManual: null,
     };
   }
@@ -481,6 +482,7 @@ function goalJson(r) {
     registrada: true,
     metaPedidos: Number(r.orders_target),
     metaVendas: num(r.revenue_target),
+    ifoodMaxPct: num(r.ifood_max_pct) ?? GOAL_DEFAULTS.ifoodMaxPct,
     gastoEntregasManual: num(r.delivery_expense),
   };
 }
@@ -516,6 +518,15 @@ async function saveGoal(db, { companyId, actorId, body, today }) {
     if (n == null || !(n >= 0)) throw httpErr(400, 'Meta de vendas inválida');
     revenueTarget = round2(n);
   }
+  // Teto do iFood no mix (v2.69.0): percentual de 0 a 100. Campo não
+  // enviado mantém o teto já registrado (ou o padrão de 65%).
+  let ifoodMaxPct = base.ifoodMaxPct;
+  const rawTeto = body.ifoodMaxPct ?? body.ifood_max_pct;
+  if (rawTeto !== undefined) {
+    const n = Number(String(rawTeto).replace(',', '.'));
+    if (!Number.isFinite(n) || n < 0 || n > 100) throw httpErr(400, 'Teto do iFood inválido (percentual de 0 a 100)');
+    ifoodMaxPct = round2(n);
+  }
   let deliveryExpense = base.gastoEntregasManual;
   // null explícito é significativo aqui (limpa para "não lançado"), então a
   // presença do campo é testada com !== undefined, nunca com ??.
@@ -531,14 +542,15 @@ async function saveGoal(db, { companyId, actorId, body, today }) {
     }
   }
   const { rows } = await db.query(
-    `INSERT INTO daily_goals (company_id, goal_date, orders_target, revenue_target, delivery_expense, updated_by)
-     VALUES ($1,$2,$3,$4,$5,$6)
+    `INSERT INTO daily_goals (company_id, goal_date, orders_target, revenue_target, delivery_expense, ifood_max_pct, updated_by)
+     VALUES ($1,$2,$3,$4,$5,$6,$7)
      ON CONFLICT (company_id, goal_date)
      DO UPDATE SET orders_target = EXCLUDED.orders_target, revenue_target = EXCLUDED.revenue_target,
-                   delivery_expense = EXCLUDED.delivery_expense, updated_by = EXCLUDED.updated_by,
+                   delivery_expense = EXCLUDED.delivery_expense, ifood_max_pct = EXCLUDED.ifood_max_pct,
+                   updated_by = EXCLUDED.updated_by,
                    updated_at = now()
      RETURNING *`,
-    [companyId, date, ordersTarget, revenueTarget, deliveryExpense, actorId || null]);
+    [companyId, date, ordersTarget, revenueTarget, deliveryExpense, ifoodMaxPct, actorId || null]);
   return rows[0];
 }
 
@@ -551,7 +563,8 @@ const canalEhIfood = (nome) => String(nome || '').trim().toLowerCase()
 // iFood: primeiro tenta o canal iFood dos canais do Saipos; sem canais,
 // cai para a soma das duas contas do fechamento iFood, com a fonte
 // rotulada. Fora do iFood = total do Saipos − iFood (só quando os dois
-// lados existem).
+// lados existem). Mix de canais = % do iFood x % dos outros canais (valor
+// e pedidos), com o teto-meta do iFood do dia (v2.69.0).
 function buildMiniMetas({ date, caixas, ifoods, faturamentoSaipos, goalRow }) {
   const metas = goalJson(goalRow);
   const somaNull = (list, campo) => (list.some((x) => x[campo] != null)
@@ -587,6 +600,27 @@ function buildMiniMetas({ date, caixas, ifoods, faturamentoSaipos, goalRow }) {
     valor: faturamentoSaipos != null && ifood.valor != null ? round2(faturamentoSaipos - ifood.valor) : null,
   };
 
+  // Mix de canais (v2.69.0, pedido do Elvis em 27/12/2026): quantos % das
+  // vendas são iFood e quantos % são outros canais — pela MESMA fonte do
+  // iFood usada acima (canal iFood dos canais do Saipos ou, sem canais, a
+  // soma das duas contas do fechamento iFood). O mix também é META: o
+  // iFood tem um teto (ifoodMaxPct do dia, padrão 65%) e o status é pelo
+  // VALOR. Sem os dois lados (total do Saipos e parte do iFood) o
+  // percentual fica null — pendência nomeada na tela, nunca zero escondido.
+  const round1 = (n) => Math.round(n * 10) / 10;
+  const pctDe = (parte, total) => (parte != null && total != null && total > 0
+    ? round1((parte / total) * 100) : null);
+  const pctIfoodValor = pctDe(ifood.valor, faturamentoSaipos);
+  const pctIfoodPedidos = pctDe(ifood.pedidos, pedidosSaipos);
+  const mix = {
+    pctIfoodValor,
+    pctOutrosValor: pctIfoodValor != null ? round1(100 - pctIfoodValor) : null,
+    pctIfoodPedidos,
+    pctOutrosPedidos: pctIfoodPedidos != null ? round1(100 - pctIfoodPedidos) : null,
+    ifoodMaxPct: metas.ifoodMaxPct,
+    status: pctIfoodValor == null ? null : (pctIfoodValor <= metas.ifoodMaxPct ? 'dentro' : 'acima'),
+  };
+
   // Gasto com entregas: o que o fechamento iFood registrou como entrega
   // (informativo) + o gasto manual do dia (motoboy/direto), quando lançado.
   const entregaIfood = somaNull(ifoods, 'entrega');
@@ -605,6 +639,7 @@ function buildMiniMetas({ date, caixas, ifoods, faturamentoSaipos, goalRow }) {
     canaisSaipos,
     ifood,
     foraIfood,
+    mix,
     gastoEntregas,
     faltaPedidos: pedidosSaipos != null ? Math.max(0, metas.metaPedidos - pedidosSaipos) : null,
     faltaVendas: faturamentoSaipos != null ? round2(Math.max(0, metas.metaVendas - faturamentoSaipos)) : null,
@@ -818,12 +853,13 @@ function registerFechamentoDiaRoutes(app, { pool, auth, requireRole, requireComp
 
   // Mini Metas (v2.68.0): salva as metas do dia (pedidos e vendas brutas) e
   // o gasto manual com entregas. Sem registro, o dia usa o padrão 90/6000.
+  // v2.69.0: salva também o teto do iFood no mix (ifoodMaxPct, padrão 65%).
   app.post('/api/admin/mini-metas', ...adminOnly, async (req, res) => {
     requireCompany(req);
     const row = await saveGoal(pool, {
       companyId: req.user.companyId, actorId: req.user.id, body: req.body || {}, today: todayISO(),
     });
-    await audit(req.user, 'mini_metas_salvas', `Mini metas ${dateStr(row.goal_date)}: ${row.orders_target} pedidos · R$ ${Number(row.revenue_target).toFixed(2)}${row.delivery_expense != null ? ` · entregas R$ ${Number(row.delivery_expense).toFixed(2)}` : ''}`);
+    await audit(req.user, 'mini_metas_salvas', `Mini metas ${dateStr(row.goal_date)}: ${row.orders_target} pedidos · R$ ${Number(row.revenue_target).toFixed(2)} · teto iFood ${Number(row.ifood_max_pct)}%${row.delivery_expense != null ? ` · entregas R$ ${Number(row.delivery_expense).toFixed(2)}` : ''}`);
     res.json({ ok: true, metas: { data: dateStr(row.goal_date), ...goalJson(row) } });
   });
 

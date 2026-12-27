@@ -1118,7 +1118,7 @@ const HOWTO = {
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela). No botão Redefinir senha, o administrador logado define uma senha provisória para qualquer pessoa da empresa, sem precisar da senha antiga dela nem da própria; a pessoa cria a senha dela no próximo acesso.',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa. Dentro de Registros também ficam Presença, o Livro de Ocorrências e os Questionários: cadastre o freelancer e peça para ele preencher o questionário pelo link, sem login, e veja as respostas na subaba 📝 Questionários.',
   fechamentocaixa: 'Fechamento de caixa do dia, em item próprio do menu (o mesmo Fechamento do dia que também aparece como atalho dentro do Financeiro PJ). Os recepcionistas fecham o caixa pelo Saipos, que é a referência oficial: o comparador bate o Saipos contra o Anota Aí e as duas contas iFood, sempre com Caldin e Ôyakisoba separadas, e nomeia a pendência quando algo não bate. O Anota Aí nunca soma no total (o robô copia as vendas dele para o Saipos). No fim, marque as caixas de verificação de cada loja — dinheiro conferido, maquininha, iFood, Anota Aí/robô e pagamentos identificados — ou registre a justificativa: o dia só aparece como fechado com tudo marcado ou justificado. Só administradores veem esta tela.',
-  metas: 'Mini Metas do dia (dentro do Financeiro, só na Pessoa Jurídica): a aba de fundo preto que mostra, em destaque, quanto FALTA para bater a meta do dia — pedidos e vendas brutas — com os números do fechamento do Saipos, que é a referência. Embaixo aparece quanto passou fora do iFood (total do Saipos menos a parte do iFood; o Anota Aí já está dentro do Saipos pelo robô e nunca soma de novo) e o gasto com entregas do dia (o do fechamento iFood mais o gasto direto lançado na tela, como motoboy próprio). As metas são editáveis por dia: dia sem registro usa o padrão de 90 pedidos e R$ 6.000,00 de vendas brutas. A tela se atualiza sozinha a cada minuto enquanto está aberta e mostra a hora da última atualização; sem fechamento lançado no dia, ela mostra a pendência nomeada em vez de número inventado. Só administradores veem esta aba.',
+  metas: 'Mini Metas do dia (dentro do Financeiro, só na Pessoa Jurídica): a aba de fundo preto que mostra, em destaque, quanto FALTA para bater a meta do dia — pedidos e vendas brutas — com os números do fechamento do Saipos, que é a referência. Embaixo aparece quanto passou fora do iFood (total do Saipos menos a parte do iFood; o Anota Aí já está dentro do Saipos pelo robô e nunca soma de novo) e o gasto com entregas do dia (o do fechamento iFood mais o gasto direto lançado na tela, como motoboy próprio). A tela mostra também o MIX de canais: quantos % das vendas vieram do iFood e quantos % dos outros canais, por valor em destaque e por pedidos embaixo, com uma barra de proporção. O mix também é meta: o iFood pode ser no máximo 65% das vendas (teto editável por dia na própria tela) — passou do teto, a tela avisa em destaque “iFood acima do teto”; dentro do teto, mostra “Mix dentro da meta 🎉”. As metas são editáveis por dia: dia sem registro usa o padrão de 90 pedidos, R$ 6.000,00 de vendas brutas e teto do iFood de 65%. A tela se atualiza sozinha a cada minuto enquanto está aberta e mostra a hora da última atualização; sem fechamento lançado no dia, ela mostra a pendência nomeada em vez de número inventado. Só administradores veem esta aba.',
   consumoequipe: 'Aqui a equipe lança, na hora, o que cada funcionário pegou para consumo (uma bebida da geladeira, um caldo da janta...). É rapidinho: escolha quem consumiu (o seu nome já vem escolhido), digite o começo do nome do produto e toque na sugestão, informe a quantidade e toque em “Lançar consumo”. Só entra a quantidade — nenhum valor. Errou? Toque na lixeira do lançamento na lista (só quem lançou ou um administrador consegue excluir) e lance de novo. Embaixo aparecem os lançamentos do período. Só administradores veem o bloco “Totais por funcionário”, com a soma das quantidades por produto e o total de cada pessoa no período — é a conta que o Elvis confere no pagamento dos freelancers.',
   financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe a data início e a data fim (hoje já vem nas duas) e toca em Filtrar: vê tudo que foi comprado no período só da aba aberta (PJ ou PF), item por item, agrupado por dia, com fornecedor, quantidade, valor, total de cada dia e total do período daquela aba, sem misturar com a outra. A linha do total da nota tem fundo laranja e selo “total da nota”, para não confundir com as linhas dos itens; os cabeçalhos e cartões de total do Financeiro seguem o mesmo padrão laranja. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia. No botão 🎯 Mini Metas, também só na Pessoa Jurídica, a aba de fundo preto mostra quanto falta para bater a meta do dia (pedidos e vendas brutas), quanto passou fora do iFood e o gasto com entregas, atualizando sozinha a cada minuto.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
@@ -5709,7 +5709,8 @@ async function fechLoad() {
 // ================= mini metas do dia (v2.68.0) =================
 // Aba PRETA do Financeiro PJ (pedido do Elvis em 27/12/2026): quanto falta
 // para bater a meta do dia — pedidos e vendas brutas —, o que passou fora
-// do iFood e o gasto com entregas. Os números vêm do mesmo GET do
+// do iFood, o gasto com entregas e o mix de canais (% iFood x outros, com
+// teto-meta de 65% para o iFood, v2.69.0). Os números vêm do mesmo GET do
 // fechamento do dia (bloco miniMetas): Saipos é a referência, Anota Aí
 // nunca soma, e campo sem fonte real aparece como pendência nomeada.
 // A tela se atualiza sozinha a cada 60s enquanto está aberta.
@@ -5740,6 +5741,7 @@ const mmBar = (feito, meta) => {
   return `<div class="mm-bar" role="progressbar" aria-valuenow="${Math.round(pct)}" aria-valuemin="0" aria-valuemax="100"><div class="mm-bar-fill" style="width:${pct}%"></div></div>`;
 };
 const mmValorInput = (v) => (v == null || v === '' ? '' : esc(String(v).replace('.', ',')));
+const mmPct = (v) => (v == null ? null : `${String(v).replace('.', ',')}%`);
 
 function miniMetasForm(m) {
   return `
@@ -5755,9 +5757,12 @@ function miniMetasForm(m) {
       <label>Gasto com entregas do dia (R$) — motoboy/direto, vazio = não lançado
         <input id="mmGastoEntregas" inputmode="decimal" value="${mmValorInput(m.gastoEntregasManual)}" placeholder="não lançado">
       </label>
+      <label>Teto do iFood no mix (% das vendas) — acima dele, o mix fica acima da meta
+        <input id="mmTetoIfood" inputmode="decimal" value="${mmValorInput(m.ifoodMaxPct)}" placeholder="65">
+      </label>
     </div>
     <button class="btn primary mm-salvar" data-act="metasSave">Salvar metas e gasto</button>
-    <p class="mm-sub">As metas valem para o dia exibido. Dia sem registro usa o padrão do Elvis: 90 pedidos e R$ 6.000,00. O gasto com entregas do iFood entra sozinho quando o fechamento iFood do dia é lançado; o campo acima é só o gasto direto (motoboy próprio etc.).</p>
+    <p class="mm-sub">As metas valem para o dia exibido. Dia sem registro usa o padrão do Elvis: 90 pedidos, R$ 6.000,00 e teto do iFood em 65% das vendas. O gasto com entregas do iFood entra sozinho quando o fechamento iFood do dia é lançado; o campo acima é só o gasto direto (motoboy próprio etc.).</p>
   </section>`;
 }
 
@@ -5846,6 +5851,44 @@ function viewMiniMetas() {
         <p class="mm-sub">Pendência: falta o total do Saipos ou a parte do iFood para separar o que passou fora do iFood.</p>
       </section>`;
 
+  // Mix de canais (v2.69.0): % iFood x % outros canais, por valor em
+  // destaque e por pedidos embaixo. O mix também é meta: iFood acima do
+  // teto do dia (padrão 65%) aparece em destaque âmbar; dentro, em verde.
+  const mix = m.mix || {};
+  const mixTeto = mix.ifoodMaxPct != null ? mix.ifoodMaxPct : m.ifoodMaxPct;
+  const mixBloco = mix.pctIfoodValor == null
+    ? `<section class="mm-card">
+        <div class="mm-rotulo">Mix de canais</div>
+        <div class="mm-grande">Pendente</div>
+        <p class="mm-sub">Pendência: falta o total do Saipos ou a parte do iFood para calcular quantos % das vendas são iFood e quantos % são outros canais.</p>
+      </section>`
+    : `<section class="mm-card">
+        <div class="mm-rotulo">Mix de canais (por valor) — teto do iFood: ${mmPct(mixTeto)}</div>
+        <div class="mm-mix-numeros">
+          <div class="mm-mix-lado">
+            <div class="mm-mix-num">${mmPct(mix.pctIfoodValor)}</div>
+            <div class="mm-mix-leg">iFood</div>
+          </div>
+          <div class="mm-mix-lado">
+            <div class="mm-mix-num">${mmPct(mix.pctOutrosValor)}</div>
+            <div class="mm-mix-leg">Outros canais</div>
+          </div>
+        </div>
+        <div class="mm-mix-bar" role="img" aria-label="Proporção do mix: iFood ${mmPct(mix.pctIfoodValor)}, outros canais ${mmPct(mix.pctOutrosValor)}, teto do iFood em ${mmPct(mixTeto)}">
+          <div class="mm-mix-track">
+            <div class="mm-mix-seg-ifood" style="width:${mix.pctIfoodValor}%"></div>
+            <div class="mm-mix-seg-outros" style="width:${mix.pctOutrosValor}%"></div>
+          </div>
+          <div class="mm-mix-teto" style="left:${mixTeto}%" title="Teto do iFood: ${mmPct(mixTeto)}"></div>
+        </div>
+        ${mix.status === 'acima'
+          ? `<div class="mm-falta">⚠ iFood acima do teto de ${mmPct(mixTeto)}</div>`
+          : '<div class="mm-batida">Mix dentro da meta 🎉</div>'}
+        <p class="mm-sub">${mix.pctIfoodPedidos != null
+          ? `Por pedidos: iFood ${mmPct(mix.pctIfoodPedidos)} · outros canais ${mmPct(mix.pctOutrosPedidos)} · `
+          : 'Por pedidos: pendente (pedidos do dia não informados) · '}fonte do iFood: ${ifoodFonte || '—'}</p>
+      </section>`;
+
   const g = m.gastoEntregas || { ifood: null, manual: null, total: null };
   const entregasBloco = `
   <section class="mm-card">
@@ -5867,6 +5910,7 @@ function viewMiniMetas() {
     ${foraBloco}
     ${ifoodBloco}
   </div>
+  ${mixBloco}
   ${entregasBloco}
   ${canaisBloco}
   ${form}
@@ -6375,6 +6419,7 @@ Object.assign(ACT, {
     const pedidos = document.getElementById('mmMetaPedidos')?.value;
     const vendas = document.getElementById('mmMetaVendas')?.value;
     const gasto = document.getElementById('mmGastoEntregas')?.value;
+    const teto = document.getElementById('mmTetoIfood')?.value;
     await api('POST', '/api/admin/mini-metas', {
       data: S.vendasDate,
       // Campo de meta vazio mantém o valor atual/padrão; gasto vazio limpa
@@ -6382,6 +6427,7 @@ Object.assign(ACT, {
       metaPedidos: pedidos === '' || pedidos == null ? undefined : Number(pedidos),
       metaVendas: vendas === '' || vendas == null ? undefined : vendas,
       gastoEntregas: gasto == null ? undefined : gasto,
+      ifoodMaxPct: teto === '' || teto == null ? undefined : teto,
     });
     await fechLoad();
     toast('Mini metas salvas');

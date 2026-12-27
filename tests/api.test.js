@@ -4097,6 +4097,11 @@ test('mini metas v2.68.0: caixa guarda pedidos e canais, fora do iFood sai do Sa
   assert.equal(vazio.miniMetas.faltaPedidos, null);
   assert.equal(vazio.miniMetas.faltaVendas, null);
   assert.equal(vazio.miniMetas.gastoEntregas.total, null);
+  // Mix sem fonte nenhuma: percentuais e status null, teto no padrão 65%
+  assert.equal(vazio.miniMetas.mix.pctIfoodValor, null);
+  assert.equal(vazio.miniMetas.mix.pctIfoodPedidos, null);
+  assert.equal(vazio.miniMetas.mix.status, null);
+  assert.equal(vazio.miniMetas.ifoodMaxPct, 65);
   assert.equal(vazio.ultimaAtualizacao, null);
 
   // Caixa do Saipos com pedidos e canais (aliases em português: pedidos/canais)
@@ -4125,6 +4130,15 @@ test('mini metas v2.68.0: caixa guarda pedidos e canais, fora do iFood sai do Sa
   assert.equal(mm.ifood.valor, 2000);
   assert.equal(mm.foraIfood.pedidos, 50, '80 - 30 do iFood');
   assert.equal(mm.foraIfood.valor, 3000, '5000 - 2000 do iFood (Anota Aí fica dentro, nunca soma de novo)');
+  // Mix de canais (v2.69.0): iFood 2000 de 5000 = 40% do valor (dentro do
+  // teto padrão de 65%) e 30 de 80 = 37,5% dos pedidos
+  assert.equal(mm.mix.pctIfoodValor, 40);
+  assert.equal(mm.mix.pctOutrosValor, 60);
+  assert.equal(mm.mix.pctIfoodPedidos, 37.5);
+  assert.equal(mm.mix.pctOutrosPedidos, 62.5);
+  assert.equal(mm.mix.ifoodMaxPct, 65);
+  assert.equal(mm.mix.status, 'dentro');
+  assert.equal(mm.ifoodMaxPct, 65, 'teto padrão exposto nas metas do dia');
   assert.ok(dia.ultimaAtualizacao, 'última atualização presente com lançamento no dia');
 
   // Salvar metas do dia e o gasto manual com entregas
@@ -4161,6 +4175,64 @@ test('mini metas v2.68.0: caixa guarda pedidos e canais, fora do iFood sai do Sa
   // Limpeza
   await call('DELETE', `/api/admin/fechamento-dia/caixa/${caixa.data.registro.id}`, caldinAdmin);
   await call('DELETE', `/api/admin/fechamento-dia/ifood/${ifc.data.registro.id}`, caldinAdmin);
+});
+
+test('mini metas v2.69.0: mix de canais com teto-meta do iFood — acima de 65% avisa, teto customizado é salvo e respeitado, sem fonte os percentuais são null', async () => {
+  const anteontem = new Date(Date.now() - 2 * 86400000).toISOString().slice(0, 10);
+
+  // Caixa lançado SEM canais e sem fechamento iFood: tem total, mas a parte
+  // do iFood não dá para separar — percentuais null, nunca zero escondido
+  const caixaSem = await call('POST', '/api/admin/fechamento-dia/caixa', caldinAdmin, {
+    data: anteontem, loja: 'Caldin Brilhante', statusCaixa: 'fechado', total: 1000,
+    pedidos: 10, referencia: 'teste-mix-sem-fonte',
+  });
+  assert.equal(caixaSem.status, 201, JSON.stringify(caixaSem.data));
+  const semFonte = (await call('GET', `/api/admin/fechamento-dia?data=${anteontem}`, caldinAdmin)).data;
+  assert.equal(semFonte.miniMetas.vendasSaipos, 1000);
+  assert.equal(semFonte.miniMetas.mix.pctIfoodValor, null, 'sem a parte do iFood, % do valor é pendência');
+  assert.equal(semFonte.miniMetas.mix.pctIfoodPedidos, null);
+  assert.equal(semFonte.miniMetas.mix.pctOutrosValor, null);
+  assert.equal(semFonte.miniMetas.mix.status, null);
+  assert.equal(semFonte.miniMetas.mix.ifoodMaxPct, 65, 'teto padrão 65%');
+  await call('DELETE', `/api/admin/fechamento-dia/caixa/${caixaSem.data.registro.id}`, caldinAdmin);
+
+  // iFood com 80% do valor e dos pedidos: acima do teto padrão de 65%
+  const caixa = await call('POST', '/api/admin/fechamento-dia/caixa', caldinAdmin, {
+    data: anteontem, loja: 'Caldin Brilhante', statusCaixa: 'fechado', total: 5000,
+    pedidos: 100,
+    canais: [
+      { canal: 'iFood', pedidos: 80, valor: 4000 },
+      { canal: 'Anota Aí', pedidos: 20, valor: 1000 },
+    ],
+    referencia: 'teste-mix-acima',
+  });
+  assert.equal(caixa.status, 201, JSON.stringify(caixa.data));
+  const acima = (await call('GET', `/api/admin/fechamento-dia?data=${anteontem}`, caldinAdmin)).data;
+  assert.equal(acima.miniMetas.mix.pctIfoodValor, 80, '4000 de 5000');
+  assert.equal(acima.miniMetas.mix.pctOutrosValor, 20);
+  assert.equal(acima.miniMetas.mix.pctIfoodPedidos, 80, '80 de 100');
+  assert.equal(acima.miniMetas.mix.pctOutrosPedidos, 20);
+  assert.equal(acima.miniMetas.mix.status, 'acima', '80% > teto de 65%');
+
+  // Teto customizado de 85% salva e passa a valer: o mesmo mix fica dentro
+  const salvo = await call('POST', '/api/admin/mini-metas', caldinAdmin, { data: anteontem, ifoodMaxPct: 85 });
+  assert.equal(salvo.status, 200, JSON.stringify(salvo.data));
+  assert.equal(salvo.data.metas.ifoodMaxPct, 85);
+  assert.equal(salvo.data.metas.metaPedidos, 90, 'salvar só o teto mantém as outras metas');
+  const dentro = (await call('GET', `/api/admin/fechamento-dia?data=${anteontem}`, caldinAdmin)).data;
+  assert.equal(dentro.miniMetas.ifoodMaxPct, 85);
+  assert.equal(dentro.miniMetas.mix.ifoodMaxPct, 85);
+  assert.equal(dentro.miniMetas.mix.status, 'dentro', '80% <= teto customizado de 85%');
+
+  // Alias snake_case também é aceito; teto fora de 0–100 é recusado
+  const alias = await call('POST', '/api/admin/mini-metas', caldinAdmin, { data: anteontem, ifood_max_pct: 70 });
+  assert.equal(alias.status, 200, JSON.stringify(alias.data));
+  assert.equal(alias.data.metas.ifoodMaxPct, 70);
+  assert.equal((await call('POST', '/api/admin/mini-metas', caldinAdmin, { data: anteontem, ifoodMaxPct: 120 })).status, 400, 'teto acima de 100% é inválido');
+  assert.equal((await call('POST', '/api/admin/mini-metas', caldinAdmin, { data: anteontem, ifood_max_pct: -5 })).status, 400, 'teto negativo é inválido');
+
+  // Limpeza
+  await call('DELETE', `/api/admin/fechamento-dia/caixa/${caixa.data.registro.id}`, caldinAdmin);
 });
 
 test('consumo da equipe: funcionário lança só quantidade, lista mostra quem lançou e totais são só do administrador', async () => {
