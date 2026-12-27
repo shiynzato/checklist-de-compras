@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.66.1',
+    date: '2026-12-27',
+    time: '14:50',
+    changes: [
+      'Correção visual na tela Fechamento de caixa (print do Elvis em 27/12/2026): as linhas da "Verificação do fechamento" apareciam sobrepostas e com o botão Justificar duplicado lado a lado. A causa era só de apresentação: as linhas de verificação ficam dentro de um cartão em grade de duas colunas e não ocupavam a linha inteira, então o navegador encaixava duas verificações na mesma faixa e os textos se atropelavam. Agora cada verificação ocupa a linha inteira do cartão, uma embaixo da outra, como já acontecia com as linhas do comparador. Nenhum dado de fechamento ou de verificação mudou: os itens, as marcações e as justificativas guardadas são exatamente os mesmos.',
+    ],
+  },
+  {
     version: '2.66.0',
     date: '2026-12-25',
     time: '14:15',

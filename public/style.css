@@ -720,6 +720,11 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 /* Verificação do fechamento (v2.66.0): linhas das caixas marcáveis por loja */
 .fech-check-row { display: flex; align-items: center; gap: 8px; padding: 3px 0; font-size: .88rem; }
 .fech-check-row .btn.small { margin-left: auto; }
+/* As linhas de verificação são filhas diretas do article em grade (.list-row,
+   grade de 2 colunas): sem ocupar a linha inteira, o navegador encaixa duas
+   linhas por faixa da grade e os textos/botões se sobrepõem (bug do print de
+   27/12/2026). Mesma regra das linhas .who/.extra do comparador. */
+.item.compact.list-row .fech-check-row { grid-column: 1 / -1; }
 .fin-bloco-titulo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .fin-bloco-titulo b { font-size: clamp(.8rem, 3.6vw, .95rem); letter-spacing: -.02em; white-space: nowrap; }
 .fin-bloco-titulo b.fin-longo { font-size: clamp(.72rem, 3.2vw, .85rem); }
