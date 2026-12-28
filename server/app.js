@@ -624,6 +624,127 @@ function createApp({ pool, mailer = createMailer() }) {
     res.json({ ok: true, count: rows.length });
   });
 
+  // ---------- edição da lista de compras (v2.71.0) ----------
+  // Modo "✏️ Editar" da tela Compras: separar por tipo, excluir e incluir.
+  // Quem edita é quem cuida das compras (mesma permissão de dar baixa/descartar:
+  // canBuy). Excluir da lista reusa o DELETE /api/purchases/:checkId acima
+  // (descartar: sai da lista sem marcar como comprado e sem apagar o item).
+
+  // Catálogo para o modo Editar: itens ativos de estoque da empresa (tarefa não
+  // gera compra), os tipos (group_name) já usados no cadastro e as unidades.
+  app.get('/api/purchases/catalogo', auth, async (req, res) => {
+    requireCompany(req);
+    const { rows } = await pool.query(
+      `SELECT id, name, unit, group_name, sector FROM items
+        WHERE company_id = $1 AND active AND kind = 'estoque'
+        ORDER BY lower(name)`,
+      [req.user.companyId]
+    );
+    const groups = [...new Set(rows.map((r) => String(r.group_name || '').trim()).filter(Boolean))]
+      .sort((a, b) => a.localeCompare(b, 'pt-BR', { sensitivity: 'base' }));
+    res.json({
+      items: rows.map((r) => ({
+        id: r.id, name: r.name, unit: r.unit || 'unidade', group: r.group_name || '', sector: r.sector,
+      })),
+      groups,
+      units: UNITS,
+      sectors: SECTORS,
+    });
+  });
+
+  // Inclui o item na lista de compras de hoje JÁ confirmado: é a lista de quem
+  // compra, então o item entra direto (o PUT /api/checks criaria só um rascunho
+  // do checklist, que não aparece na lista). Mesmo upsert do PUT /api/checks,
+  // com confirmed_at preenchido e a baixa desfeita (incluir de novo = novo pedido).
+  async function includeInPurchases(req, item, qty, note) {
+    const { rows } = await pool.query(
+      `INSERT INTO checks (id, company_id, item_id, check_date, status, qty, note, checked_by, checked_at, confirmed_at, confirmed_by)
+       VALUES ($1,$2,$3,$4,'comprar',$5,$6,$7,now(),now(),$7)
+       ON CONFLICT (item_id, check_date) DO UPDATE SET
+         bought       = FALSE,
+         bought_by    = NULL,
+         bought_at    = NULL,
+         status       = 'comprar',
+         qty          = EXCLUDED.qty,
+         note         = EXCLUDED.note,
+         checked_by   = EXCLUDED.checked_by,
+         checked_at   = now(),
+         confirmed_at = now(),
+         confirmed_by = EXCLUDED.confirmed_by,
+         sent_at      = NULL
+       RETURNING id`,
+      [newId(), req.user.companyId, item.id, todayBrasilia(), qty, note, req.user.id]
+    );
+    return rows[0].id;
+  }
+
+  app.post('/api/purchases/incluir', auth, async (req, res) => {
+    requireCompany(req);
+    if (!req.user.canBuy) throw httpError(403, 'Você não tem permissão para editar a lista de compras');
+    const qty = String(req.body.qty || '').slice(0, 80);
+    const note = String(req.body.note || '').slice(0, 300);
+    const { rows } = await pool.query(
+      'SELECT id, name, kind FROM items WHERE id = $1 AND company_id = $2 AND active',
+      [req.body.itemId, req.user.companyId]
+    );
+    const item = rows[0];
+    if (!item) throw httpError(404, 'Item não encontrado');
+    if (item.kind === 'tarefa') throw httpError(400, 'Tarefa não gera compra');
+    const checkId = await includeInPurchases(req, item, qty, note);
+    await audit(req.user, 'pedido_incluido', item.name);
+    res.status(201).json({ ok: true, checkId });
+  });
+
+  // Troca o tipo (group_name) do item: persiste no cadastro do item, então a
+  // lista, o checklist e a tela Itens passam a mostrar o tipo novo.
+  app.put('/api/purchases/item/:itemId/grupo', auth, async (req, res) => {
+    requireCompany(req);
+    if (!req.user.canBuy) throw httpError(403, 'Você não tem permissão para editar a lista de compras');
+    const group = String(req.body.group || '').trim().slice(0, 100);
+    const { rows } = await pool.query(
+      'UPDATE items SET group_name = $1 WHERE id = $2 AND company_id = $3 RETURNING name',
+      [group, req.params.itemId, req.user.companyId]
+    );
+    if (!rows[0]) throw httpError(404, 'Item não encontrado');
+    await audit(req.user, 'item_tipo_alterado', `${rows[0].name} → ${group || 'Sem tipo'}`);
+    res.json({ ok: true });
+  });
+
+  // Cria um item novo no cadastro (mesma validação e mesmo INSERT de
+  // POST /api/admin/items, sem custo) e já o inclui na lista de compras.
+  // Setor: o informado, se válido; senão Cozinha (o item pode ser ajustado
+  // depois na tela Itens por quem tem a permissão de itens).
+  app.post('/api/purchases/item', auth, async (req, res) => {
+    requireCompany(req);
+    if (!req.user.canBuy) throw httpError(403, 'Você não tem permissão para editar a lista de compras');
+    const v = await validateItem(req.user.companyId, {
+      sector: SECTOR_KEYS.includes(req.body.sector) ? req.body.sector : 'cozinha',
+      kind: 'estoque',
+      name: req.body.name,
+      group: req.body.group,
+      unit: req.body.unit,
+      category: 'mercado',
+      frequency: 'diaria',
+      days: [],
+    });
+    const { rows } = await pool.query(
+      `INSERT INTO items (id, company_id, sector, group_name, kind, name, minimum, days, assigned_user_id, sort_order, unit, cost, category, frequency, month_day, stock_qty, stock_min, cost_updated_at, cost_source)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,
+         COALESCE((SELECT MAX(sort_order) + 1 FROM items WHERE company_id = $2), 0), $10, COALESCE($11::numeric, 0), $12, $13, $14, COALESCE($15::numeric,0), COALESCE($16::numeric,0),
+         CASE WHEN COALESCE($11::numeric,0) > 0 THEN now() END,
+         CASE WHEN COALESCE($11::numeric,0) > 0 THEN 'ajuste manual' ELSE '' END)
+       RETURNING id`,
+      [newId(), req.user.companyId, v.sector, v.group, v.kind, v.name, v.minimum, v.days, v.assignedUserId, v.unit, null, v.category, v.frequency, v.monthDay, null, null]
+    );
+    const item = { id: rows[0].id, name: v.name };
+    await audit(req.user, 'item_criado', v.name);
+    const qty = String(req.body.qty || '').slice(0, 80);
+    const note = String(req.body.note || '').slice(0, 300);
+    const checkId = await includeInPurchases(req, item, qty, note);
+    await audit(req.user, 'pedido_incluido', v.name);
+    res.status(201).json({ id: item.id, checkId });
+  });
+
   app.post('/api/purchases/:checkId', auth, async (req, res) => {
     requireCompany(req);
     if (!req.user.canBuy) throw httpError(403, 'Você não tem permissão para dar baixa nas compras');

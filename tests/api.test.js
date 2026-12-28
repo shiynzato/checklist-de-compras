@@ -762,6 +762,85 @@ test('compras: categoria do item, lista com categoria, "já comprado" e desfazer
   assert.ok(!(await call('GET', '/api/purchases/bought', caldinAdmin)).data.bought.some((p) => p.itemId === itemId));
 });
 
+test('compras: editar lista — incluir, criar item, trocar tipo, excluir e ordenação', async () => {
+  const mk = async (name, group) => {
+    const r = await call('POST', '/api/admin/items', caldinAdmin, {
+      sector: 'cozinha', kind: 'estoque', name, group, minimum: '', days: [], assignedUserId: null,
+    });
+    assert.equal(r.status, 201, JSON.stringify(r.data));
+    return r.data.id;
+  };
+  const idBanana = await mk('banana teste editar', 'Tipo B (teste)');
+  const idAbacaxi = await mk('Abacaxi teste editar', 'Tipo B (teste)');
+  const idCebola = await mk('Cebola teste editar', 'Tipo A (teste)');
+
+  // Catálogo do modo Editar: itens, tipos e unidades; ordem alfabética ignorando caixa
+  const cat = (await call('GET', '/api/purchases/catalogo', caldinAdmin)).data;
+  const pos = (id) => cat.items.findIndex((i) => i.id === id);
+  assert.ok(pos(idAbacaxi) > -1 && pos(idAbacaxi) < pos(idBanana) && pos(idBanana) < pos(idCebola), 'catálogo em ordem alfabética');
+  assert.ok(cat.groups.includes('Tipo A (teste)') && cat.groups.includes('Tipo B (teste)'), 'catálogo traz os tipos do cadastro');
+  assert.ok(cat.units.includes('unidade'), 'catálogo traz as unidades');
+
+  // Quem não pode dar baixa nas compras não edita a lista (Lia não tem canBuy;
+  // o token da Ana já foi invalidado por um teste anterior de troca de senha)
+  assert.equal((await call('POST', '/api/purchases/incluir', liaToken, { itemId: idBanana })).status, 403);
+  assert.equal((await call('PUT', `/api/purchases/item/${idBanana}/grupo`, liaToken, { group: 'X' })).status, 403);
+  assert.equal((await call('POST', '/api/purchases/item', liaToken, { name: 'x' })).status, 403);
+
+  // Incluir item existente: entra na lista de hoje já confirmado, com quantidade
+  const inc = await call('POST', '/api/purchases/incluir', caldinAdmin, { itemId: idBanana, qty: '3 pacotes' });
+  assert.equal(inc.status, 201, JSON.stringify(inc.data));
+  let lista = (await call('GET', '/api/purchases', caldinAdmin)).data.purchases;
+  const pBanana = lista.find((p) => p.itemId === idBanana);
+  assert.ok(pBanana, 'item incluído aparece na lista');
+  assert.equal(pBanana.qty, '3 pacotes');
+  assert.equal(pBanana.group, 'Tipo B (teste)');
+
+  // Criar item novo pelo modo Editar: cadastra e já inclui na lista
+  const novo = await call('POST', '/api/purchases/item', caldinAdmin, {
+    name: 'Detergente teste editar', unit: 'unidade', group: 'Limpeza (teste)', qty: '2',
+  });
+  assert.equal(novo.status, 201, JSON.stringify(novo.data));
+  const criado = (await call('GET', '/api/admin/items', caldinAdmin)).data.items.find((i) => i.id === novo.data.id);
+  assert.ok(criado, 'item novo existe no cadastro');
+  assert.equal(criado.group, 'Limpeza (teste)');
+  lista = (await call('GET', '/api/purchases', caldinAdmin)).data.purchases;
+  assert.ok(lista.some((p) => p.itemId === novo.data.id), 'item novo já entra na lista');
+
+  // Trocar o tipo: persiste no cadastro do item e reflete na lista
+  assert.equal((await call('PUT', `/api/purchases/item/${idBanana}/grupo`, caldinAdmin, { group: 'Tipo A (teste)' })).status, 200);
+  const depois = (await call('GET', '/api/admin/items', caldinAdmin)).data.items.find((i) => i.id === idBanana);
+  assert.equal(depois.group, 'Tipo A (teste)', 'tipo novo fica salvo no cadastro');
+  lista = (await call('GET', '/api/purchases', caldinAdmin)).data.purchases;
+  assert.equal(lista.find((p) => p.itemId === idBanana).group, 'Tipo A (teste)');
+
+  // Excluir da lista: sai sem ir para "Já comprado" e o cadastro continua existindo
+  const checkId = lista.find((p) => p.itemId === idBanana).checkId;
+  assert.equal((await call('DELETE', `/api/purchases/${checkId}`, caldinAdmin)).status, 200);
+  lista = (await call('GET', '/api/purchases', caldinAdmin)).data.purchases;
+  assert.ok(!lista.some((p) => p.itemId === idBanana), 'excluído some da lista');
+  const comprados = (await call('GET', '/api/purchases/bought', caldinAdmin)).data.bought;
+  assert.ok(!comprados.some((p) => p.itemId === idBanana), 'excluído NÃO vai para Já comprado');
+  assert.ok((await call('GET', '/api/admin/items', caldinAdmin)).data.items.some((i) => i.id === idBanana), 'cadastro do item continua existindo');
+
+  // Comprar de verdade continua indo para "Já comprado"
+  await call('POST', '/api/purchases/incluir', caldinAdmin, { itemId: idCebola });
+  const pCebola = (await call('GET', '/api/purchases', caldinAdmin)).data.purchases.find((p) => p.itemId === idCebola);
+  assert.ok(pCebola);
+  assert.equal((await call('POST', `/api/purchases/${pCebola.checkId}`, caldinAdmin, { bought: true })).status, 200);
+  const comprados2 = (await call('GET', '/api/purchases/bought', caldinAdmin)).data.bought;
+  assert.ok(comprados2.some((p) => p.itemId === idCebola), 'comprado aparece em Já comprado');
+});
+
+test('fechamento do dia: app servido traz o "+ Detalhes" começando recolhido', async () => {
+  const res = await fetch(`${base}/app.js`);
+  assert.equal(res.status, 200);
+  const js = await res.text();
+  assert.ok(js.includes('fechDetalhesToggle'), 'tela de fechamento tem o botão de detalhes');
+  assert.ok(js.includes("'+ Detalhes'"), 'rótulo "+ Detalhes" presente');
+  assert.ok(js.includes('fechDetalhes: false'), 'detalhes começam recolhidos');
+});
+
 test('frequência: diário sempre, semanal só nos dias marcados, mensal só no dia do mês', async () => {
   const hoje = todayISO();
   const dowIdx = (new Date(`${hoje}T12:00:00`).getDay() + 6) % 7; // 0 = Seg

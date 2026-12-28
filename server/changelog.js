@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.71.0',
+    date: '2026-12-27',
+    time: '22:35',
+    changes: [
+      'Lista de compras ganhou o botão “✏️ Editar” (pedido do Elvis em 27/12/2026): antes o item só tinha os botões “tem” e “comprar”. No modo Editar, quem cuida das compras (quem pode dar baixa) separa a lista por TIPO, exclui itens e inclui itens novos. Os itens aparecem agrupados pelo tipo do cadastro (group_name; quem está sem tipo fica em “Sem tipo”), com uma caixa de seleção para trocar o tipo de cada item — a troca salva no cadastro do item e vale para a lista, o checklist e a tela Itens.',
+      'Excluir no modo Editar tira o item da lista de compras SEM marcar como comprado (não vai para “Já comprado”) e sem apagar o item do cadastro — é o mesmo descarte que já existia no ✕ da lista. Incluir tem busca no catálogo de itens da empresa (itens que já estão na lista não se repetem), com quantidade e observação opcionais, e o item entra na lista de hoje já confirmado; se o item não existir, o botão “Criar item novo” cadastra na hora (nome, unidade e tipo) e já inclui na lista.',
+      'Ordem alfabética em tudo (pedido do Elvis): tipos e itens de A a Z no modo Editar, categorias e itens de A a Z nas seções “Comprar no mercado”/“Pedir para entregar” e também no texto do “Enviar WhatsApp” — sempre ignorando acento e caixa (“Água” antes de “banana”). Por dentro: endpoints novos na área de compras (GET /api/purchases/catalogo, POST /api/purchases/incluir, PUT /api/purchases/item/:itemId/grupo e POST /api/purchases/item), todos com a permissão de quem dá baixa nas compras e registrados na auditoria (pedido_incluido, item_tipo_alterado, item_criado).',
+      'Fechamento do dia mais leve (pedido do Elvis em 27/12/2026, com print): as pendências e os detalhes das fontes ocupavam muito espaço e empurravam as caixas de verificação para baixo. Agora o veredito do dia (ex.: “⚠ Dia em aberto”) fica sempre visível e o resto — lista de pendências, linhas de conferência do comparador e as notas de Saipos, iFood e Anota Aí — fica recolhido atrás do botão “+ Detalhes”: quem quiser ver, toca e abre (“− Detalhes”); ao trocar de dia, volta recolhido. As caixas de verificação e os botões da tela aparecem logo, sem rolar pelo textão.',
+    ],
+  },
+  {
     version: '2.70.0',
     date: '2026-12-27',
     time: '18:15',

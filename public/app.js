@@ -46,6 +46,8 @@ const ACTION_LABELS = {
   desmarcou: 'Desmarcou item',
   comprou: 'Deu baixa em compra',
   desfez_compra: 'Desfez baixa de compra',
+  pedido_incluido: 'Incluiu item na lista de compras',
+  item_tipo_alterado: 'Alterou o tipo do item',
   item_criado: 'Criou item',
   item_editado: 'Editou item',
   item_desativado: 'Desativou item',
@@ -94,6 +96,10 @@ const S = {
   sector: null,
   data: null, // checklist do dia
   purchases: null,
+  purchaseEdit: false, // lista de compras: modo Editar (separar por tipo, excluir, incluir)
+  purchaseCatalog: null, // catálogo da empresa para o modo Editar (itens, tipos, unidades)
+  purchaseQuery: '', // busca no catálogo do modo Editar
+  purchaseNew: false, // formulário de item novo aberto no modo Editar
   items: null, // admin: itens
   itemFilter: 'all',
   users: null, // admin: usuários
@@ -144,6 +150,7 @@ const S = {
   vendasDate: todayISO(), // dia aberto em Vendas e repasse (abre em hoje)
   vendas: null, // administrador: vendas do dia por canal e turno (PJ)
   fechamento: null, // administrador: fechamento do dia (Saipos + 2x iFood + Anota Aí)
+  fechDetalhes: false, // fechamento do dia: pendências e notas das fontes recolhidas atrás do "+ Detalhes"
   consumo: null, // consumo da equipe: lançamentos do período aplicado
   consumoOpcoes: null, // consumo da equipe: funcionários e produtos da empresa
   consumoTotais: null, // consumo da equipe: totais por funcionário (só administrador)
@@ -617,6 +624,12 @@ function checkListBody(items, searching) {
 
 // Busca: atualiza só a lista, para o campo não perder o foco ao digitar
 document.addEventListener('input', (e) => {
+  if (e.target.id === 'purchaseSearch') {
+    S.purchaseQuery = e.target.value;
+    const box = document.getElementById('purchaseCatalogList');
+    if (box) box.innerHTML = purchaseCatalogList();
+    return;
+  }
   if (e.target.id !== 'itemSearch') return;
   S.itemQuery = e.target.value;
   const box = document.getElementById('checkList');
@@ -669,6 +682,10 @@ function itemCard(i) {
   </article>`;
 }
 
+// Ordem alfabética A–Z ignorando acento e caixa (pt-BR): "Água" vem antes de "banana"
+const alphaCmp = (a, b) => String(a ?? '').localeCompare(String(b ?? ''), 'pt-BR', { sensitivity: 'base' });
+const byName = (list) => [...list].sort((x, y) => alphaCmp(x.name, y.name));
+
 // Categorias na ordem do WhatsApp: primeiro o que vai ao mercado, depois o que pedir para entregar
 function purchaseCategories() {
   return S.purchases?.categories || [];
@@ -679,8 +696,8 @@ function purchaseText() {
   const cats = purchaseCategories();
   const lines = [`*Pedido de compras - ${fmtDate(todayISO())}*`, ''];
   const block = (via, title) => {
-    const groupsOfVia = cats.filter((c) => c.via === via);
-    const rowsOf = groupsOfVia.map((c) => [c, list.filter((p) => p.category === c.key)]).filter(([, r]) => r.length);
+    const groupsOfVia = cats.filter((c) => c.via === via).sort((a, b) => alphaCmp(a.label, b.label));
+    const rowsOf = groupsOfVia.map((c) => [c, byName(list.filter((p) => p.category === c.key))]).filter(([, r]) => r.length);
     if (!rowsOf.length) return;
     lines.push(`*${title}*`);
     for (const [c, rows] of rowsOf) {
@@ -731,9 +748,14 @@ function viewPurchases() {
   const d = S.purchases;
   if (!d) return '<p class="muted pad">Carregando pedidos…</p>';
   const list = d.purchases;
+  const editBtn = S.user.canBuy
+    ? `<button class="btn small ${S.purchaseEdit ? 'primary' : ''}" data-act="purchaseEditToggle">${S.purchaseEdit ? '✓ Concluir edição' : '✏️ Editar'}</button>`
+    : '';
+  if (S.purchaseEdit && S.user.canBuy) return purchaseEditView(list, editBtn);
   return `
   <div class="row-between pad-top">
     <h2>Pedidos de compra <span class="count">${list.length}</span></h2>
+    ${editBtn}
     ${list.length ? '<button class="btn small" data-act="copyList">Copiar lista</button>' : ''}
     ${list.length && S.user.canBuy ? '<button class="btn primary small" data-act="sendOrder">📤 Enviar WhatsApp</button>' : ''}
   </div>
@@ -746,12 +768,127 @@ function viewPurchases() {
   `;
 }
 
-// Uma seção por tipo de compra (mercado ou entrega), com uma caixa por categoria
+// ---------- modo Editar da lista de compras (v2.71.0) ----------
+// Separar por tipo (group_name), excluir da lista e incluir itens — pedido do
+// Elvis: hoje o item só tinha os botões "tem" e "comprar". Grupos e itens em
+// ordem alfabética A–Z (ignorando acento e caixa).
+function purchaseEditView(list, editBtn) {
+  return `
+  <div class="row-between pad-top">
+    <h2>Editar lista de compras</h2>
+    ${editBtn}
+  </div>
+  <p class="muted">Separe por tipo, exclua o que não precisa mais e inclua itens novos. As mudanças valem na hora.</p>
+  ${purchaseIncludeBox()}
+  ${purchaseEditGroups(list)}
+  `;
+}
+
+function purchaseEditGroups(list) {
+  if (!list.length) return '<div class="card pad center">A lista está vazia. Inclua itens acima.</div>';
+  const groups = groupBy(list, (p) => String(p.group || '').trim() || 'Sem tipo')
+    .sort((a, b) => alphaCmp(a[0], b[0]));
+  return groups.map(([g, rows]) => `
+    <section class="group">
+      <h3>${esc(g)} <span>${rows.length}</span></h3>
+      ${byName(rows).map((p) => purchaseEditRow(p)).join('')}
+    </section>`).join('');
+}
+
+function purchaseEditRow(p) {
+  const groups = [...(S.purchaseCatalog?.groups || [])];
+  if (p.group && !groups.includes(p.group)) groups.push(p.group);
+  groups.sort(alphaCmp);
+  return `
+  <article class="item compact purchase-edit-row">
+    <div class="name">${esc(p.name)}${p.qty ? ` <span class="min-chip">${esc(p.qty)}</span>` : ''}</div>
+    <div class="edit-controls">
+      <label class="edit-label">Tipo
+        <select data-group-for="${p.itemId}" aria-label="Tipo de ${esc(p.name)}">
+          <option value="" ${!p.group ? 'selected' : ''}>Sem tipo</option>
+          ${groups.map((g) => `<option value="${esc(g)}" ${g === p.group ? 'selected' : ''}>${esc(g)}</option>`).join('')}
+        </select>
+      </label>
+      <button class="btn danger small" data-act="discardPurchase" data-id="${p.checkId}" data-name="${esc(p.name)}">🗑 Excluir</button>
+    </div>
+  </article>`;
+}
+
+function purchaseIncludeBox() {
+  return `
+  <section class="group purchase-include">
+    <h3>➕ Incluir item</h3>
+    <div class="form">
+      <input id="purchaseSearch" type="search" placeholder="Buscar no catálogo (ex.: arroz)" value="${esc(S.purchaseQuery)}" aria-label="Buscar item no catálogo" autocomplete="off">
+    </div>
+    <div id="purchaseCatalogList">${purchaseCatalogList()}</div>
+    ${S.purchaseNew ? purchaseNewForm() : '<button class="btn small purchase-new-btn" data-act="purchaseNewToggle">+ Criar item novo</button>'}
+  </section>`;
+}
+
+// Itens do catálogo que ainda NÃO estão na lista, filtrados pela busca, A–Z.
+function purchaseCatalogList() {
+  const cat = S.purchaseCatalog;
+  if (!cat) return '<p class="muted">Carregando catálogo…</p>';
+  const q = normText(S.purchaseQuery || '');
+  const onList = new Set((S.purchases?.purchases || []).map((p) => p.itemId));
+  let rows = cat.items.filter((i) => !onList.has(i.id));
+  if (q) rows = rows.filter((i) => normText(i.name).includes(q));
+  rows = byName(rows).slice(0, 30);
+  if (!rows.length) {
+    return `<p class="muted">${q
+      ? `Nenhum item fora da lista encontrado para “${esc(S.purchaseQuery)}”. Se for item novo, toque em “Criar item novo”.`
+      : 'Todos os itens do catálogo já estão na lista.'}</p>`;
+  }
+  return rows.map((i) => `
+    <article class="item compact purchase-cat-row" data-item="${i.id}">
+      <div class="name">${esc(i.name)} <span class="min">${esc(i.unit)}</span>${i.group ? ` <span class="tag">${esc(i.group)}</span>` : ''}</div>
+      <div class="edit-controls">
+        <input class="cat-qty" placeholder="Qtd (ex.: 2 pacotes)" aria-label="Quantidade" maxlength="80">
+        <input class="cat-note" placeholder="Observação" aria-label="Observação" maxlength="300">
+        <button class="btn ok small" data-act="purchaseInclude" data-id="${i.id}">Incluir</button>
+      </div>
+    </article>`).join('');
+}
+
+function purchaseNewForm() {
+  const cat = S.purchaseCatalog;
+  const units = cat?.units?.length ? cat.units : ['unidade'];
+  const groups = cat?.groups || [];
+  return `
+  <form id="purchaseNewForm" class="form card pad">
+    <b>Novo item</b>
+    <label>Nome
+      <input name="name" required maxlength="150" placeholder="Ex.: Papel toalha" value="${esc(S.purchaseQuery || '')}">
+    </label>
+    <label>Unidade
+      <select name="unit">${units.map((u) => `<option value="${esc(u)}" ${u === 'unidade' ? 'selected' : ''}>${esc(u)}</option>`).join('')}</select>
+    </label>
+    <label>Tipo
+      <input name="group" list="purchaseGroups" maxlength="100" placeholder="Ex.: Limpeza (escolha ou digite um novo)">
+      <datalist id="purchaseGroups">${groups.map((g) => `<option value="${esc(g)}">`).join('')}</datalist>
+    </label>
+    <label>Quantidade (opcional)
+      <input name="qty" maxlength="80" placeholder="Ex.: 2 pacotes">
+    </label>
+    <label>Observação (opcional)
+      <input name="note" maxlength="300">
+    </label>
+    <div class="actions">
+      <button type="button" class="btn" data-act="purchaseNewToggle">Cancelar</button>
+      <button type="submit" class="btn primary">Criar e incluir</button>
+    </div>
+  </form>`;
+}
+
+// Uma seção por tipo de compra (mercado ou entrega), com uma caixa por categoria.
+// Categorias e itens em ordem alfabética (v2.71.0).
 function purchaseSection(via, title) {
   const list = S.purchases?.purchases || [];
   const groups = purchaseCategories()
     .filter((c) => c.via === via)
-    .map((c) => [c, list.filter((p) => p.category === c.key)])
+    .sort((a, b) => alphaCmp(a.label, b.label))
+    .map((c) => [c, byName(list.filter((p) => p.category === c.key))])
     .filter(([, rows]) => rows.length);
   if (!groups.length) return '';
   return `<h2 class="pad-top">${title}</h2>` + groups.map(([c, rows]) => `
@@ -1113,7 +1250,7 @@ const HOWTO = {
   hoje: 'Esta é a sua tela inicial. Aqui aparece o que é seu para hoje, com as tarefas do dia primeiro. Toque no círculo ao lado da tarefa quando ela estiver feita. Pendências de dias anteriores ficam no bloco “Atrasadas”. Os recados do dia aparecem destacados no topo.',
   checklist: 'Escolha o setor no topo. Para cada item, toque em ✓ Tem se ele estiver no lugar, ou em 🛒 Comprar se precisa repor (escreva a quantidade). Para achar um produto rápido, use a busca. Quando terminar, toque em “Revisar e confirmar solicitação” para enviar o pedido de compras.',
   questionarios: 'Questionários (dentro da aba Registros, na subaba 📝 Questionários): crie um questionário (ex.: cadastro de funcionário ou freelancer), copie o link e envie. A pessoa responde pelo celular, sem login. As respostas aparecem em “Ver respostas”, só para a administração.',
-  purchases: 'Lista do que precisa ser comprado, separada em “Comprar no mercado” e “Pedir para entregar”. Toque no item para ver quem pediu e quando. Quem compra toca em OK depois de comprar: o item sai da lista e aparece em “Já comprado”, onde dá para desfazer. O botão “Enviar WhatsApp” manda a lista já organizada por categoria.',
+  purchases: 'Lista do que precisa ser comprado, separada em “Comprar no mercado” e “Pedir para entregar”, com categorias e itens em ordem alfabética. Toque no item para ver quem pediu e quando. Quem compra toca em OK depois de comprar: o item sai da lista e aparece em “Já comprado”, onde dá para desfazer. O botão “Enviar WhatsApp” manda a lista já organizada por categoria, também em ordem alfabética. Quem cuida das compras pode tocar em “✏️ Editar” para organizar a lista: os itens aparecem separados por tipo e em ordem alfabética; dá para trocar o tipo de cada item (a troca vale no cadastro do item), excluir da lista o que não precisa mais — sem marcar como comprado e sem apagar o item do cadastro — e incluir itens novos, buscando no catálogo da empresa ou criando um item que ainda não existe (nome, unidade e tipo), que já entra na lista na hora.',
   painel: 'Acompanhe as tarefas da equipe e os alertas. “Nova tarefa” cria uma tarefa para uma pessoa ou um setor. “Recados do dia” são avisos que aparecem para a equipe nos dias que você escolher. Para o administrador, Energia e água fica aqui dentro, na subaba ⚡ Energia e água: monitoramento mensal de consumo e custo, só para administradores — lance a fatura do mês, confira variação e gráfico, e guarde fatura/comprovante de cada mês. Supervisor e funcionário não veem essa subaba nem os valores.',
   items: 'Cadastre os produtos que aparecem no checklist, separados por setor. “Novo item” inclui um produto. Para tirar um item da lista sem apagar o histórico, desmarque “ativo”.',
   reports: 'Escolha o período (de / até) e toque em “Gerar relatório”. Em Tarefas, use o filtro Feitas ou Pendentes. Dá para compartilhar ou imprimir o relatório.',
@@ -1121,7 +1258,7 @@ const HOWTO = {
   presenca: 'Marque quem veio: ✓ Presente, ✕ Ausente ou ⚠ Faltou (quando a pessoa tinha combinado de vir e não veio). Na falta, pode escrever o motivo.',
   users: 'Cadastre as pessoas e escolha o cargo. Funcionário faz o checklist. Supervisor e administrador podem gerenciar, conforme as permissões marcadas. No botão Mensagem de acesso de cada usuário, você copia ou manda no WhatsApp a mensagem pronta de como a pessoa entra no sistema (sem a senha dela). No botão Redefinir senha, o administrador logado define uma senha provisória para qualquer pessoa da empresa, sem precisar da senha antiga dela nem da própria; a pessoa cria a senha dela no próximo acesso.',
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa. Dentro de Registros também ficam Presença, o Livro de Ocorrências e os Questionários: cadastre o freelancer e peça para ele preencher o questionário pelo link, sem login, e veja as respostas na subaba 📝 Questionários.',
-  fechamentocaixa: 'Fechamento de caixa do dia, em item próprio do menu (o mesmo Fechamento do dia que também aparece como atalho dentro do Financeiro PJ). Os recepcionistas fecham o caixa pelo Saipos, que é a referência oficial: o comparador bate o Saipos contra o Anota Aí e as duas contas iFood, sempre com Caldin e Ôyakisoba separadas, e nomeia a pendência quando algo não bate. O Anota Aí nunca soma no total (o robô copia as vendas dele para o Saipos). No fim, marque as caixas de verificação de cada loja — dinheiro conferido, maquininha, iFood, Anota Aí/robô e pagamentos identificados — ou registre a justificativa: o dia só aparece como fechado com tudo marcado ou justificado. Só administradores veem esta tela.',
+  fechamentocaixa: 'Fechamento de caixa do dia, em item próprio do menu (o mesmo Fechamento do dia que também aparece como atalho dentro do Financeiro PJ). Os recepcionistas fecham o caixa pelo Saipos, que é a referência oficial: o comparador bate o Saipos contra o Anota Aí e as duas contas iFood, sempre com Caldin e Ôyakisoba separadas, e nomeia a pendência quando algo não bate. O Anota Aí nunca soma no total (o robô copia as vendas dele para o Saipos). O veredito do dia fica sempre visível no topo; a lista de pendências e os detalhes de cada fonte (formas de pagamento, diferenças, componentes do líquido) ficam recolhidos atrás do botão “+ Detalhes” — toque nele para ver tudo, e em “− Detalhes” para recolher; ao trocar de dia, os detalhes voltam recolhidos, para as caixas de verificação aparecerem logo. No fim, marque as caixas de verificação de cada loja — dinheiro conferido, maquininha, iFood, Anota Aí/robô e pagamentos identificados — ou registre a justificativa: o dia só aparece como fechado com tudo marcado ou justificado. Só administradores veem esta tela.',
   metas: 'Mini Metas do dia (dentro do Financeiro, só na Pessoa Jurídica): a aba de fundo preto que mostra, em destaque, quanto FALTA para bater a meta do dia — pedidos e vendas brutas — com os números do fechamento do Saipos, que é a referência. Embaixo aparece quanto passou fora do iFood (total do Saipos menos a parte do iFood; o Anota Aí já está dentro do Saipos pelo robô e nunca soma de novo) e o gasto com entregas do dia (o do fechamento iFood mais o gasto direto lançado na tela, como motoboy próprio). A tela mostra também o MIX de canais: quantos % das vendas vieram do iFood e quantos % dos outros canais, por valor em destaque e por pedidos embaixo, com uma barra de proporção. O mix também é meta: o iFood pode ser no máximo 65% das vendas (teto editável por dia na própria tela) — passou do teto, a tela avisa em destaque “iFood acima do teto”; dentro do teto, mostra “Mix dentro da meta 🎉”. As metas são editáveis por dia: dia sem registro usa o padrão de 90 pedidos, R$ 6.000,00 de vendas brutas e teto do iFood de 65%. A tela se atualiza sozinha a cada minuto enquanto está aberta e mostra a hora da última atualização; sem fechamento lançado no dia, ela mostra a pendência nomeada em vez de número inventado. Só administradores veem esta aba.',
   consumoequipe: 'Aqui a equipe lança, na hora, o que cada funcionário pegou para consumo (uma bebida da geladeira, um caldo da janta...). É rapidinho: escolha quem consumiu (o seu nome já vem escolhido), digite o começo do nome do produto e toque na sugestão, informe a quantidade e toque em “Lançar consumo”. Só entra a quantidade — nenhum valor. Errou? Toque na lixeira do lançamento na lista (só quem lançou ou um administrador consegue excluir) e lance de novo. Embaixo aparecem os lançamentos do período. Só administradores veem o bloco “Totais por funcionário”, com a soma das quantidades por produto e o total de cada pessoa no período — é a conta que o Elvis confere no pagamento dos freelancers. Feito o pagamento, o administrador toca em “💰 Dar baixa (pagamento feito)”: tudo que está em aberto (de qualquer data) é encerrado de uma vez, as listas e os totais voltam a zero — senão o funcionário fica sempre devendo o que já pagou — e a baixa fica guardada no “Histórico de baixas”, com os totais por funcionário daquele momento e os lançamentos dela, para consultar quando precisar. Lançamento já baixado não aparece mais nas listas atuais nem pode ser excluído.',
   financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe a data início e a data fim (hoje já vem nas duas) e toca em Filtrar: vê tudo que foi comprado no período só da aba aberta (PJ ou PF), item por item, agrupado por dia, com fornecedor, quantidade, valor, total de cada dia e total do período daquela aba, sem misturar com a outra. A linha do total da nota tem fundo laranja e selo “total da nota”, para não confundir com as linhas dos itens; os cabeçalhos e cartões de total do Financeiro seguem o mesmo padrão laranja. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia. No botão 🎯 Mini Metas, também só na Pessoa Jurídica, a aba de fundo preto mostra quanto falta para bater a meta do dia (pedidos e vendas brutas), quanto passou fora do iFood e o gasto com entregas, atualizando sozinha a cada minuto.',
@@ -1695,6 +1832,31 @@ const ACT = {
     render();
   },
 
+  // Modo Editar da lista de compras (v2.71.0): liga/desliga e carrega o catálogo
+  purchaseEditToggle: async () => {
+    S.purchaseEdit = !S.purchaseEdit;
+    if (S.purchaseEdit && !S.purchaseCatalog) {
+      S.purchaseCatalog = await api('GET', '/api/purchases/catalogo');
+    }
+    render();
+  },
+
+  purchaseNewToggle: () => {
+    S.purchaseNew = !S.purchaseNew;
+    render();
+  },
+
+  // Inclui um item do catálogo na lista (quantidade/observação da própria linha)
+  purchaseInclude: async (el) => {
+    const row = el.closest('[data-item]');
+    const qty = row?.querySelector('.cat-qty')?.value ?? '';
+    const note = row?.querySelector('.cat-note')?.value ?? '';
+    await api('POST', '/api/purchases/incluir', { itemId: el.dataset.id, qty, note });
+    toast('Item incluído na lista');
+    await loadTab();
+    render();
+  },
+
   copyList: async () => {
     const text = purchaseText();
     try {
@@ -1969,6 +2131,13 @@ document.addEventListener('change', async (e) => {
       await api('PUT', '/api/checks', { itemId: id, date: S.date, status: 'comprar', qty, note });
       await loadTab();
       render();
+    } else if (el.dataset.groupFor) {
+      // Modo Editar da lista de compras: trocar o tipo (group_name) do item
+      await api('PUT', `/api/purchases/item/${el.dataset.groupFor}/grupo`, { group: el.value });
+      toast('Tipo atualizado');
+      S.purchaseCatalog = await api('GET', '/api/purchases/catalogo');
+      await loadTab();
+      render();
     }
   } catch (err) {
     toast(err.message, 'error');
@@ -2070,6 +2239,24 @@ document.addEventListener('submit', async (e) => {
       const data = await api('POST', '/api/me/email', { email: fd.get('email') || '', current: fd.get('current') });
       S.user.email = data.email;
       toast(data.email ? 'E-mail de recuperação salvo' : 'E-mail de recuperação removido');
+      render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  } else if (form.id === 'purchaseNewForm') {
+    // Modo Editar da lista de compras: cria o item no cadastro e já inclui na lista
+    e.preventDefault();
+    const fd = new FormData(form);
+    try {
+      await api('POST', '/api/purchases/item', {
+        name: fd.get('name'), unit: fd.get('unit'), group: fd.get('group'),
+        qty: fd.get('qty'), note: fd.get('note'),
+      });
+      S.purchaseNew = false;
+      S.purchaseQuery = '';
+      S.purchaseCatalog = await api('GET', '/api/purchases/catalogo');
+      toast('Item criado e incluído na lista');
+      await loadTab();
       render();
     } catch (err) {
       toast(err.message, 'error');
@@ -5466,7 +5653,7 @@ function fechRowSaipos(c) {
     <div class="name">Saipos ${esc(c.loja || c.unidade || '')} <span class="tag">${esc(c.statusCaixaRotulo)}</span></div>
     <div class="btns fin-btns"><span class="fin-valor">${fechMoneyOr(c.total)}</span>
       <button class="btn icon-btn square-btn" data-act="fechEditCaixa" data-id="${c.id}" title="Editar fechamento de caixa" aria-label="Editar fechamento de caixa">✎</button></div>
-    <div class="who fin-meta">${c.formas.length ? c.formas.map((f) => `${esc(f.forma)} ${finMoney(f.valor)}`).join(' · ') : 'formas de pagamento pendentes'} · ${dif} · maquininha: ${esc(c.statusMaquininhaRotulo)}</div>
+    ${S.fechDetalhes ? `<div class="who fin-meta">${c.formas.length ? c.formas.map((f) => `${esc(f.forma)} ${finMoney(f.valor)}`).join(' · ') : 'formas de pagamento pendentes'} · ${dif} · maquininha: ${esc(c.statusMaquininhaRotulo)}</div>` : ''}
   </article>`;
 }
 
@@ -5476,7 +5663,7 @@ function fechRowIfood(f) {
     <div class="name">${esc(f.contaRotulo)} <span class="tag">${esc(f.statusLeituraRotulo)}</span></div>
     <div class="btns fin-btns"><span class="fin-valor">${fechMoneyOr(f.liquido)}</span>
       <button class="btn icon-btn square-btn" data-act="fechEditIfood" data-id="${f.id}" title="Editar fechamento iFood" aria-label="Editar fechamento iFood">✎</button></div>
-    <div class="who fin-meta">${f.pedidos != null ? `${f.pedidos} pedido(s) · ` : 'pedidos pendentes · '}bruto ${fechMoneyOr(f.bruto)} · desconto da loja ${fechMoneyOr(f.descontoLoja)} · desconto do iFood ${fechMoneyOr(f.descontoIfood)} (não sai do líquido) · bônus ${fechMoneyOr(f.bonus)} · entrega ${fechMoneyOr(f.entrega)} (do iFood, fora da conta) · taxas ${fechMoneyOr(f.taxas)} · promoções da loja ${fechMoneyOr(f.promocoesLoja)} · serviços ${fechMoneyOr(f.servicos)} · ajustes ${fechMoneyOr(f.ajustes)} · iFood Pago ${fechMoneyOr(f.descontoIfoodPago)} · líquido do dia ${fechMoneyOr(f.liquido)}${f.componentesFaltantes && f.componentesFaltantes.length ? ` · falta: ${esc(f.componentesFaltantes.join(', '))}` : ''}</div>
+    ${S.fechDetalhes ? `<div class="who fin-meta">${f.pedidos != null ? `${f.pedidos} pedido(s) · ` : 'pedidos pendentes · '}bruto ${fechMoneyOr(f.bruto)} · desconto da loja ${fechMoneyOr(f.descontoLoja)} · desconto do iFood ${fechMoneyOr(f.descontoIfood)} (não sai do líquido) · bônus ${fechMoneyOr(f.bonus)} · entrega ${fechMoneyOr(f.entrega)} (do iFood, fora da conta) · taxas ${fechMoneyOr(f.taxas)} · promoções da loja ${fechMoneyOr(f.promocoesLoja)} · serviços ${fechMoneyOr(f.servicos)} · ajustes ${fechMoneyOr(f.ajustes)} · iFood Pago ${fechMoneyOr(f.descontoIfoodPago)} · líquido do dia ${fechMoneyOr(f.liquido)}${f.componentesFaltantes && f.componentesFaltantes.length ? ` · falta: ${esc(f.componentesFaltantes.join(', '))}` : ''}</div>` : ''}
   </article>`;
 }
 
@@ -5492,7 +5679,7 @@ function fechRowAnota(a) {
     <div class="name">Anota Aí ${esc(a.loja || a.unidade || '')} <span class="tag">${esc(a.statusLeituraRotulo)}</span></div>
     <div class="btns fin-btns"><span class="fin-valor">${fechMoneyOr(a.total)}</span>
       <button class="btn icon-btn square-btn" data-act="fechEditAnota" data-id="${a.id}" title="Editar Anota Aí" aria-label="Editar Anota Aí">✎</button></div>
-    <div class="who fin-meta">${a.pedidos != null ? `${a.pedidos} pedido(s) de origem · ` : ''}${a.formas.length ? a.formas.map((f) => `${esc(f.forma)} ${finMoney(f.valor)}`).join(' · ') + ' · ' : ''}${robo} · ${balcao} · nunca soma no consolidado (robô copia para o Saipos)</div>
+    ${S.fechDetalhes ? `<div class="who fin-meta">${a.pedidos != null ? `${a.pedidos} pedido(s) de origem · ` : ''}${a.formas.length ? a.formas.map((f) => `${esc(f.forma)} ${finMoney(f.valor)}`).join(' · ') + ' · ' : ''}${robo} · ${balcao} · nunca soma no consolidado (robô copia para o Saipos)</div>` : ''}
   </article>`;
 }
 
@@ -5513,13 +5700,15 @@ function fechComparadorHtml(d) {
     const anotaLinha = !a.aplicavel
       ? `<div class="who fin-meta">Anota Aí: não se aplica a esta loja (canal só da Caldin)</div>`
       : `<div class="who fin-meta">Anota Aí (origem, nunca soma): ${fechMoneyOr(a.total)} · robô: ${a.diferencaRobo == null ? 'cópia a conferir' : a.diferencaRobo === 0 ? 'copiou tudo, diferença R$ 0,00' : `não copiou ${finMoney(a.diferencaRobo)}`} · ${esc(FECH_FONTE_STATUS[a.status] || a.status)}</div>`;
+    // Linhas de conferência são detalhe: só aparecem com o "+ Detalhes" aberto
+    const detalhes = S.fechDetalhes ? `
+    <div class="who fin-meta">Saipos (referência): ${s.registros ? `${s.registros} fechamento(s) · ` : 'sem fechamento lançado · '}${difFormas} · ${difDin} · ${esc(FECH_FONTE_STATUS[s.status] || s.status)}</div>
+    ${anotaLinha}
+    <div class="who fin-meta">${esc(f.contaRotulo)}: ${f.pedidos != null ? `${f.pedidos} pedido(s) · ` : 'pedidos pendentes · '}bruto ${fechMoneyOr(f.bruto)} · nosso líquido ${fechMoneyOr(f.liquido)} · retenção do iFood (bruto − líquido) ${fechMoneyOr(f.retencao)} · ${esc(FECH_FONTE_STATUS[f.status] || f.status)}</div>` : '';
     return `
   <article class="item compact list-row fin-row">
     <div class="name">${esc(c.lojaRotulo)} <span class="tag">${c.veredito === 'batido' ? '✓ comparador batido' : '⚠ comparador com pendências'}</span></div>
-    <div class="btns fin-btns"><span class="fin-valor">${fechMoneyOr(s.total)}</span></div>
-    <div class="who fin-meta">Saipos (referência): ${s.registros ? `${s.registros} fechamento(s) · ` : 'sem fechamento lançado · '}${difFormas} · ${difDin} · ${esc(FECH_FONTE_STATUS[s.status] || s.status)}</div>
-    ${anotaLinha}
-    <div class="who fin-meta">${esc(f.contaRotulo)}: ${f.pedidos != null ? `${f.pedidos} pedido(s) · ` : 'pedidos pendentes · '}bruto ${fechMoneyOr(f.bruto)} · nosso líquido ${fechMoneyOr(f.liquido)} · retenção do iFood (bruto − líquido) ${fechMoneyOr(f.retencao)} · ${esc(FECH_FONTE_STATUS[f.status] || f.status)}</div>
+    <div class="btns fin-btns"><span class="fin-valor">${fechMoneyOr(s.total)}</span></div>${detalhes}
   </article>`;
   };
   return `
@@ -5581,7 +5770,10 @@ function viewFechamentoDia() {
   <p class="muted fin-filtro-nota">Quatro fontes separadas, sem somar duplicado: caixa do Saipos (norte do faturamento), iFood Caldin, iFood Ôyakisoba e balcão do Anota Aí. Relatório diário da rotina: <b>23h20</b>. Contrato iFood full service: a entrega é por conta do iFood e não entra no nosso líquido.</p>
   <div class="card pad ${d.veredito === 'fechado' ? '' : 'fin-alerta'}">
     <div class="name">${d.veredito === 'fechado' ? '✓' : '⚠'} ${esc(d.vereditoRotulo)}</div>
-    ${d.pendencias.length ? `<div class="min">${d.pendencias.map((p) => `• ${esc(p)}`).join('<br>')}</div>` : '<div class="min">Nenhuma pendência neste dia.</div>'}
+    <button class="btn small fech-detalhes-btn" data-act="fechDetalhesToggle" aria-expanded="${S.fechDetalhes}">${S.fechDetalhes ? '− Detalhes' : '+ Detalhes'}</button>
+    ${d.pendencias.length
+      ? (S.fechDetalhes ? `<div class="min">${d.pendencias.map((p) => `• ${esc(p)}`).join('<br>')}</div>` : '')
+      : '<div class="min">Nenhuma pendência neste dia.</div>'}
   </div>
   <div class="fin-totais">
     ${finTotal('Faturamento do dia (Saipos)', d.faturamentoSaipos == null ? 0 : d.faturamentoSaipos, 'norte do faturamento diário').replace(finMoney(d.faturamentoSaipos == null ? 0 : d.faturamentoSaipos), fechMoneyOr(d.faturamentoSaipos))}
@@ -6574,6 +6766,7 @@ Object.assign(ACT, {
   fechDay: async (el) => {
     S.vendasDate = shiftDate(S.vendasDate, Number(el.dataset.delta) || 0);
     S.fechamento = null;
+    S.fechDetalhes = false; // ao trocar de dia, os detalhes voltam recolhidos
     render();
     await fechLoad();
     render();
@@ -6581,8 +6774,14 @@ Object.assign(ACT, {
   fechToday: async () => {
     S.vendasDate = todayISO();
     S.fechamento = null;
+    S.fechDetalhes = false;
     render();
     await fechLoad();
+    render();
+  },
+  // "+ Detalhes" do fechamento do dia: mostra/esconde pendências e notas das fontes
+  fechDetalhesToggle: () => {
+    S.fechDetalhes = !S.fechDetalhes;
     render();
   },
   fechCheck: async (el) => {
