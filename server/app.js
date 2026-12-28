@@ -35,6 +35,7 @@ const { registerFechamentoDiaRoutes } = require('./fechamento-dia');
 const { registerConsumoEquipeRoutes } = require('./consumo-equipe');
 const { registerEmbalagemRoutes } = require('./embalagem');
 const { createMailer } = require('./mailer');
+const { createWhatsAppSender } = require('./whatsapp');
 const { registerSenhaRoutes, cleanEmail } = require('./senha');
 const { registerOcorrenciaRoutes } = require('./ocorrencias');
 const { registerUtilidadeRoutes } = require('./utilidades');
@@ -164,7 +165,7 @@ function visibility(user, params, alias = 'i') {
   return `(${alias}.assigned_user_id = $${pUser} OR (${alias}.assigned_user_id IS NULL AND ${alias}.sector = ANY($${pSectors}::text[])))`;
 }
 
-function createApp({ pool, mailer = createMailer() }) {
+function createApp({ pool, mailer = createMailer(), whatsapp = createWhatsAppSender() }) {
   const app = express();
   // Foto comprimida no celular pode chegar a ~400 KB em base64; o limite precisa cobrir isso
   app.set('trust proxy', 1); // o Render fica na frente do app: o endereço real vem no cabeçalho do proxy
@@ -243,8 +244,14 @@ function createApp({ pool, mailer = createMailer() }) {
   app.get('/api/companies', async (req, res) => {
     const { rows } = await pool.query('SELECT name, slug FROM companies WHERE active ORDER BY name');
     // passwordRecovery: a tela de entrada só oferece "Esqueci minha senha" com
-    // envio de e-mail configurado no servidor; sem isso, avisa honestamente
-    res.json({ companies: rows, version: APP_VERSION, passwordRecovery: !!mailer.configured });
+    // envio de e-mail configurado no servidor; sem isso, avisa honestamente.
+    // whatsappRecovery: idem para o código de recuperação por WhatsApp.
+    res.json({
+      companies: rows,
+      version: APP_VERSION,
+      passwordRecovery: !!mailer.configured,
+      whatsappRecovery: !!whatsapp.configured,
+    });
   });
 
   app.post('/api/login', async (req, res) => {
@@ -1097,13 +1104,16 @@ function createApp({ pool, mailer = createMailer() }) {
     res.json({ ok: true, username: rows[0].username, self: isSelf, mustChangePassword: !isSelf });
   });
 
-  // Estado da recuperação por e-mail para o administrador enxergar na tela
+  // Estado da recuperação de senha para o administrador enxergar na tela
   // (só diz se está ativa e por qual provedor; nunca expõe chave/senha).
+  // Os campos de e-mail ficam como sempre foram; o WhatsApp vai na chave irmã
+  // `whatsapp`, sem quebrar quem já consome os campos atuais.
   app.get('/api/admin/password-recovery', auth, requireRole('admin'), async (req, res) => {
     requireCompany(req);
     const { rows } = await pool.query(
       `SELECT count(*)::int AS total,
-              count(*) FILTER (WHERE email <> '')::int AS com_email
+              count(*) FILTER (WHERE email <> '')::int AS com_email,
+              count(*) FILTER (WHERE phone <> '')::int AS com_phone
          FROM users WHERE company_id = $1 AND active AND role IN ('admin','supervisor','user')`,
       [req.user.companyId]
     );
@@ -1112,6 +1122,11 @@ function createApp({ pool, mailer = createMailer() }) {
       provider: mailer.configured ? (mailer.kind || 'email') : null,
       users: rows[0].total,
       usersWithEmail: rows[0].com_email,
+      whatsapp: {
+        configured: !!whatsapp.configured,
+        provider: whatsapp.configured ? (whatsapp.kind || 'whatsapp') : null,
+        usersWithPhone: rows[0].com_phone,
+      },
     });
   });
 
@@ -1276,8 +1291,8 @@ function createApp({ pool, mailer = createMailer() }) {
   // ---------- energia e água (somente administradores) ----------
   registerUtilidadeRoutes(app, { pool, auth, requireRole, requireCompany, audit });
 
-  // ---------- recuperação de senha por e-mail ("Esqueci minha senha") ----------
-  registerSenhaRoutes(app, { pool, auth, audit, mailer });
+  // ---------- recuperação de senha ("Esqueci minha senha"): e-mail e WhatsApp ----------
+  registerSenhaRoutes(app, { pool, auth, audit, mailer, whatsapp });
 
   // ---------- aba Sobre (administrador): versão e histórico de alterações ----------
   app.get('/api/about', auth, requireRole('admin'), (req, res) => {

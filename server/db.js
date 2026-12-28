@@ -684,6 +684,12 @@ CREATE TABLE IF NOT EXISTS password_resets (
 );
 CREATE INDEX IF NOT EXISTS password_resets_user ON password_resets (user_id);
 
+-- Canal do pedido de redefinição: 'email' (link de uso único) ou 'whatsapp'
+-- (código de 6 dígitos). attempts conta os códigos errados do canal WhatsApp;
+-- ao estourar o limite, o código é invalidado.
+ALTER TABLE password_resets ADD COLUMN IF NOT EXISTS channel TEXT NOT NULL DEFAULT 'email';
+ALTER TABLE password_resets ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
+
 -- Senha provisória entregue pela administração: no primeiro acesso a pessoa
 -- precisa criar a própria senha antes de usar qualquer tela do sistema.
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;

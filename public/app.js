@@ -56,6 +56,8 @@ const ACTION_LABELS = {
   senha_alterada: 'Trocou a própria senha',
   senha_recuperacao_solicitada: 'Pediu recuperação de senha por e-mail',
   senha_redefinida_email: 'Redefiniu a senha pelo e-mail',
+  senha_recuperacao_solicitada_whatsapp: 'Pediu recuperação de senha por WhatsApp',
+  senha_redefinida_whatsapp: 'Redefiniu a senha pelo WhatsApp',
   email_alterado: 'Alterou o e-mail de recuperação',
   empresa_criada: 'Criou empresa',
   empresa_ativada: 'Ativou empresa',
@@ -184,9 +186,12 @@ const S = {
   helpOpen: null, // assunto aberto na Ajuda (um por vez; fechado por padrão)
   version: null, // versão mostrada na tela de entrada
   passwordRecovery: null, // envio de e-mail configurado no servidor? (null = ainda não sabe)
+  whatsappRecovery: null, // envio por WhatsApp configurado no servidor? (null = ainda não sabe)
   authView: 'login', // login | forgot | reset (telas antes de entrar)
   resetToken: null, // token do link "redefinir senha" recebido por e-mail
   forgotSent: false, // já pediu o link nesta visita à tela de recuperação
+  forgotWaStep: 'ask', // ask | code (passos da recuperação por WhatsApp)
+  forgotWa: null, // { company, identifier } guardados entre pedir o código e digitá-lo
 };
 try {
   S.token = localStorage.getItem('cl_token');
@@ -487,29 +492,74 @@ function viewLogin() {
   </div>`;
 }
 
-// Recuperação de senha: pede usuário/e-mail e o sistema envia o link por e-mail.
-// Sem envio de e-mail configurado no servidor, avisa em vez de fingir que enviou.
+// Recuperação de senha: por e-mail (link) e/ou por WhatsApp (código de 6
+// dígitos), conforme o canal configurado no servidor. Sem nenhum canal
+// configurado, avisa honestamente em vez de fingir que enviou.
 function viewForgot() {
-  const body = S.passwordRecovery === false
-    ? `<p>A recuperação de senha por e-mail <b>ainda não está ativada</b> neste sistema.</p>
-       <p class="muted">Peça ao administrador para redefinir a sua senha. Depois de entrar, cadastre seu e-mail em <b>Minha conta</b>: quando o envio for ativado, a recuperação passa a funcionar.</p>`
+  if (S.forgotWaStep === 'code') return viewForgotWhatsCode();
+  const whatsForm = `
+      <form id="forgotWaForm" class="form">
+        ${companyField()}
+        <label>Usuário ou celular cadastrado
+          <input name="identifier" autocapitalize="off" autocomplete="username" required placeholder="ex.: admin ou (67) 99999-0000">
+        </label>
+        <button class="btn primary block" type="submit">💬 Receber código no WhatsApp</button>
+      </form>`;
+  const emailOff = S.passwordRecovery === false;
+  const whatsOn = S.whatsappRecovery === true;
+  const body = emailOff && !whatsOn
+    ? `<p>A recuperação de senha <b>ainda não está ativada</b> neste sistema (nem por e-mail, nem por WhatsApp).</p>
+       <p class="muted">Peça ao administrador para redefinir a sua senha. Depois de entrar, cadastre seu e-mail em <b>Minha conta</b> e confira se o seu celular está certo no seu cadastro: quando um dos envios for ativado no servidor, a recuperação passa a funcionar.</p>`
     : S.forgotSent
       ? `<p>Se houver uma conta com esses dados e e-mail cadastrado, enviamos um link para redefinir a senha.</p>
-         <p class="muted">Confira sua caixa de entrada e também o spam. O link vale por 30 minutos. Não chegou? Confira se o usuário está certo e tente de novo em alguns minutos.</p>`
-      : `<p class="muted">Informe a empresa e o seu usuário ou o e-mail cadastrado. Enviamos um link para você criar uma senha nova.</p>
+         <p class="muted">Confira sua caixa de entrada e também o spam. O link vale por 30 minutos. Não chegou? Confira se o usuário está certo e tente de novo em alguns minutos.</p>
+         ${whatsOn ? `<p class="muted">Prefere pelo WhatsApp? Informe a empresa e o seu usuário ou o celular cadastrado:</p>${whatsForm}` : ''}`
+      : `${emailOff
+          ? `<p class="muted">A recuperação por e-mail ainda não está ativada neste sistema.</p>`
+          : `<p class="muted">Informe a empresa e o seu usuário ou o e-mail cadastrado. Enviamos um link para você criar uma senha nova.</p>
       <form id="forgotForm" class="form">
         ${companyField()}
         <label>Usuário ou e-mail cadastrado
           <input name="identifier" autocapitalize="off" autocomplete="username" required placeholder="ex.: admin ou voce@email.com">
         </label>
         <button class="btn primary block" type="submit">Enviar e-mail de recuperação</button>
-      </form>`;
+      </form>`}
+      ${whatsOn ? `<p class="muted">Pelo WhatsApp: informe a empresa e o seu usuário ou o celular cadastrado. Enviamos um código de 6 dígitos para você criar uma senha nova.</p>${whatsForm}` : ''}`;
   return `
   <div class="login">
     <div class="card login-card">
       <img class="logo-img" src="logo.png" alt="Caldin Caldos">
       <h1>Recuperar senha</h1>
       ${body}
+      <p class="center"><button type="button" class="link-btn" data-act="backToLogin">Voltar para entrar</button></p>
+      <p class="muted center">Versão ${esc(S.version || '')}</p>
+    </div>
+  </div>`;
+}
+
+// Passo 2 da recuperação por WhatsApp: digitar o código de 6 dígitos que
+// chegou na conversa e criar a senha nova (a empresa e o identificador
+// informados no passo 1 vão guardados em S.forgotWa).
+function viewForgotWhatsCode() {
+  return `
+  <div class="login">
+    <div class="card login-card">
+      <img class="logo-img" src="logo.png" alt="Caldin Caldos">
+      <h1>Código do WhatsApp</h1>
+      <p class="muted">Se houver uma conta com os dados informados e WhatsApp cadastrado, enviamos um código de 6 dígitos. Digite o código e crie a sua senha nova. O código vale por 10 minutos e só pode ser usado uma vez.</p>
+      <form id="forgotWaCodeForm" class="form">
+        <label>Código de 6 dígitos
+          <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" required placeholder="000000">
+        </label>
+        <label>Nova senha (mín. 6)
+          <input name="new" type="password" autocomplete="new-password" minlength="6" required>
+        </label>
+        <label>Repita a nova senha
+          <input name="confirm" type="password" autocomplete="new-password" minlength="6" required>
+        </label>
+        <button class="btn primary block" type="submit">Salvar nova senha</button>
+      </form>
+      <p class="center"><button type="button" class="link-btn" data-act="forgotWaRetry">Não recebi o código</button></p>
       <p class="center"><button type="button" class="link-btn" data-act="backToLogin">Voltar para entrar</button></p>
       <p class="muted center">Versão ${esc(S.version || '')}</p>
     </div>
@@ -958,15 +1008,18 @@ function viewItems() {
 function viewUsers() {
   const list = S.users;
   if (!list) return '<p class="muted pad">Carregando usuários…</p>';
+  const emailOn = S.passwordRecovery !== false;
+  const whatsOn = S.whatsappRecovery === true;
+  const recoveryCard = !emailOn && !whatsOn
+    ? `<div class="card pad"><b>Recuperação de senha ainda não ativada no servidor.</b><div class="muted">Quem esquecer a senha não recebe link nem código por enquanto. Você, administrador logado, redefine a senha de qualquer pessoa desta empresa no botão <b>Redefinir senha</b> de cada usuário, sem precisar da senha antiga dela nem da sua. A senha que você definir é provisória: a pessoa entra com ela e o sistema obriga a criar a senha dela.</div></div>`
+    : `<div class="card pad"><b>Recuperação de senha ativada${emailOn ? ' por e-mail' : ''}${whatsOn ? ' por WhatsApp (código de 6 dígitos)' : ''}.</b><div class="muted">Quem tiver e-mail ou celular cadastrado pode usar “Esqueci minha senha” na tela de entrada. Você também pode redefinir a senha de qualquer pessoa desta empresa no botão <b>Redefinir senha</b>, sem precisar da senha antiga dela nem da sua; a senha definida é provisória e a pessoa cria a dela no próximo acesso.</div></div>`;
   return `
   <div class="row-between pad-top">
     <h2>Usuários</h2>
     <button class="btn primary small" data-act="newUser">+ Novo</button>
   </div>
   <p class="muted">Setores definem o checklist de cada pessoa. “Pode dar baixa” permite marcar pedidos como comprados.</p>
-  ${S.user.role === 'admin' ? (S.passwordRecovery === false
-    ? `<div class="card pad"><b>Recuperação por e-mail ainda não ativada no servidor.</b><div class="muted">Quem esquecer a senha não recebe link por enquanto. Você, administrador logado, redefine a senha de qualquer pessoa desta empresa no botão <b>Redefinir senha</b> de cada usuário, sem precisar da senha antiga dela nem da sua. A senha que você definir é provisória: a pessoa entra com ela e o sistema obriga a criar a senha dela.</div></div>`
-    : `<div class="card pad"><b>Recuperação por e-mail ativada.</b><div class="muted">Quem tiver e-mail cadastrado pode usar “Esqueci minha senha” na tela de entrada. Você também pode redefinir a senha de qualquer pessoa desta empresa no botão <b>Redefinir senha</b>, sem precisar da senha antiga dela nem da sua; a senha definida é provisória e a pessoa cria a dela no próximo acesso.</div></div>`) : ''}
+  ${S.user.role === 'admin' ? recoveryCard : ''}
   ${list.map((u) => `
     <div class="row ${u.active ? '' : 'off'}" data-act="editUser" data-id="${u.id}">
       <div>
@@ -989,9 +1042,11 @@ function viewUsers() {
 function accessMessage(u) {
   const first = String(u.name || '').trim().split(/\s+/)[0] || '';
   const company = S.user?.companyName || 'a empresa';
-  const forgot = S.passwordRecovery === false
-    ? 'Esqueceu a senha? A recuperação por e-mail ainda não está ativada: peça ao administrador para redefinir a sua senha. Depois de entrar, cadastre seu e-mail em Minha conta.'
-    : 'Esqueceu a senha? Na tela de entrada, toque em "Esqueci minha senha" e siga o link que chega no seu e-mail cadastrado. Se não tiver e-mail cadastrado ou o link não chegar, peça ao administrador para redefinir a sua senha. Depois de entrar, confira seu e-mail em Minha conta.';
+  const forgot = S.whatsappRecovery === true
+    ? 'Esqueceu a senha? Na tela de entrada, toque em "Esqueci minha senha" e peça o código de 6 dígitos no WhatsApp: ele chega no celular cadastrado, vale por 10 minutos e você digita o código para criar a senha nova. Se o código não chegar, peça ao administrador para redefinir a sua senha.'
+    : S.passwordRecovery === false
+      ? 'Esqueceu a senha? A recuperação automática ainda não está ativada: peça ao administrador para redefinir a sua senha. Depois de entrar, cadastre seu e-mail em Minha conta e confira seu celular no cadastro.'
+      : 'Esqueceu a senha? Na tela de entrada, toque em "Esqueci minha senha" e siga o link que chega no seu e-mail cadastrado. Se não tiver e-mail cadastrado ou o link não chegar, peça ao administrador para redefinir a sua senha. Depois de entrar, confira seu e-mail em Minha conta.';
   return [
     `Olá${first ? `, ${first}` : ''}! Segue como entrar no sistema Checklist de Compras:`,
     '',
@@ -1262,7 +1317,7 @@ const HOWTO = {
   metas: 'Mini Metas do dia (dentro do Financeiro, só na Pessoa Jurídica): a aba de fundo preto que mostra, em destaque, quanto FALTA para bater a meta do dia — pedidos e vendas brutas — com os números do fechamento do Saipos, que é a referência. Embaixo aparece quanto passou fora do iFood (total do Saipos menos a parte do iFood; o Anota Aí já está dentro do Saipos pelo robô e nunca soma de novo) e o gasto com entregas do dia (o do fechamento iFood mais o gasto direto lançado na tela, como motoboy próprio). A tela mostra também o MIX de canais: quantos % das vendas vieram do iFood e quantos % dos outros canais, por valor em destaque e por pedidos embaixo, com uma barra de proporção. O mix também é meta: o iFood pode ser no máximo 65% das vendas (teto editável por dia na própria tela) — passou do teto, a tela avisa em destaque “iFood acima do teto”; dentro do teto, mostra “Mix dentro da meta 🎉”. As metas são editáveis por dia: dia sem registro usa o padrão de 90 pedidos, R$ 6.000,00 de vendas brutas e teto do iFood de 65%. A tela se atualiza sozinha a cada minuto enquanto está aberta e mostra a hora da última atualização; sem fechamento lançado no dia, ela mostra a pendência nomeada em vez de número inventado. Só administradores veem esta aba.',
   consumoequipe: 'Aqui a equipe lança, na hora, o que cada funcionário pegou para consumo (uma bebida da geladeira, um caldo da janta...). É rapidinho: escolha quem consumiu (o seu nome já vem escolhido), digite o começo do nome do produto e toque na sugestão, informe a quantidade e toque em “Lançar consumo”. Só entra a quantidade — nenhum valor. Errou? Toque na lixeira do lançamento na lista (só quem lançou ou um administrador consegue excluir) e lance de novo. Embaixo aparecem os lançamentos do período. Só administradores veem o bloco “Totais por funcionário”, com a soma das quantidades por produto e o total de cada pessoa no período — é a conta que o Elvis confere no pagamento dos freelancers. Feito o pagamento, o administrador toca em “💰 Dar baixa (pagamento feito)”: tudo que está em aberto (de qualquer data) é encerrado de uma vez, as listas e os totais voltam a zero — senão o funcionário fica sempre devendo o que já pagou — e a baixa fica guardada no “Histórico de baixas”, com os totais por funcionário daquele momento e os lançamentos dela, para consultar quando precisar. Lançamento já baixado não aparece mais nas listas atuais nem pode ser excluído.',
   financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe a data início e a data fim (hoje já vem nas duas) e toca em Filtrar: vê tudo que foi comprado no período só da aba aberta (PJ ou PF), item por item, agrupado por dia, com fornecedor, quantidade, valor, total de cada dia e total do período daquela aba, sem misturar com a outra. A linha do total da nota tem fundo laranja e selo “total da nota”, para não confundir com as linhas dos itens; os cabeçalhos e cartões de total do Financeiro seguem o mesmo padrão laranja. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia. No botão 🎯 Mini Metas, também só na Pessoa Jurídica, a aba de fundo preto mostra quanto falta para bater a meta do dia (pedidos e vendas brutas), quanto passou fora do iFood e o gasto com entregas, atualizando sozinha a cada minuto.',
-  account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
+  account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail. Se a recuperação por WhatsApp estiver ativada no servidor, dá também para receber um código de 6 dígitos no celular cadastrado no seu usuário — quem confere e corrige o celular é a administração, na aba Usuários.',
   utilidades: 'Energia e água (dentro da aba Gestão, na subaba ⚡ Energia e água): monitoramento mensal de consumo e custo, só para administradores. Lance a fatura do mês em + Lançar energia ou + Lançar água. Na água, informe a leitura anterior e a atual do hidrômetro: o consumo em m³ é calculado automaticamente (atual − anterior) e aparece em destaque no histórico e no gráfico; leitura atual menor que a anterior é recusada para conferência, e se a fatura informar m³ direto diferente da diferença, o sistema avisa a divergência sem apagar nenhum número. Na energia, lance consumo kWh, injeção própria, injeção solar/de terceiro, saldo acumulado, fatura, Pix ao fornecedor solar e tarifa do acordo. O painel mostra o mês mais recente, custo energia + água, variação contra o mês anterior, média dos meses anteriores e gráfico mensal; subida maior que 20% acende alerta. Campo sem dado fica vazio, nunca zero inventado; estimativa é marcada. A fatura e o comprovante ficam guardados no botão Fatura/comprovante de cada mês.',
   ocorrencias: 'Livro de Ocorrências (administrador: dentro da aba Registros, na subaba Ocorrências): toda reclamação ou problema fica registrado, com fotos, para futuras reuniões. Funcionário e supervisor só relatam: preenchem o formulário, anexam foto se tiver, e enviam — depois do envio não leem o livro. Somente administradores leem as ocorrências, veem as fotos, editam, mudam o status e registram a providência tomada.',
 };
@@ -1356,7 +1411,7 @@ const HELP_SECTIONS = [
     'Na aba Usuários, o administrador cadastra as pessoas da empresa, escolhe o cargo e as permissões, e ativa ou desativa quem saiu.',
     'No botão Mensagem de acesso de cada usuário, o sistema monta a mensagem pronta de como a pessoa entra: link, empresa que ela deve selecionar, nome de usuário, passo a passo e instalação na tela de início. A senha da pessoa nunca vai na mensagem.',
     'Dá para copiar, compartilhar ou abrir direto no WhatsApp da pessoa com o texto preenchido. O sistema não dispara nada sozinho: quem envia é o administrador, tocando no botão.',
-    'Esqueceu a senha: a pessoa pede ao administrador para redefinir, ou usa o link de recuperação quando o e-mail dela estiver cadastrado em Minha conta e o envio estiver ativado.',
+    'Esqueceu a senha: a pessoa pede ao administrador para redefinir, ou usa a recuperação da tela de entrada quando um canal estiver ativado no servidor — o link que chega no e-mail cadastrado em Minha conta, ou o código de 6 dígitos que chega no WhatsApp do celular cadastrado no usuário.',
   ]],
   ['O que cada perfil vê', '', [
     'Administrador: pode tudo na empresa dele — usuários, financeiro, preços e CMV, relatórios, registros e configurações. É o único que vê o Financeiro e a aba Usuários.',
@@ -1370,7 +1425,7 @@ const HELP_SECTIONS = [
     'Somente administradores leem as ocorrências, veem as fotos, editam, mudam o status (aberta, em apuração, resolvida, arquivada) e registram a providência tomada, o responsável e o prazo.',
   ]],
   ['Minha conta: senha e e-mail', '', [
-    'Em Conta você troca a sua senha e cadastra o e-mail de recuperação: se esquecer a senha, o link para criar uma nova chega nesse e-mail, quando o envio estiver ativado.',
+    'Em Conta você troca a sua senha e cadastra o e-mail de recuperação: se esquecer a senha, o link para criar uma nova chega nesse e-mail, quando o envio estiver ativado. Com a recuperação por WhatsApp ativada no servidor, na tela de entrada também dá para pedir um código de 6 dígitos que chega no celular cadastrado no usuário.',
     'Administrador também cadastra ali o CNPJ próprio da empresa, separado do CNPJ da outra unidade.',
   ]],
 ];
@@ -2045,12 +2100,21 @@ const ACT = {
   forgotPassword: () => {
     S.authView = 'forgot';
     S.forgotSent = false;
+    S.forgotWaStep = 'ask';
+    S.forgotWa = null;
+    render();
+  },
+
+  forgotWaRetry: () => {
+    S.forgotWaStep = 'ask';
     render();
   },
 
   backToLogin: () => {
     S.authView = 'login';
     S.resetToken = null;
+    S.forgotWaStep = 'ask';
+    S.forgotWa = null;
     try { history.replaceState(null, '', location.pathname); } catch { /* segue sem limpar */ }
     render();
   },
@@ -2212,6 +2276,44 @@ document.addEventListener('submit', async (e) => {
       });
       S.forgotSent = true;
       render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  } else if (form.id === 'forgotWaForm') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    try {
+      await api('POST', '/api/forgot-whatsapp', {
+        company: fd.get('company') || '',
+        identifier: fd.get('identifier'),
+      });
+      // Guarda empresa/identificador para o passo do código (a resposta é
+      // genérica de propósito: a tela do código não confirma se a conta existe)
+      S.forgotWa = { company: fd.get('company') || '', identifier: fd.get('identifier') };
+      S.forgotWaStep = 'code';
+      render();
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+  } else if (form.id === 'forgotWaCodeForm') {
+    e.preventDefault();
+    const fd = new FormData(form);
+    if (fd.get('new') !== fd.get('confirm')) {
+      toast('As senhas não são iguais. Confira e tente de novo.', 'error');
+      return;
+    }
+    try {
+      await api('POST', '/api/reset-whatsapp', {
+        company: S.forgotWa?.company || '',
+        identifier: S.forgotWa?.identifier || '',
+        code: fd.get('code'),
+        newPassword: fd.get('new'),
+      });
+      S.forgotWa = null;
+      S.forgotWaStep = 'ask';
+      S.authView = 'login';
+      render();
+      toast('Senha nova salva. Entre com ela.');
     } catch (err) {
       toast(err.message, 'error');
     }
@@ -3025,6 +3127,7 @@ async function loadLoginCompanies() {
       S.loginCompanies = data.companies;
       S.version = data.version;
       S.passwordRecovery = data.passwordRecovery === true;
+      S.whatsappRecovery = data.whatsappRecovery === true;
       return;
     } catch {
       if (attempt < 4) await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));

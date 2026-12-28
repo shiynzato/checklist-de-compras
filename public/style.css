@@ -73,6 +73,9 @@ body {
   overflow-x: hidden;
 }
 h1, h2, h3 { margin: 0 0 .4rem; line-height: 1.25; letter-spacing: -.01em; font-weight: 700; }
+
+/* Código de 6 dígitos da recuperação por WhatsApp: números grandes e espaçados */
+#forgotWaCodeForm input[name="code"] { font-size: 1.4rem; letter-spacing: .35em; text-align: center; font-weight: 700; }
 h2 { font-size: 1.2rem; }
 h3 { font-size: .95rem; display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 h3 span { color: var(--muted); font-weight: 600; font-size: .85rem; }

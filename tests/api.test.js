@@ -10,7 +10,8 @@ const { createPool, migrate } = require('../server/db');
 const { createApp } = require('../server/app');
 const { bootstrapSuperadmin } = require('../server/index');
 const { seedCarandaCompany, seedCarandaCatalog } = require('../server/empresa-caranda');
-const { hashPassword } = require('../server/auth');
+const { hashPassword, tokenHash } = require('../server/auth');
+const { createWhatsAppSender } = require('../server/whatsapp');
 
 // PGlite = PostgreSQL de verdade compilado para WASM (sem instalar nada). Só para testes.
 let db;
@@ -19,6 +20,7 @@ let pool;
 let server;
 let base;
 const sentEmails = [];
+const sentWhats = [];
 
 async function call(method, url, token, body) {
   const headers = {};
@@ -56,6 +58,8 @@ before(async () => {
   const app = createApp({
     pool,
     mailer: { configured: true, kind: 'teste', send: async (msg) => { sentEmails.push(msg); } },
+    // WhatsApp de mentira: guarda o código que seria enviado (recuperação de senha)
+    whatsapp: { configured: true, kind: 'teste', sendCode: async (msg) => { sentWhats.push(msg); } },
   });
   server = http.createServer(app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -2587,6 +2591,137 @@ test('recuperação de senha: pedido pelo e-mail, token vencido e troca do próp
   assert.equal(changed.data.email, 'novo@exemplo.com');
   const meAfter = await call('GET', '/api/me', me);
   assert.equal(meAfter.data.user.email, 'novo@exemplo.com');
+});
+
+test('recuperação por WhatsApp: sem configuração no servidor, nada é criado nem enviado', async () => {
+  // Unidade: sem as variáveis do Render, o remetente nasce desligado; com
+  // token + ID do número, nasce ligado como whatsapp-cloud
+  assert.equal(createWhatsAppSender({}).configured, false);
+  assert.equal(createWhatsAppSender({ WHATSAPP_TOKEN: 'x' }).configured, false);
+  const on = createWhatsAppSender({ WHATSAPP_TOKEN: 'x', WHATSAPP_PHONE_NUMBER_ID: '123' });
+  assert.equal(on.configured, true);
+  assert.equal(on.kind, 'whatsapp-cloud');
+
+  // Um segundo app sem remetente injetado (o padrão lê as variáveis do
+  // ambiente, que nos testes não existem): a flag pública diz "desligado",
+  // o pedido responde o genérico e nenhum código é gravado
+  const app2 = createApp({
+    pool,
+    mailer: { configured: false, kind: 'none', send: async () => { throw new Error('off'); } },
+  });
+  const server2 = http.createServer(app2);
+  await new Promise((r) => server2.listen(0, '127.0.0.1', r));
+  const base2 = `http://127.0.0.1:${server2.address().port}`;
+  try {
+    const companies = await (await fetch(`${base2}/api/companies`)).json();
+    assert.equal(companies.whatsappRecovery, false, 'tela sabe que o WhatsApp não está configurado');
+    const { rows: antes } = await pool.query("SELECT count(*)::int AS n FROM password_resets WHERE channel = 'whatsapp'");
+    const res = await fetch(`${base2}/api/forgot-whatsapp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ company: 'caldin', identifier: 'recupera' }),
+    });
+    const data = await res.json();
+    assert.equal(res.status, 200);
+    assert.match(data.message, /Se houver uma conta/);
+    const { rows: depois } = await pool.query("SELECT count(*)::int AS n FROM password_resets WHERE channel = 'whatsapp'");
+    assert.equal(depois[0].n, antes[0].n, 'sem configuração, nenhum código é gerado');
+  } finally {
+    await new Promise((r) => server2.close(r));
+  }
+});
+
+test('recuperação por WhatsApp: código de 6 dígitos redefine a senha (uso único, tentativas e validade)', async () => {
+  const admin = (await call('POST', '/api/login', null, { company: 'caldin', username: 'maria', password: 'nova-maria1' })).data.token;
+  assert.ok(admin, 'admin entra para preparar o teste');
+
+  // Usuário novo já com celular cadastrado (com máscara; o cadastro guarda só dígitos)
+  const created = await call('POST', '/api/admin/users', admin, {
+    username: 'recuperawhats', name: 'Recupera Whats', password: 'senha123', role: 'user',
+    sectors: ['cozinha'], phone: '(67) 99988-7766',
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  const users = (await call('GET', '/api/admin/users', admin)).data.users;
+  const rw = users.find((u) => u.username === 'recuperawhats');
+  assert.ok(rw);
+
+  const companies = await call('GET', '/api/companies', null);
+  assert.equal(companies.data.whatsappRecovery, true, 'tela sabe que o WhatsApp está configurado');
+
+  // Estado para o administrador: canal ligado, provedor e contagem de celulares
+  const status = await call('GET', '/api/admin/password-recovery', admin);
+  assert.equal(status.status, 200);
+  assert.equal(status.data.whatsapp.configured, true);
+  assert.equal(status.data.whatsapp.provider, 'teste');
+  assert.ok(status.data.whatsapp.usersWithPhone >= 1);
+
+  // Conta que não existe: mesma resposta genérica e nenhum envio
+  const beforeCount = sentWhats.length;
+  const ghost = await call('POST', '/api/forgot-whatsapp', null, { company: 'caldin', identifier: 'ninguem-whats' });
+  assert.equal(ghost.status, 200);
+  assert.match(ghost.data.message, /Se houver uma conta/);
+  assert.equal(sentWhats.length, beforeCount, 'não envia para conta inexistente');
+
+  // Pedido pelo usuário: envia o código para o celular normalizado (55 + DDD + número)
+  const asked = await call('POST', '/api/forgot-whatsapp', null, { company: 'caldin', identifier: 'recuperawhats' });
+  assert.equal(asked.status, 200);
+  assert.equal(asked.data.message, ghost.data.message, 'resposta idêntica, não revela cadastro');
+  assert.equal(sentWhats.length, beforeCount + 1);
+  const sent = sentWhats[sentWhats.length - 1];
+  assert.equal(sent.to, '5567999887766');
+  assert.match(sent.code, /^\d{6}$/);
+
+  // O banco guarda só o hash do código, no canal whatsapp, sem tentativas
+  const { rows: resets } = await pool.query(
+    'SELECT token_hash, channel, attempts FROM password_resets WHERE user_id = $1 AND used_at IS NULL',
+    [rw.id]
+  );
+  assert.equal(resets.length, 1);
+  assert.equal(resets[0].channel, 'whatsapp');
+  assert.equal(resets[0].attempts, 0);
+  assert.notEqual(resets[0].token_hash, sent.code, 'código puro nunca fica no banco');
+  assert.equal(resets[0].token_hash, tokenHash(sent.code));
+
+  // Sessão aberta antes da redefinição
+  const session = (await call('POST', '/api/login', null, { company: 'caldin', username: 'recuperawhats', password: 'senha123' })).data.token;
+  assert.equal((await call('GET', '/api/me', session)).status, 200);
+
+  // Código errado: falha e soma uma tentativa, sem gastar o código
+  const wrongCode = sent.code === '000000' ? '000001' : '000000';
+  const wrong = await call('POST', '/api/reset-whatsapp', null, { company: 'caldin', identifier: 'recuperawhats', code: wrongCode, newPassword: 'novasenha7' });
+  assert.equal(wrong.status, 400);
+  assert.match(wrong.data.error, /incorreto/);
+  const { rows: afterWrong } = await pool.query(
+    'SELECT attempts FROM password_resets WHERE user_id = $1 AND used_at IS NULL',
+    [rw.id]
+  );
+  assert.equal(afterWrong[0].attempts, 1);
+
+  // Senha curta é recusada sem gastar o código
+  const short = await call('POST', '/api/reset-whatsapp', null, { company: 'caldin', identifier: 'recuperawhats', code: sent.code, newPassword: '123' });
+  assert.equal(short.status, 400);
+
+  // Código certo, com a conta localizada pelo celular (sem máscara): redefine
+  const reset = await call('POST', '/api/reset-whatsapp', null, { company: 'caldin', identifier: '67999887766', code: sent.code, newPassword: 'novasenha7' });
+  assert.equal(reset.status, 200, JSON.stringify(reset.data));
+
+  // O mesmo código não funciona de novo
+  const reuse = await call('POST', '/api/reset-whatsapp', null, { company: 'caldin', identifier: 'recuperawhats', code: sent.code, newPassword: 'outrasenha7' });
+  assert.equal(reuse.status, 400);
+
+  // Sessão antiga caiu; senha antiga não entra; a nova entra
+  assert.equal((await call('GET', '/api/me', session)).status, 401);
+  assert.equal((await call('POST', '/api/login', null, { company: 'caldin', username: 'recuperawhats', password: 'senha123' })).status, 401);
+  assert.equal((await call('POST', '/api/login', null, { company: 'caldin', username: 'recuperawhats', password: 'novasenha7' })).status, 200);
+
+  // Código vencido não redefine
+  const asked2 = await call('POST', '/api/forgot-whatsapp', null, { company: 'caldin', identifier: 'recuperawhats' });
+  assert.equal(asked2.status, 200);
+  const code2 = sentWhats[sentWhats.length - 1].code;
+  await pool.query("UPDATE password_resets SET expires_at = now() - interval '1 minute' WHERE used_at IS NULL AND channel = 'whatsapp'");
+  const expired = await call('POST', '/api/reset-whatsapp', null, { company: 'caldin', identifier: 'recuperawhats', code: code2, newPassword: 'novasenha8' });
+  assert.equal(expired.status, 400);
+  assert.match(expired.data.error, /venceu/);
 });
 
 test('admin logado redefine senha sem senha antiga: provisória, sessões fora, isolamento', async () => {

@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.72.0',
+    date: '2026-12-27',
+    time: '22:55',
+    changes: [
+      'Recuperação de senha ganhou o canal WhatsApp (pedido do Elvis em 27/12/2026): em “Esqueci minha senha”, além do link por e-mail, aparece o botão “💬 Receber código no WhatsApp” — a pessoa informa a empresa e o usuário ou o celular cadastrado, recebe um código de 6 dígitos na conversa, digita o código na tela seguinte junto com a senha nova e pronto. O código vale por 10 minutos, é de uso único e aceita no máximo 5 tentativas erradas antes de ser cancelado; ao redefinir, todas as sessões abertas da pessoa são encerradas, como já acontecia no e-mail. A resposta ao pedir o código é sempre a mesma, exista a conta ou não (não revela cadastro).',
+      'O canal ativa sozinho quando as variáveis do WhatsApp forem cadastradas no servidor (Render): WHATSAPP_TOKEN e WHATSAPP_PHONE_NUMBER_ID (obrigatórias) e WHATSAPP_TEMPLATE_NAME (opcional, o modelo de autenticação aprovado na Meta; sem ele, o código vai como mensagem de texto comum, que funciona na janela de atendimento/teste). O envio é pela API oficial da Meta (WhatsApp Cloud API). Enquanto não estiver configurado, a tela de entrada avisa honestamente que a recuperação ainda não está ativada — o sistema não finge que enviou. Vale conferir se o celular de cada usuário está certo no cadastro (aba Usuários), porque é para ele que o código vai.',
+      'Por dentro: módulo novo server/whatsapp.js espelhando o de e-mail (mailer.js); os pedidos guardam o canal na tabela de redefinições (coluna channel: email ou whatsapp) e o contador de tentativas (attempts), e o banco continua guardando só o hash do código, nunca o código puro. A tela de entrada passou a receber também a flag whatsappRecovery, e o estado da recuperação para o administrador (GET /api/admin/password-recovery) ganhou a chave whatsapp com configurado/provedor e quantos usuários têm celular cadastrado, sem mudar os campos do e-mail.',
+    ],
+  },
+  {
     version: '2.71.0',
     date: '2026-12-27',
     time: '22:35',
