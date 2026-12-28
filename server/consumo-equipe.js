@@ -16,6 +16,12 @@
 //   renomear o cadastro depois não reescreve o histórico.
 // - Excluir um lançamento: só quem lançou ou um administrador (corrigir
 //   erro de digitação sem precisar chamar o chefe).
+// - Baixa (v2.70.0): feito o pagamento dos funcionários, o administrador
+//   dá a baixa — tudo que está em aberto (settlement_id NULL) é encerrado
+//   de uma vez, as telas atuais voltam a zero e a baixa fica guardada no
+//   histórico (staff_consumption_settlements), com os totais por
+//   funcionário daquele momento. Sem a baixa, o funcionário ficaria
+//   "sempre devendo" o que já foi pago.
 const crypto = require('crypto');
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -133,7 +139,8 @@ async function createEntry(db, { companyId, actor, body, today }) {
 async function listEntries(db, companyId, period) {
   const { rows } = await db.query(
     `SELECT * FROM staff_consumption
-      WHERE company_id = $1 AND consumption_date BETWEEN $2 AND $3
+      WHERE company_id = $1 AND settlement_id IS NULL
+        AND consumption_date BETWEEN $2 AND $3
       ORDER BY consumption_date DESC, created_at DESC`,
     [companyId, period.de, period.ate]);
   return rows.map(entryJson);
@@ -147,7 +154,8 @@ async function totals(db, companyId, period) {
     `SELECT employee_user_id, employee_name, item_id, item_name, item_unit,
             SUM(qty) AS total_qty, COUNT(*) AS lancamentos
        FROM staff_consumption
-      WHERE company_id = $1 AND consumption_date BETWEEN $2 AND $3
+      WHERE company_id = $1 AND settlement_id IS NULL
+        AND consumption_date BETWEEN $2 AND $3
       GROUP BY employee_user_id, employee_name, item_id, item_name, item_unit
       ORDER BY employee_name, item_name`,
     [companyId, period.de, period.ate]);
@@ -184,12 +192,118 @@ async function deleteEntry(db, { companyId, actor, id }) {
     'SELECT * FROM staff_consumption WHERE id = $1 AND company_id = $2', [id, companyId]);
   const row = rows[0];
   if (!row) throw httpErr(404, 'Lançamento não encontrado');
+  if (row.settlement_id) {
+    throw httpErr(400, 'Lançamento já baixado não pode ser excluído — ele faz parte do histórico da baixa');
+  }
   const dono = row.launched_by_user_id && actor.id && row.launched_by_user_id === actor.id;
   if (actor.role !== 'admin' && !dono) {
     throw httpErr(403, 'Só quem lançou ou um administrador pode excluir este lançamento');
   }
   await db.query('DELETE FROM staff_consumption WHERE id = $1 AND company_id = $2', [id, companyId]);
   return row;
+}
+
+function settlementJson(r) {
+  return {
+    id: r.id,
+    dataHora: r.settled_at,
+    baixadoPorId: r.settled_by_user_id || null,
+    baixadoPor: r.settled_by_name || '',
+    periodoDe: r.period_start ? dateStr(r.period_start) : null,
+    periodoAte: r.period_end ? dateStr(r.period_end) : null,
+    lancamentos: Number(r.entries_count) || 0,
+    // Foto dos totais por funcionário no momento da baixa:
+    // [{funcionario, itens: [{item, unidade, quantidade}], totalQuantidade}]
+    totais: Array.isArray(r.totals) ? r.totals : [],
+    criadoEm: r.created_at,
+  };
+}
+
+// Agrega lançamentos (linhas cruas de staff_consumption) nos totais por
+// funcionário/item guardados na baixa — mesma soma da tela de totais.
+function aggregateOpenEntries(rows) {
+  const porFuncionario = new Map();
+  for (const r of rows) {
+    const key = r.employee_user_id || `nome:${norm(r.employee_name)}`;
+    if (!porFuncionario.has(key)) {
+      porFuncionario.set(key, { funcionario: r.employee_name, itens: new Map(), totalQuantidade: 0 });
+    }
+    const f = porFuncionario.get(key);
+    const itemKey = `${r.item_id || ''}|${norm(r.item_name)}|${r.item_unit || 'unidade'}`;
+    if (!f.itens.has(itemKey)) {
+      f.itens.set(itemKey, { item: r.item_name, unidade: r.item_unit || 'unidade', quantidade: 0 });
+    }
+    const q = Number(r.qty);
+    const it = f.itens.get(itemKey);
+    it.quantidade = round3(it.quantidade + q);
+    f.totalQuantidade = round3(f.totalQuantidade + q);
+  }
+  return [...porFuncionario.values()].map((f) => ({
+    funcionario: f.funcionario,
+    itens: [...f.itens.values()],
+    totalQuantidade: f.totalQuantidade,
+  }));
+}
+
+// Dar baixa: encerra TODOS os lançamentos em aberto da empresa numa
+// transação só — grava a baixa com a foto dos totais e marca cada
+// lançamento com o settlement_id. A partir daí, lista e totais atuais
+// (que só leem settlement_id IS NULL) voltam a zero sozinhos.
+async function settleConsumption(db, { companyId, actor, today }) {
+  const client = await db.connect();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      `SELECT * FROM staff_consumption
+        WHERE company_id = $1 AND settlement_id IS NULL
+        ORDER BY consumption_date ASC, created_at ASC`,
+      [companyId]);
+    if (!rows.length) throw httpErr(400, 'Não há consumo em aberto para dar baixa');
+    const id = crypto.randomUUID();
+    const periodStart = dateStr(rows[0].consumption_date);
+    const periodEnd = dateStr(rows[rows.length - 1].consumption_date);
+    const { rows: inserted } = await client.query(
+      `INSERT INTO staff_consumption_settlements
+         (id, company_id, settled_by_user_id, settled_by_name,
+          period_start, period_end, entries_count, totals)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+      [id, companyId, actor.id || null, actor.name || '',
+       periodStart, periodEnd, rows.length, JSON.stringify(aggregateOpenEntries(rows))]);
+    await client.query(
+      `UPDATE staff_consumption SET settlement_id = $1
+        WHERE company_id = $2 AND settlement_id IS NULL`,
+      [id, companyId]);
+    await client.query('COMMIT');
+    return inserted[0];
+  } catch (e) {
+    await client.query('ROLLBACK').catch(() => {});
+    throw e;
+  } finally {
+    client.release();
+  }
+}
+
+async function listSettlements(db, companyId) {
+  const { rows } = await db.query(
+    `SELECT * FROM staff_consumption_settlements
+      WHERE company_id = $1
+      ORDER BY settled_at DESC, created_at DESC`,
+    [companyId]);
+  return rows.map(settlementJson);
+}
+
+async function getSettlement(db, companyId, id) {
+  const { rows } = await db.query(
+    'SELECT * FROM staff_consumption_settlements WHERE id = $1 AND company_id = $2',
+    [id, companyId]);
+  const row = rows[0];
+  if (!row) throw httpErr(404, 'Baixa não encontrada');
+  const { rows: entries } = await db.query(
+    `SELECT * FROM staff_consumption
+      WHERE company_id = $1 AND settlement_id = $2
+      ORDER BY consumption_date DESC, created_at DESC`,
+    [companyId, id]);
+  return { ...settlementJson(row), lancamentosDetalhe: entries.map(entryJson) };
 }
 
 function registerConsumoEquipeRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO }) {
@@ -224,6 +338,30 @@ function registerConsumoEquipeRoutes(app, { pool, auth, requireRole, requireComp
     res.json(await totals(pool, req.user.companyId, period));
   });
 
+  // Baixa do consumo (v2.70.0): só administrador — é o fechamento do
+  // pagamento dos funcionários. Zera o que está em aberto e guarda a
+  // baixa no histórico, consultável nas rotas de baixas.
+  app.post('/api/consumo-equipe/baixa', ...adminOnly, async (req, res) => {
+    requireCompany(req);
+    const row = await settleConsumption(pool, {
+      companyId: req.user.companyId, actor: req.user, today: todayISO(),
+    });
+    const nomes = (Array.isArray(row.totals) ? row.totals : []).map((t) => t.funcionario).join(', ');
+    await audit(req.user, 'consumo_equipe_baixa',
+      `Baixa do consumo da equipe: ${row.entries_count} lançamento(s), de ${dateStr(row.period_start)} a ${dateStr(row.period_end)}${nomes ? ` (${nomes})` : ''}`);
+    res.status(201).json({ ok: true, baixa: settlementJson(row) });
+  });
+
+  app.get('/api/consumo-equipe/baixas', ...adminOnly, async (req, res) => {
+    requireCompany(req);
+    res.json({ baixas: await listSettlements(pool, req.user.companyId) });
+  });
+
+  app.get('/api/consumo-equipe/baixas/:id', ...adminOnly, async (req, res) => {
+    requireCompany(req);
+    res.json({ baixa: await getSettlement(pool, req.user.companyId, req.params.id) });
+  });
+
   app.delete('/api/consumo-equipe/:id', auth, async (req, res) => {
     requireCompany(req);
     const row = await deleteEntry(pool, { companyId: req.user.companyId, actor: req.user, id: req.params.id });
@@ -236,4 +374,5 @@ function registerConsumoEquipeRoutes(app, { pool, auth, requireRole, requireComp
 module.exports = {
   registerConsumoEquipeRoutes,
   listOptions, createEntry, listEntries, totals, deleteEntry, entryJson, parsePeriod, parseQty,
+  settleConsumption, listSettlements, getSettlement, settlementJson,
 };

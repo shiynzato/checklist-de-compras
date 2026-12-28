@@ -147,6 +147,10 @@ const S = {
   consumo: null, // consumo da equipe: lançamentos do período aplicado
   consumoOpcoes: null, // consumo da equipe: funcionários e produtos da empresa
   consumoTotais: null, // consumo da equipe: totais por funcionário (só administrador)
+  consumoAberto: null, // consumo da equipe: tudo em aberto, sem filtro de período (só administrador)
+  consumoBaixas: null, // consumo da equipe: histórico de baixas (só administrador)
+  consumoBaixaPendente: false, // consumo da equipe: confirmação da baixa aberta na tela
+  consumoBaixaDetalhe: null, // consumo da equipe: baixa expandida no histórico (com os lançamentos)
   consumoPeriodo: { de: todayISO(), ate: todayISO(), deAplicado: todayISO(), ateAplicado: todayISO() },
   // Compras por data: período com data início e data fim (abre hoje/hoje),
   // aplicado no botão Filtrar — sem deslizar dia a dia (Elvis, 23/12/2026).
@@ -1119,7 +1123,7 @@ const HOWTO = {
   logs: 'Histórico do que foi feito no sistema, com data e pessoa. Use para conferir quem fez cada coisa. Dentro de Registros também ficam Presença, o Livro de Ocorrências e os Questionários: cadastre o freelancer e peça para ele preencher o questionário pelo link, sem login, e veja as respostas na subaba 📝 Questionários.',
   fechamentocaixa: 'Fechamento de caixa do dia, em item próprio do menu (o mesmo Fechamento do dia que também aparece como atalho dentro do Financeiro PJ). Os recepcionistas fecham o caixa pelo Saipos, que é a referência oficial: o comparador bate o Saipos contra o Anota Aí e as duas contas iFood, sempre com Caldin e Ôyakisoba separadas, e nomeia a pendência quando algo não bate. O Anota Aí nunca soma no total (o robô copia as vendas dele para o Saipos). No fim, marque as caixas de verificação de cada loja — dinheiro conferido, maquininha, iFood, Anota Aí/robô e pagamentos identificados — ou registre a justificativa: o dia só aparece como fechado com tudo marcado ou justificado. Só administradores veem esta tela.',
   metas: 'Mini Metas do dia (dentro do Financeiro, só na Pessoa Jurídica): a aba de fundo preto que mostra, em destaque, quanto FALTA para bater a meta do dia — pedidos e vendas brutas — com os números do fechamento do Saipos, que é a referência. Embaixo aparece quanto passou fora do iFood (total do Saipos menos a parte do iFood; o Anota Aí já está dentro do Saipos pelo robô e nunca soma de novo) e o gasto com entregas do dia (o do fechamento iFood mais o gasto direto lançado na tela, como motoboy próprio). A tela mostra também o MIX de canais: quantos % das vendas vieram do iFood e quantos % dos outros canais, por valor em destaque e por pedidos embaixo, com uma barra de proporção. O mix também é meta: o iFood pode ser no máximo 65% das vendas (teto editável por dia na própria tela) — passou do teto, a tela avisa em destaque “iFood acima do teto”; dentro do teto, mostra “Mix dentro da meta 🎉”. As metas são editáveis por dia: dia sem registro usa o padrão de 90 pedidos, R$ 6.000,00 de vendas brutas e teto do iFood de 65%. A tela se atualiza sozinha a cada minuto enquanto está aberta e mostra a hora da última atualização; sem fechamento lançado no dia, ela mostra a pendência nomeada em vez de número inventado. Só administradores veem esta aba.',
-  consumoequipe: 'Aqui a equipe lança, na hora, o que cada funcionário pegou para consumo (uma bebida da geladeira, um caldo da janta...). É rapidinho: escolha quem consumiu (o seu nome já vem escolhido), digite o começo do nome do produto e toque na sugestão, informe a quantidade e toque em “Lançar consumo”. Só entra a quantidade — nenhum valor. Errou? Toque na lixeira do lançamento na lista (só quem lançou ou um administrador consegue excluir) e lance de novo. Embaixo aparecem os lançamentos do período. Só administradores veem o bloco “Totais por funcionário”, com a soma das quantidades por produto e o total de cada pessoa no período — é a conta que o Elvis confere no pagamento dos freelancers.',
+  consumoequipe: 'Aqui a equipe lança, na hora, o que cada funcionário pegou para consumo (uma bebida da geladeira, um caldo da janta...). É rapidinho: escolha quem consumiu (o seu nome já vem escolhido), digite o começo do nome do produto e toque na sugestão, informe a quantidade e toque em “Lançar consumo”. Só entra a quantidade — nenhum valor. Errou? Toque na lixeira do lançamento na lista (só quem lançou ou um administrador consegue excluir) e lance de novo. Embaixo aparecem os lançamentos do período. Só administradores veem o bloco “Totais por funcionário”, com a soma das quantidades por produto e o total de cada pessoa no período — é a conta que o Elvis confere no pagamento dos freelancers. Feito o pagamento, o administrador toca em “💰 Dar baixa (pagamento feito)”: tudo que está em aberto (de qualquer data) é encerrado de uma vez, as listas e os totais voltam a zero — senão o funcionário fica sempre devendo o que já pagou — e a baixa fica guardada no “Histórico de baixas”, com os totais por funcionário daquele momento e os lançamentos dela, para consultar quando precisar. Lançamento já baixado não aparece mais nas listas atuais nem pode ser excluído.',
   financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe a data início e a data fim (hoje já vem nas duas) e toca em Filtrar: vê tudo que foi comprado no período só da aba aberta (PJ ou PF), item por item, agrupado por dia, com fornecedor, quantidade, valor, total de cada dia e total do período daquela aba, sem misturar com a outra. A linha do total da nota tem fundo laranja e selo “total da nota”, para não confundir com as linhas dos itens; os cabeçalhos e cartões de total do Financeiro seguem o mesmo padrão laranja. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia. No botão 🎯 Mini Metas, também só na Pessoa Jurídica, a aba de fundo preto mostra quanto falta para bater a meta do dia (pedidos e vendas brutas), quanto passou fora do iFood e o gasto com entregas, atualizando sozinha a cada minuto.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail.',
   utilidades: 'Energia e água (dentro da aba Gestão, na subaba ⚡ Energia e água): monitoramento mensal de consumo e custo, só para administradores. Lance a fatura do mês em + Lançar energia ou + Lançar água. Na água, informe a leitura anterior e a atual do hidrômetro: o consumo em m³ é calculado automaticamente (atual − anterior) e aparece em destaque no histórico e no gráfico; leitura atual menor que a anterior é recusada para conferência, e se a fatura informar m³ direto diferente da diferença, o sistema avisa a divergência sem apagar nenhum número. Na energia, lance consumo kWh, injeção própria, injeção solar/de terceiro, saldo acumulado, fatura, Pix ao fornecedor solar e tarifa do acordo. O painel mostra o mês mais recente, custo energia + água, variação contra o mês anterior, média dos meses anteriores e gráfico mensal; subida maior que 20% acende alerta. Campo sem dado fica vazio, nunca zero inventado; estimativa é marcada. A fatura e o comprovante ficam guardados no botão Fatura/comprovante de cada mês.',
@@ -5928,13 +5932,37 @@ async function consumoLoad() {
   ]);
   S.consumoOpcoes = opcoes;
   S.consumo = lista;
-  S.consumoTotais = S.user.role === 'admin'
-    ? await api('GET', `/api/consumo-equipe/totais?de=${p.deAplicado}&ate=${p.ateAplicado}`)
-    : null;
+  if (S.user.role === 'admin') {
+    S.consumoTotais = await api('GET', `/api/consumo-equipe/totais?de=${p.deAplicado}&ate=${p.ateAplicado}`);
+    // Em aberto = tudo que ainda não foi baixado, de qualquer data: é o
+    // que a baixa encerra (a baixa não olha o filtro de período da tela).
+    S.consumoAberto = await api('GET', `/api/consumo-equipe/totais?de=2000-01-01&ate=${todayISO()}`);
+    S.consumoBaixas = (await api('GET', '/api/consumo-equipe/baixas')).baixas;
+  } else {
+    S.consumoTotais = null;
+    S.consumoAberto = null;
+    S.consumoBaixas = null;
+  }
 }
 
 function consumoQtd(n) {
   return String(Number(n)).replace('.', ',');
+}
+
+// "27/12/2026 às 18:05" no fuso de quem está vendo a tela.
+function consumoBaixaQuando(v) {
+  if (!v) return '';
+  const d = new Date(v);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} às ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function consumoTotaisLinhas(funcionarios) {
+  return funcionarios.map((f) => `
+    <article class="item compact list-row fin-row">
+      <div class="name">${esc(f.funcionario)} — total: ${consumoQtd(f.totalGeral)} itens (${f.lancamentos} lançamento(s))</div>
+      <div class="who fin-meta">${f.porProduto.map((pp) => `${esc(pp.item)} × ${consumoQtd(pp.quantidade)} ${esc(pp.unidade)}`).join(' · ')}</div>
+    </article>`).join('');
 }
 
 function viewConsumoEquipe() {
@@ -5989,12 +6017,53 @@ function viewConsumoEquipe() {
     const t = S.consumoTotais;
     totais = `
     <h3 class="fin-bloco-titulo"><span>Totais por funcionário — ${fmtDate(t.de)} a ${fmtDate(t.ate)}</span></h3>
-    ${t.funcionarios.length ? t.funcionarios.map((f) => `
-    <article class="item compact list-row fin-row">
-      <div class="name">${esc(f.funcionario)} — total: ${consumoQtd(f.totalGeral)} itens (${f.lancamentos} lançamento(s))</div>
-      <div class="who fin-meta">${f.porProduto.map((pp) => `${esc(pp.item)} × ${consumoQtd(pp.quantidade)} ${esc(pp.unidade)}`).join(' · ')}</div>
-    </article>`).join('') : '<div class="card pad center">Sem consumo de ninguém neste período.</div>'}
+    ${t.funcionarios.length ? consumoTotaisLinhas(t.funcionarios) : '<div class="card pad center">Sem consumo de ninguém neste período.</div>'}
     <p class="muted pad">Só quantidades, sem valor — a soma para descontar no pagamento dos freelancers é feita pelo Elvis a partir daqui.</p>`;
+  }
+  // Baixa do pagamento (v2.70.0, só administrador): encerra TUDO que está
+  // em aberto (de qualquer data, sem olhar o filtro de período) e guarda
+  // no histórico. Sem nada em aberto, mostra quando foi a última baixa.
+  let baixa = '';
+  if (souAdmin && S.consumoAberto) {
+    const aberto = S.consumoAberto.funcionarios || [];
+    const ultima = (S.consumoBaixas || [])[0];
+    if (S.consumoBaixaPendente && aberto.length) {
+      baixa = `
+    <div class="card pad">
+      <h3>💰 Dar baixa no consumo da equipe?</h3>
+      <p>Feito o pagamento, a baixa encerra <b>tudo que está em aberto</b> (de qualquer data, não só do período do filtro) e guarda no histórico. As telas atuais voltam a zero. Vai ser baixado:</p>
+      ${consumoTotaisLinhas(aberto)}
+      <div class="btns">
+        <button class="btn primary" data-act="consumoBaixaConfirmar">✔ Confirmar baixa</button>
+        <button class="btn" data-act="consumoBaixaCancelar">Cancelar</button>
+      </div>
+    </div>`;
+    } else if (aberto.length) {
+      baixa = `
+    <div class="pad-top">
+      <button class="btn primary block" data-act="consumoBaixaPedir">💰 Dar baixa (pagamento feito)</button>
+      <p class="muted">A baixa encerra tudo que está em aberto e guarda no histórico de baixas, aqui embaixo.</p>
+    </div>`;
+    } else {
+      baixa = `
+    <div class="card pad center">Nada em aberto${ultima ? ` · última baixa em ${consumoBaixaQuando(ultima.dataHora)} por ${esc(ultima.baixadoPor || '—')}` : ''}</div>`;
+    }
+  }
+  // Histórico de baixas (v2.70.0, só administrador): cada baixa com os
+  // totais por funcionário daquele momento e, expandindo, os lançamentos.
+  let historico = '';
+  if (souAdmin && S.consumoBaixas) {
+    const det = S.consumoBaixaDetalhe;
+    historico = `
+    <h3 class="fin-bloco-titulo"><span>Histórico de baixas</span></h3>
+    ${S.consumoBaixas.length ? S.consumoBaixas.map((b) => `
+    <article class="item compact list-row fin-row">
+      <div class="name">Baixa de ${consumoBaixaQuando(b.dataHora)} — ${b.lancamentos} lançamento(s)</div>
+      <div class="who fin-meta">por ${esc(b.baixadoPor || '—')} · período de ${b.periodoDe ? fmtDate(b.periodoDe) : '—'} a ${b.periodoAte ? fmtDate(b.periodoAte) : '—'}</div>
+      <div class="who fin-meta">${(b.totais || []).map((t) => `${esc(t.funcionario)}: ${consumoQtd(t.totalQuantidade)} itens (${(t.itens || []).map((i) => `${esc(i.item)} × ${consumoQtd(i.quantidade)} ${esc(i.unidade)}`).join(' · ')})`).join('<br>')}</div>
+      <div class="btns"><button class="btn icon-btn" data-act="consumoBaixaVer" data-id="${b.id}">${det && det.id === b.id ? 'Fechar' : 'Ver lançamentos'}</button></div>
+      ${det && det.id === b.id ? `<div class="who fin-meta">${(det.lancamentosDetalhe || []).map((l) => `${fmtDate(l.data)} · ${esc(l.funcionario)} — ${esc(l.item)} × ${consumoQtd(l.quantidade)} ${esc(l.unidade)} (lançado por ${esc(l.lancadoPor || '—')})`).join('<br>') || 'Sem lançamentos.'}</div>` : ''}
+    </article>`).join('') : '<div class="card pad center">Nenhuma baixa feita ainda.</div>'}`;
   }
   return `
   ${howTo('consumoequipe')}
@@ -6002,7 +6071,9 @@ function viewConsumoEquipe() {
   ${filtro}
   <h3 class="fin-bloco-titulo"><span>Lançamentos de ${fmtDate(p.deAplicado)} a ${fmtDate(p.ateAplicado)}</span></h3>
   ${linhas}
-  ${totais}`;
+  ${totais}
+  ${baixa}
+  ${historico}`;
 }
 
 async function vendasLoad() {
@@ -6390,6 +6461,32 @@ Object.assign(ACT, {
     const h = todayISO();
     S.consumoPeriodo = { de: h, ate: h, deAplicado: h, ateAplicado: h };
     await consumoLoad();
+    render();
+  },
+  consumoBaixaPedir: () => {
+    S.consumoBaixaPendente = true;
+    render();
+  },
+  consumoBaixaCancelar: () => {
+    S.consumoBaixaPendente = false;
+    render();
+  },
+  consumoBaixaConfirmar: async () => {
+    const r = await api('POST', '/api/consumo-equipe/baixa');
+    S.consumoBaixaPendente = false;
+    S.consumoBaixaDetalhe = null;
+    await consumoLoad();
+    render();
+    toast(`Baixa feita: ${r.baixa.lancamentos} lançamento(s) encerrados e guardados no histórico ✔`);
+  },
+  consumoBaixaVer: async (el) => {
+    if (S.consumoBaixaDetalhe && S.consumoBaixaDetalhe.id === el.dataset.id) {
+      S.consumoBaixaDetalhe = null;
+      render();
+      return;
+    }
+    const d = await api('GET', `/api/consumo-equipe/baixas/${el.dataset.id}`);
+    S.consumoBaixaDetalhe = d.baixa;
     render();
   },
 });

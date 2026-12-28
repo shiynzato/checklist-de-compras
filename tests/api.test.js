@@ -4345,3 +4345,107 @@ test('consumo da equipe pela integração: escopo consumo (ou presenca) lança e
   // limpeza: administrador exclui o lançamento da integração
   await call('DELETE', `/api/consumo-equipe/${lanc.data.lancamento.id}`, caldinAdmin);
 });
+
+test('consumo da equipe: baixa após o pagamento zera o aberto e guarda o histórico de baixas', async () => {
+  const hoje = todayISO();
+  const amplo = `de=2000-01-01&ate=${hoje}`;
+  // Funcionária nova, só deste teste
+  const mu = await call('POST', '/api/admin/users', caldinAdmin, {
+    username: 'marina', name: 'Marina Baixa', password: 'marina123', role: 'user', sectors: ['recepcao'],
+  });
+  assert.equal(mu.status, 201, JSON.stringify(mu.data));
+  const marina = (await call('POST', '/api/login', null, { company: 'caldin', username: 'marina', password: 'marina123' })).data.token;
+  assert.ok(marina);
+  const op = (await call('GET', '/api/consumo-equipe/opcoes', marina)).data;
+  const marinaId = op.funcionarios.find((u) => u.nome === 'Marina Baixa').id;
+  const produto = op.produtos[0];
+  assert.ok(marinaId && produto);
+
+  // Dois lançamentos em aberto: 2 + 3 = 5 itens do mesmo produto
+  const e1 = await call('POST', '/api/consumo-equipe', marina, { funcionarioId: marinaId, itemId: produto.id, quantidade: 2 });
+  const e2 = await call('POST', '/api/consumo-equipe', marina, { funcionarioId: marinaId, itemId: produto.id, quantidade: 3 });
+  assert.equal(e1.status, 201, JSON.stringify(e1.data));
+  assert.equal(e2.status, 201, JSON.stringify(e2.data));
+
+  // Totais (sem filtro de período) mostram a Marina devendo 5
+  const antes = (await call('GET', `/api/consumo-equipe/totais?${amplo}`, caldinAdmin)).data;
+  const totAntes = antes.funcionarios.find((x) => x.funcionario === 'Marina Baixa');
+  assert.ok(totAntes, 'totais trazem a Marina antes da baixa');
+  assert.equal(totAntes.totalGeral, 5);
+  assert.equal(totAntes.lancamentos, 2);
+
+  // Usuário comum não dá baixa nem vê o histórico
+  assert.equal((await call('POST', '/api/consumo-equipe/baixa', marina, {})).status, 403, 'baixa é só do administrador');
+  assert.equal((await call('GET', '/api/consumo-equipe/baixas', marina)).status, 403, 'histórico é só do administrador');
+
+  // Administrador dá a baixa: foto dos totais por funcionário na baixa
+  const bx = await call('POST', '/api/consumo-equipe/baixa', caldinAdmin, {});
+  assert.equal(bx.status, 201, JSON.stringify(bx.data));
+  const baixa = bx.data.baixa;
+  assert.ok(baixa.id);
+  assert.equal(baixa.periodoDe, hoje);
+  assert.equal(baixa.periodoAte, hoje);
+  assert.ok(baixa.lancamentos >= 2, 'baixa conta os lançamentos encerrados');
+  const totBaixa = baixa.totais.find((x) => x.funcionario === 'Marina Baixa');
+  assert.ok(totBaixa, 'baixa guarda os totais da Marina');
+  assert.equal(totBaixa.totalQuantidade, 5, 'total da Marina na baixa = 2 + 3');
+  assert.equal(totBaixa.itens.length, 1);
+  assert.equal(totBaixa.itens[0].item, produto.nome);
+  assert.equal(totBaixa.itens[0].quantidade, 5);
+
+  // Depois da baixa: totais e lista atuais zeram para a Marina
+  const depois = (await call('GET', `/api/consumo-equipe/totais?${amplo}`, caldinAdmin)).data;
+  assert.ok(!depois.funcionarios.some((x) => x.funcionario === 'Marina Baixa'), 'totais zeram depois da baixa');
+  const listaDepois = (await call('GET', `/api/consumo-equipe?${amplo}`, caldinAdmin)).data;
+  assert.ok(!listaDepois.lancamentos.some((l) => l.funcionario === 'Marina Baixa'), 'lista atual esvazia depois da baixa');
+
+  // Histórico: a baixa aparece com os totais certos; o detalhe traz os lançamentos
+  const hist = (await call('GET', '/api/consumo-equipe/baixas', caldinAdmin)).data;
+  assert.ok(hist.baixas.length >= 1);
+  const noHist = hist.baixas.find((b) => b.id === baixa.id);
+  assert.ok(noHist, 'baixa aparece no histórico');
+  assert.equal(noHist.totais.find((x) => x.funcionario === 'Marina Baixa').totalQuantidade, 5);
+  const det = (await call('GET', `/api/consumo-equipe/baixas/${baixa.id}`, caldinAdmin)).data.baixa;
+  const daMarina = det.lancamentosDetalhe.filter((l) => l.funcionario === 'Marina Baixa');
+  assert.equal(daMarina.length, 2, 'detalhe da baixa traz os 2 lançamentos da Marina');
+  assert.equal(daMarina.reduce((s, l) => s + l.quantidade, 0), 5);
+
+  // Lançamento já baixado não pode ser excluído (faz parte do histórico)
+  assert.equal((await call('DELETE', `/api/consumo-equipe/${e1.data.lancamento.id}`, caldinAdmin)).status, 400, 'baixado não exclui');
+
+  // Lançamento novo depois da baixa: entra em aberto, sem misturar com a baixa anterior
+  const e3 = await call('POST', '/api/consumo-equipe', marina, { funcionarioId: marinaId, itemId: produto.id, quantidade: 7 });
+  assert.equal(e3.status, 201, JSON.stringify(e3.data));
+  const aberto = (await call('GET', `/api/consumo-equipe/totais?${amplo}`, caldinAdmin)).data;
+  assert.equal(aberto.funcionarios.find((x) => x.funcionario === 'Marina Baixa').totalGeral, 7, 'só o lançamento novo está em aberto');
+  const detDeNovo = (await call('GET', `/api/consumo-equipe/baixas/${baixa.id}`, caldinAdmin)).data.baixa;
+  assert.equal(detDeNovo.lancamentosDetalhe.filter((l) => l.funcionario === 'Marina Baixa').length, 2, 'baixa anterior não muda');
+
+  // Baixa também pela integração (escopo consumo): encerra o lançamento novo
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Baixa teste', scopes: ['consumo'] })).data.token;
+  assert.ok(chave);
+  const v1post = async (token, url, body) => {
+    const res = await fetch(base + url, {
+      method: 'POST', headers: { 'X-Api-Key': token, 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+    });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  const v1get = async (token, url) => {
+    const res = await fetch(base + url, { headers: { 'X-Api-Key': token } });
+    return { status: res.status, data: await res.json().catch(() => ({})) };
+  };
+  const bx2 = await v1post(chave, '/api/v1/consumo-equipe/baixa', {});
+  assert.equal(bx2.status, 201, JSON.stringify(bx2.data));
+  assert.equal(bx2.data.baixa.totais.find((x) => x.funcionario === 'Marina Baixa').totalQuantidade, 7);
+  const histV1 = await v1get(chave, '/api/v1/consumo-equipe/baixas');
+  assert.equal(histV1.status, 200);
+  assert.ok(histV1.data.baixas.some((b) => b.id === bx2.data.baixa.id), 'histórico da integração traz a baixa nova');
+  assert.ok(histV1.data.baixas.some((b) => b.id === baixa.id), 'histórico da integração traz a baixa anterior');
+  const zerado = (await call('GET', `/api/consumo-equipe/totais?${amplo}`, caldinAdmin)).data;
+  assert.ok(!zerado.funcionarios.some((x) => x.funcionario === 'Marina Baixa'), 'integração também zerou o aberto');
+
+  // Sem nada em aberto, dar baixa é recusado (empresa Carandá, sem consumo lançado)
+  const elvisCaranda = (await call('POST', '/api/login', null, { company: 'caranda', username: 'elvis', password: 'elvis123' })).data.token;
+  assert.ok(elvisCaranda);
+  assert.equal((await call('POST', '/api/consumo-equipe/baixa', elvisCaranda, {})).status, 400, 'sem consumo em aberto, 400');
+});

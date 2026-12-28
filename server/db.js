@@ -1069,6 +1069,31 @@ CREATE INDEX IF NOT EXISTS staff_consumption_company_day
 CREATE INDEX IF NOT EXISTS staff_consumption_company_employee
   ON staff_consumption (company_id, employee_user_id, consumption_date DESC);
 
+-- Baixa do consumo da equipe (v2.70.0, pedido do Elvis em 27/12/2026):
+-- depois que o pagamento dos funcionários é feito, o administrador dá a
+-- baixa: tudo que está em aberto é encerrado de uma vez (as telas atuais
+-- voltam a zero, senão o funcionário fica "sempre devendo") e fica
+-- guardado no histórico de baixas, com os totais por funcionário do
+-- momento da baixa, para consultar quando precisar. Lançamento baixado
+-- carrega o settlement_id da baixa; em aberto é settlement_id NULL.
+ALTER TABLE staff_consumption ADD COLUMN IF NOT EXISTS settlement_id TEXT;
+CREATE TABLE IF NOT EXISTS staff_consumption_settlements (
+  id                 TEXT PRIMARY KEY,
+  company_id         TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  settled_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
+  settled_by_user_id TEXT REFERENCES users(id) ON DELETE SET NULL,
+  settled_by_name    TEXT NOT NULL DEFAULT '',
+  period_start       DATE,
+  period_end         DATE,
+  entries_count      INTEGER NOT NULL DEFAULT 0,
+  totals             JSONB NOT NULL DEFAULT '[]',
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS staff_consumption_settlements_company_day
+  ON staff_consumption_settlements (company_id, settled_at DESC);
+CREATE INDEX IF NOT EXISTS staff_consumption_settlement
+  ON staff_consumption (company_id, settlement_id);
+
 `;
 
 function createPool(connectionString, { max = 10 } = {}) {

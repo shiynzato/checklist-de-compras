@@ -160,6 +160,27 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     res.json(await consumoEquipe.totals(pool, req.integration.actor.companyId, period));
   });
 
+  // Baixa do consumo (v2.70.0): mesmo serviço da tela — encerra tudo que
+  // está em aberto e guarda a baixa no histórico. As baixas também podem
+  // ser consultadas pela integração.
+  app.post('/api/v1/consumo-equipe/baixa', apiKeyAuth, needConsumo, async (req, res) => {
+    const actor = req.integration.actor;
+    const row = await consumoEquipe.settleConsumption(pool, {
+      companyId: actor.companyId, actor, today: todayISO(),
+    });
+    await audit(actor, 'consumo_equipe_baixa',
+      `Baixa do consumo da equipe: ${row.entries_count} lançamento(s), de ${String(row.period_start).slice(0, 10)} a ${String(row.period_end).slice(0, 10)} (via integração)`);
+    res.status(201).json({ ok: true, baixa: consumoEquipe.settlementJson(row) });
+  });
+
+  app.get('/api/v1/consumo-equipe/baixas', apiKeyAuth, needConsumo, async (req, res) => {
+    res.json({ baixas: await consumoEquipe.listSettlements(pool, req.integration.actor.companyId) });
+  });
+
+  app.get('/api/v1/consumo-equipe/baixas/:id', apiKeyAuth, needConsumo, async (req, res) => {
+    res.json({ baixa: await consumoEquipe.getSettlement(pool, req.integration.actor.companyId, req.params.id) });
+  });
+
   // Mercado de concorrentes (busca de sexta): só chave com escopo "precos".
   registerMercadoIntegrationRoutes(app, { pool, apiKeyAuth, needScope, audit });
 

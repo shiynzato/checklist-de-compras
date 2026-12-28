@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.70.0',
+    date: '2026-12-27',
+    time: '18:15',
+    changes: [
+      'Consumo da equipe ganhou a BAIXA (pedido do Elvis em 27/12/2026): depois que o pagamento dos funcionários é feito, o administrador toca em “💰 Dar baixa (pagamento feito)” na tela 🍽️ Consumo da equipe, confere o resumo do que está em aberto e confirma — tudo é encerrado de uma vez e as listas e os totais atuais voltam a zero. Sem a baixa, o funcionário ficava “sempre devendo” o consumo que já tinha sido pago.',
+      'A baixa não apaga nada: ela fica guardada no “Histórico de baixas” da mesma tela (só administradores), com data e hora, quem deu a baixa, o período coberto, quantos lançamentos foram encerrados e os totais por funcionário daquele momento; tocando em “Ver lançamentos”, dá para ver lançamento por lançamento daquela baixa. Lançamento novo depois da baixa entra em aberto normalmente, sem misturar com a baixa anterior, e lançamento já baixado não pode ser excluído (faz parte do histórico).',
+      'Por dentro: os lançamentos ganharam a marca da baixa (coluna settlement_id em staff_consumption; em aberto = sem marca) e as baixas ficam na tabela nova staff_consumption_settlements, com a foto dos totais em JSON. Lista e totais atuais passaram a considerar só o que está em aberto. A baixa também entrou na API de integração (POST /api/v1/consumo-equipe/baixa e GET /api/v1/consumo-equipe/baixas, no escopo “consumo”), reusando o mesmo serviço da tela, e cada baixa fica registrada na auditoria.',
+    ],
+  },
+  {
     version: '2.69.0',
     date: '2026-12-27',
     time: '16:00',
