@@ -925,6 +925,25 @@ CREATE TABLE IF NOT EXISTS packaging_counts (
 CREATE INDEX IF NOT EXISTS packaging_counts_company_day
   ON packaging_counts (company_id, count_date DESC);
 
+-- Auditoria de estoque (29/12/2026): contagem física de TODOS os itens de
+-- estoque, separada do estoque do sistema; a conciliação compara a contagem
+-- com o estoque do sistema no momento da contagem (system_qty).
+CREATE TABLE IF NOT EXISTS stock_counts (
+  id           TEXT PRIMARY KEY,
+  company_id   TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  count_date   DATE NOT NULL,
+  item_id      TEXT NOT NULL REFERENCES items(id) ON DELETE CASCADE,
+  physical_qty NUMERIC(12,3) NOT NULL CHECK (physical_qty >= 0),
+  system_qty   NUMERIC(12,3) NOT NULL DEFAULT 0,
+  adjusted     BOOLEAN NOT NULL DEFAULT false,
+  notes        TEXT NOT NULL DEFAULT '',
+  counted_by   TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+  UNIQUE (company_id, count_date, item_id)
+);
+CREATE INDEX IF NOT EXISTS stock_counts_company_day
+  ON stock_counts (company_id, count_date DESC);
+
 -- Livro de Ocorrências (23/12/2026): reclamações e ocorrências com fotos,
 -- para futuras reuniões. Leitura, fotos, edição e status só para
 -- administradores; funcionário/supervisor apenas relata. Por empresa.

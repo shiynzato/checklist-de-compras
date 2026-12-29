@@ -121,6 +121,8 @@ const S = {
   guiado: null, // abastecer guiado dos 5 pratos principais + embalagens
   embalagem: null, // contagem física, teto semanal e gasto de embalagem
   embalagemDate: todayISO(),
+  auditoria: null, // auditoria de estoque: contagem física geral e conciliação
+  auditoriaDate: todayISO(),
   producao: null, // produção planejada do dia escolhido
   prodDate: null, // data da produção (padrão: amanhã)
   notices: null, // gestor: avisos e quem leu
@@ -283,6 +285,10 @@ async function loadTab(tab = S.tab) {
       if (S.sub.items === 'fichas') return loadTab('fichas');
       if (S.sub.items === 'embalagem') {
         S.embalagem = await api('GET', `/api/embalagem?data=${S.embalagemDate}`);
+        break;
+      }
+      if (S.sub.items === 'auditoria') {
+        S.auditoria = await api('GET', `/api/estoque/auditoria?data=${S.auditoriaDate}`);
         break;
       }
       S.items = await api('GET', '/api/admin/items');
@@ -4103,6 +4109,18 @@ Object.assign(ACT, {
     await loadTab('items');
     render();
   },
+  audContagemSalvar: async () => {
+    const contagens = [...document.querySelectorAll('.aud-contagem')]
+      .filter((i) => i.value !== '')
+      .map((i) => ({ itemId: i.dataset.item, quantidadeFisica: i.value }));
+    if (!contagens.length) { toast('Informe a quantidade contada de pelo menos um item', 'error'); return; }
+    const ajustarEstoque = !!document.getElementById('audAjustar')?.checked;
+    const r = await api('POST', '/api/estoque/auditoria/contagem', { data: S.auditoriaDate, contagens, ajustarEstoque });
+    const comDif = (r.contagens || []).filter((c) => c.diferenca !== 0).length;
+    toast(`Auditoria salva: ${contagens.length} item(ns) contados, ${comDif} com diferença${ajustarEstoque ? ' · estoque ajustado' : ''}`);
+    await loadTab('items');
+    render();
+  },
   embalagensSalvar: async () => {
     const inputs = [...document.querySelectorAll('.emb-custo')].filter((i) => i.value !== '');
     if (!inputs.length) { toast('Informe o custo de pelo menos uma embalagem', 'error'); return; }
@@ -5098,8 +5116,43 @@ function viewChecklistGrp() {
 
 function viewItensGrp() {
   const body = S.sub.items === 'fichas' ? viewFichas()
-    : S.sub.items === 'embalagem' ? viewEmbalagem() : viewItems();
-  return groupSeg('items', [['itens', 'Itens'], ['fichas', 'Fichas técnicas'], ['embalagem', 'Embalagem']]) + body;
+    : S.sub.items === 'embalagem' ? viewEmbalagem()
+    : S.sub.items === 'auditoria' ? viewAuditoriaEstoque() : viewItems();
+  return groupSeg('items', [['itens', 'Itens'], ['fichas', 'Fichas técnicas'], ['embalagem', 'Embalagem'], ['auditoria', 'Auditoria de estoque']]) + body;
+}
+
+// Auditoria de estoque: todos os itens com o estoque do sistema e o campo da
+// contagem física real; a conciliação mostra a diferença da última contagem
+// (contra o sistema na hora da contagem) e, para administradores, a diferença
+// em reais. Contar não muda o estoque; ajustar é opção separada do admin.
+function viewAuditoriaEstoque() {
+  const d = S.auditoria;
+  if (!d) return '<p class="muted pad">Carregando auditoria de estoque…</p>';
+  const admin = S.user.role === 'admin';
+  const difTag = (i) => (i.diferenca != null && i.diferenca !== 0
+    ? `<span class="tag ${i.diferenca < 0 ? 'red' : 'orange'}">diferença ${i.diferenca > 0 ? '+' : ''}${fmtQty(i.diferenca)}${i.impacto != null ? ` · ${money(i.impacto)}` : ''}</span>` : '');
+  return `
+  <div class="row-between pad-top"><h2>Auditoria de estoque</h2></div>
+  <p class="muted">Conte o estoque de verdade, item por item, e digite a quantidade no campo "contado". Contar não muda o estoque do sistema — a diferença fica registrada na conciliação.${admin ? ' Se a contagem estiver certa, marque ajustar o estoque ao salvar: o sistema acerta o estoque e o ajuste fica registrado como movimento de auditoria.' : ''}</p>
+  <div class="card pad">
+    <label>Data da contagem
+      <input id="audData" type="date" value="${esc(S.auditoriaDate)}">
+    </label>
+    <div class="min">${d.resumo.contados} de ${d.resumo.itens} item(ns) com contagem · ${d.resumo.comDiferenca} com diferença · ${d.resumo.semCusto} sem custo${admin && d.resumo.impactoTotal != null && d.resumo.comDiferenca ? ` · <b>diferenças somam ${money(d.resumo.impactoTotal)}</b> (contado − sistema, ao custo atual)` : ''}</div>
+  </div>
+  ${d.itens.length ? d.itens.map((i) => `
+  <div class="row">
+    <div>
+      <div class="name">${esc(i.nome)} ${i.grupo ? `<span class="tag">${esc(i.grupo)}</span>` : ''} ${i.semCusto ? '<span class="tag red">sem custo</span>' : ''} ${difTag(i)}</div>
+      <div class="min">estoque do sistema <b>${fmtQty(i.estoqueSistema)}</b> ${esc(i.unidade)}${i.estoqueMinimo ? ` · mín. ${fmtQty(i.estoqueMinimo)}` : ''}${i.contagemFisica != null ? ` · última contagem ${fmtQty(i.contagemFisica)} em ${fmtDate(i.contagemData)} (sistema era ${fmtQty(i.sistemaNaContagem)})${i.contagemAjustada ? ' · ajustado' : ''}` : ' · nunca contado'}${admin && i.custo ? ` · custo ${money(i.custo)}/${esc(i.unidade)}` : ''}</div>
+    </div>
+    <div class="btns">
+      <input class="aud-contagem" type="number" min="0" step="any" inputmode="decimal" data-item="${i.itemId}"
+        placeholder="contado" aria-label="Quantidade contada de ${esc(i.nome)}">
+    </div>
+  </div>`).join('') : '<div class="card pad center">Nenhum item de estoque cadastrado ainda.</div>'}
+  ${admin ? '<label class="chk"><input type="checkbox" id="audAjustar"> Ajustar o estoque do sistema para a contagem (administrador)</label>' : ''}
+  <button class="btn primary" data-act="audContagemSalvar">Salvar contagem e conciliar</button>`;
 }
 
 // Embalagem: contagem física separada do estoque do sistema, teto semanal
@@ -7328,6 +7381,19 @@ document.addEventListener('change', async (e) => {
     render();
     try {
       S.embalagem = await api('GET', `/api/embalagem?data=${S.embalagemDate}`);
+    } catch (err) {
+      toast(err.message, 'error');
+    }
+    render();
+    return;
+  }
+  if (e.target.id === 'audData') {
+    if (!e.target.value) return;
+    S.auditoriaDate = e.target.value;
+    S.auditoria = null;
+    render();
+    try {
+      S.auditoria = await api('GET', `/api/estoque/auditoria?data=${S.auditoriaDate}`);
     } catch (err) {
       toast(err.message, 'error');
     }

@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.74.2',
+    date: '2026-12-29',
+    time: '11:35',
+    changes: [
+      'Auditoria de estoque (pedido do Elvis em 29/12/2026): nova aba “Auditoria de estoque” dentro de Itens. Ela lista TODOS os itens de estoque com a quantidade do sistema e um campo “contado” para digitar a contagem física real, item por item — é a tela para visualizar o estoque e contar de verdade, sem caçar item por item.',
+      'Ao salvar, a contagem fica gravada com o estoque do sistema daquele momento e a tela faz a CONCILIAÇÃO: cada item mostra a diferença da última contagem (contado − sistema na hora da contagem), com selo vermelho quando falta e laranja quando sobra; para administradores, a diferença também aparece em reais (diferença × custo) e o topo soma o total das diferenças. Contar NÃO muda o estoque do sistema.',
+      'Com a caixa “Ajustar o estoque do sistema para a contagem” marcada (só administrador), o sistema acerta o estoque para o valor contado e registra cada ajuste como movimento de estoque nomeado (“Ajuste pela auditoria de estoque de <data>”), rastreável no histórico do item. Sem a caixa, nada muda no estoque — igual à contagem de embalagem. Por dentro: tabela nova stock_counts e endpoints GET /api/estoque/auditoria e POST /api/estoque/auditoria/contagem, com a ação registrada na auditoria do sistema.',
+    ],
+  },
+  {
     version: '2.74.1',
     date: '2026-12-29',
     time: '11:22',

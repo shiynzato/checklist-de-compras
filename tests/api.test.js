@@ -4749,3 +4749,48 @@ test('notas de compra: envio, listagem só do administrador, link temporário e 
   assert.equal(fakeStorage.files.size, 0, 'foto apagada do armazenamento');
   assert.equal((await call('GET', `/api/notas/${env.data.id}/link`, caldinAdmin)).status, 404);
 });
+
+test('auditoria de estoque: contagem geral concilia sem mudar o estoque; ajuste é só do administrador', async () => {
+  const admin = (await call('POST', '/api/login', null, {
+    company: 'admin', username: 'elvis', password: 'elvis123',
+  })).data.token;
+  const hoje = todayISO();
+  const antes = (await call('GET', `/api/estoque/auditoria?data=${hoje}`, admin)).data;
+  assert.ok(antes.itens.length >= 1, 'itens de estoque listados na auditoria');
+  const item = antes.itens[0];
+  const sistema = item.estoqueSistema;
+  // Contar não muda o estoque do sistema; a diferença aparece na conciliação
+  const contagem = await call('POST', '/api/estoque/auditoria/contagem', admin, {
+    data: hoje, contagens: [{ itemId: item.itemId, quantidadeFisica: sistema + 2 }],
+  });
+  assert.equal(contagem.status, 201, JSON.stringify(contagem.data));
+  assert.equal(contagem.data.contagens[0].diferenca, 2);
+  assert.equal(contagem.data.contagens[0].estoqueAjustado, false);
+  const meio = (await call('GET', `/api/estoque/auditoria?data=${hoje}`, admin)).data;
+  const itemMeio = meio.itens.find((i) => i.itemId === item.itemId);
+  assert.equal(itemMeio.estoqueSistema, sistema, 'contagem não muda o estoque do sistema');
+  assert.equal(itemMeio.contagemFisica, sistema + 2);
+  assert.equal(itemMeio.sistemaNaContagem, sistema);
+  assert.equal(itemMeio.diferenca, 2);
+  assert.ok(meio.resumo.comDiferenca >= 1, 'resumo conta o item com diferença');
+  // Supervisor conta, mas não ajusta o estoque do sistema
+  const sup = await call('POST', '/api/estoque/auditoria/contagem', supervisorToken, {
+    data: hoje, ajustarEstoque: true, contagens: [{ itemId: item.itemId, quantidadeFisica: 0 }],
+  });
+  assert.equal(sup.status, 403);
+  // Administrador ajustando: o estoque do sistema vira a contagem
+  const ajuste = await call('POST', '/api/estoque/auditoria/contagem', admin, {
+    data: hoje, ajustarEstoque: true, contagens: [{ itemId: item.itemId, quantidadeFisica: sistema + 2 }],
+  });
+  assert.equal(ajuste.status, 201, JSON.stringify(ajuste.data));
+  assert.equal(ajuste.data.contagens[0].estoqueAjustado, true);
+  const fim = (await call('GET', `/api/estoque/auditoria?data=${hoje}`, admin)).data;
+  assert.equal(fim.itens.find((i) => i.itemId === item.itemId).estoqueSistema, sistema + 2);
+  // Devolve o estoque ao valor original para não contaminar outros testes
+  const volta = await call('POST', '/api/estoque/auditoria/contagem', admin, {
+    data: hoje, ajustarEstoque: true, contagens: [{ itemId: item.itemId, quantidadeFisica: sistema }],
+  });
+  assert.equal(volta.status, 201);
+  const restaurado = (await call('GET', `/api/estoque/auditoria?data=${hoje}`, admin)).data;
+  assert.equal(restaurado.itens.find((i) => i.itemId === item.itemId).estoqueSistema, sistema);
+});

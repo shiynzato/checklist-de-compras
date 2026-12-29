@@ -35,6 +35,7 @@ const { registerVendasRoutes } = require('./vendas');
 const { registerFechamentoDiaRoutes } = require('./fechamento-dia');
 const { registerConsumoEquipeRoutes } = require('./consumo-equipe');
 const { registerEmbalagemRoutes } = require('./embalagem');
+const { registerStockAuditRoutes } = require('./auditoria-estoque');
 const { createMailer } = require('./mailer');
 const { createWhatsAppSender } = require('./whatsapp');
 const { registerSenhaRoutes, cleanEmail } = require('./senha');
@@ -1287,6 +1288,7 @@ function createApp({ pool, mailer = createMailer(), whatsapp = createWhatsAppSen
   registerFechamentoDiaRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
   registerConsumoEquipeRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
   registerEmbalagemRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
+  registerStockAuditRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
 
   // ---------- livro de ocorrências (leitura só administradores) ----------
   registerOcorrenciaRoutes(app, { pool, auth, requireRole, requireCompany, audit });
