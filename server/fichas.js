@@ -44,7 +44,11 @@ function convertDensity(qty, fromUnit, toUnit, name = '') {
 }
 const ROTULO_REFERENCIA = 'provisório — média/referência de mercado, confirmar preço nosso';
 
-async function loadFichas(pool, companyId) {
+async function loadFichas(pool, companyId, opts = {}) {
+  // Receita completa (modo de preparo) é conteúdo só de administrador: sem
+  // opts.includeRecipeText (que a rota só liga com role 'admin'), o campo
+  // recipeText nem entra no objeto da ficha — nunca trafega para os demais.
+  const includeRecipeText = !!(opts && opts.includeRecipeText);
   const today = todayISO();
   const { rows: comp } = await pool.query(
     'SELECT ifood_discount_pct, ifood_discount_confirmed FROM companies WHERE id = $1', [companyId]
@@ -330,6 +334,7 @@ async function loadFichas(pool, companyId) {
       temEstimativa,
       ingredientesEstimados: ingredients.filter((x) => x.custoEstimado).map((x) => x.name),
       yieldText: p.yield_text, notes: p.notes,
+      ...(includeRecipeText ? { recipeText: p.recipe_text || '' } : {}),
       yieldQty: Number(p.yield_qty || 0), yieldUnit: p.yield_unit,
       portionQty: Number(p.portion_qty || 0), portionUnit: p.portion_unit,
       cmvTarget: Number(p.cmv_target || 30),
@@ -512,10 +517,17 @@ async function assertNoCycle(pool, companyId, productId, ingredients) {
   for (const sub of subs) visit(sub, productId ? [productId] : []);
 }
 
-async function validateFicha(pool, companyId, body, productId = null) {
+async function validateFicha(pool, companyId, body, productId = null, opts = {}) {
   const name = String(body.name || '').trim().slice(0, 120);
   const yieldText = String(body.yieldText || '').trim().slice(0, 80);
   const notes = String(body.notes || '').trim().slice(0, 500);
+  // Receita completa (modo de preparo): só administrador escreve (a rota liga
+  // opts.canEditRecipe com role 'admin'). Sem a permissão ou sem o campo no
+  // corpo, fica null = "não mexe": na edição o valor salvo é preservado e na
+  // criação nasce vazio. Campo enviado por não-admin é ignorado, sem erro.
+  const recipeRaw = body.recipeText !== undefined ? body.recipeText : body.recipe_text;
+  const recipeText = opts.canEditRecipe && recipeRaw !== undefined
+    ? String(recipeRaw || '').slice(0, 20000) : null;
   if (!name) throw httpError(400, 'Informe o nome do produto');
   const ingredients = cleanIngredients(body.ingredients);
   if (!ingredients.length) throw httpError(400, 'Inclua pelo menos um ingrediente');
@@ -572,7 +584,7 @@ async function validateFicha(pool, companyId, body, productId = null) {
     body.marginTarget == null || body.marginTarget === '' ? 40 : body.marginTarget, 99);
   if (marginTarget == null || marginTarget <= 0) throw httpError(400, 'Margem alvo inválida (use um número entre 1 e 99)');
   return {
-    name, kind, marginTarget, yieldText, notes, ingredients,
+    name, kind, marginTarget, yieldText, notes, ingredients, recipeText,
     yieldQty, yieldUnit, portionQty, portionUnit, cmvTarget,
     salePrice, salePriceIfood,
     recipeEstimated: !!(body.recipeEstimated ?? body.receitaEstimada ?? body.estimated),
@@ -667,16 +679,16 @@ async function applyIngredientPrices(client, companyId, ingredients) {
 }
 
 // Cria a ficha (usado pela tela e pela integração do Muse)
-async function createFicha(pool, companyId, body) {
-  const v = await validateFicha(pool, companyId, body);
+async function createFicha(pool, companyId, body, opts = {}) {
+  const v = await validateFicha(pool, companyId, body, null, opts);
   const id = newId();
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     await client.query(
-      `INSERT INTO products (id, company_id, name, yield_text, notes, yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price, sale_price_ifood, product_kind, margin_target, recipe_estimated)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
-      [id, companyId, v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, v.salePriceIfood, v.kind, v.marginTarget, v.recipeEstimated]
+      `INSERT INTO products (id, company_id, name, yield_text, notes, yield_qty, yield_unit, portion_qty, portion_unit, cmv_target, sale_price, sale_price_ifood, product_kind, margin_target, recipe_estimated, recipe_text)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`,
+      [id, companyId, v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, v.salePriceIfood, v.kind, v.marginTarget, v.recipeEstimated, v.recipeText ?? '']
     );
     await saveIngredients(client, id, v.ingredients);
     const precosAlterados = await applyIngredientPrices(client, companyId, v.ingredients);
@@ -691,17 +703,18 @@ async function createFicha(pool, companyId, body) {
 }
 
 // Atualiza a ficha inteira (tela e integração)
-async function updateFicha(pool, companyId, id, body) {
-  const v = await validateFicha(pool, companyId, body, id);
+async function updateFicha(pool, companyId, id, body, opts = {}) {
+  const v = await validateFicha(pool, companyId, body, id, opts);
   const client = await pool.connect();
   try {
     await client.query('BEGIN');
     const { rowCount } = await client.query(
       `UPDATE products SET name = $1, yield_text = $2, notes = $3, yield_qty = $4, yield_unit = $5,
               portion_qty = $6, portion_unit = $7, cmv_target = $8, sale_price = $9, sale_price_ifood = $12,
-              product_kind = $13, margin_target = $14, recipe_estimated = $15
+              product_kind = $13, margin_target = $14, recipe_estimated = $15,
+              recipe_text = COALESCE($16, recipe_text)
         WHERE id = $10 AND company_id = $11`,
-      [v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, id, companyId, v.salePriceIfood, v.kind, v.marginTarget, v.recipeEstimated]
+      [v.name, v.yieldText, v.notes, v.yieldQty, v.yieldUnit, v.portionQty, v.portionUnit, v.cmvTarget, v.salePrice, id, companyId, v.salePriceIfood, v.kind, v.marginTarget, v.recipeEstimated, v.recipeText]
     );
     if (!rowCount) throw httpError(404, 'Ficha não encontrada');
     await client.query('DELETE FROM product_ingredients WHERE product_id = $1', [id]);
@@ -795,8 +808,8 @@ function alertaCmv(p) {
   return alertas;
 }
 
-async function loadGuiado(pool, companyId) {
-  const data = await loadFichas(pool, companyId);
+async function loadGuiado(pool, companyId, opts = {}) {
+  const data = await loadFichas(pool, companyId, opts);
   const principais = PRINCIPAIS.map((def) => {
     const ficha = data.products.find((x) => def.nomes.includes(normNome(x.name))) || null;
     return {
@@ -870,7 +883,8 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
 
   app.get('/api/fichas', auth, async (req, res) => {
     requireCompany(req);
-    const data = await loadFichas(pool, req.user.companyId);
+    // Receita completa (modo de preparo) só trafega para administrador
+    const data = await loadFichas(pool, req.user.companyId, { includeRecipeText: req.user.role === 'admin' });
     // Preços (custo, CMV, preço de venda) só para quem tem a permissão de preços
     if (hasPerm(req.user, 'precos')) return res.json(data);
     res.json({
@@ -928,7 +942,7 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
   // Abastecer guiado dos 5 pratos principais + custo das embalagens
   app.get('/api/fichas/guiado', auth, manager, async (req, res) => {
     requireCompany(req);
-    res.json(await loadGuiado(pool, req.user.companyId));
+    res.json(await loadGuiado(pool, req.user.companyId, { includeRecipeText: req.user.role === 'admin' }));
   });
 
   app.put('/api/admin/fichas/embalagens/:itemId/custo', auth, manager, async (req, res) => {
@@ -961,7 +975,7 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
       cmvTarget: b.cmvTarget,
     });
     await audit(req.user, 'ficha_guiado', name + (precosAlterados?.length ? ` · preço editado: ${precosAlterados.map((x) => `${x.nome} R$ ${x.preco}/${x.unidade}`).join(', ')}` : ''));
-    res.json({ ok: true, guiado: await loadGuiado(pool, req.user.companyId) });
+    res.json({ ok: true, guiado: await loadGuiado(pool, req.user.companyId, { includeRecipeText: req.user.role === 'admin' }) });
   });
 
   app.post('/api/admin/fichas/:id/preco-referencia', auth, manager, async (req, res) => {
@@ -974,14 +988,14 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
 
   app.post('/api/admin/fichas', auth, manager, async (req, res) => {
     requireCompany(req);
-    const { id, name, precosAlterados } = await createFicha(pool, req.user.companyId, req.body);
+    const { id, name, precosAlterados } = await createFicha(pool, req.user.companyId, req.body, { canEditRecipe: req.user.role === 'admin' });
     await audit(req.user, 'ficha_criada', name + (precosAlterados?.length ? ` · preço editado: ${precosAlterados.map((x) => `${x.nome} R$ ${x.preco}/${x.unidade}`).join(', ')}` : ''));
     res.status(201).json({ id });
   });
 
   app.put('/api/admin/fichas/:id', auth, manager, async (req, res) => {
     requireCompany(req);
-    const { name, precosAlterados } = await updateFicha(pool, req.user.companyId, req.params.id, req.body);
+    const { name, precosAlterados } = await updateFicha(pool, req.user.companyId, req.params.id, req.body, { canEditRecipe: req.user.role === 'admin' });
     await audit(req.user, 'ficha_editada', name + (precosAlterados?.length ? ` · preço editado: ${precosAlterados.map((x) => `${x.nome} R$ ${x.preco}/${x.unidade}`).join(', ')}` : ''));
     res.json({ ok: true });
   });

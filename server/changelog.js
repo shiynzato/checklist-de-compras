@@ -5,6 +5,16 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.73.0',
+    date: '2026-12-28',
+    time: '22:24',
+    changes: [
+      'A ficha técnica ganhou a RECEITA COMPLETA (pedido do Elvis em 28/12/2026): além dos ingredientes com quantidades e custos, a ficha agora guarda também o texto da receita inteira — os ingredientes e o modo de preparo, o passo a passo de como fazer. Na tela da ficha, a seção “📖 Receita completa — só administradores” mostra o texto com as quebras de linha; no formulário de editar a ficha, o administrador escreve ou ajusta a receita no campo grande e salva junto com o resto da ficha.',
+      'A receita completa é informação administrativa: SOMENTE administradores veem. O servidor nem envia o texto para supervisor e funcionário — não é só esconder na tela: quem não é administrador não recebe a receita em nenhuma resposta do sistema, e se alguém sem ser administrador tentar salvar uma receita por fora, ela é ignorada e a receita guardada não muda. Editar a ficha sem mexer na receita (por exemplo, pelo abastecer guiado) também não apaga a receita salva.',
+      'Enquanto a receita de uma ficha não for escrita, o administrador vê a pendência nomeada na própria seção: “⚠ Receita completa ainda não escrita”. Por dentro: coluna nova recipe_text em products; o campo recipeText só entra no payload de GET /api/fichas e do guiado quando o usuário é role admin, e POST/PUT de ficha só aceitam o campo de administrador (COALESCE preserva o valor nas edições dos demais).',
+    ],
+  },
+  {
     version: '2.72.0',
     date: '2026-12-27',
     time: '22:55',

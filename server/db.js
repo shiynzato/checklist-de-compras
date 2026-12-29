@@ -357,6 +357,7 @@ CREATE TABLE IF NOT EXISTS products (
   name        TEXT NOT NULL,
   yield_text  TEXT NOT NULL DEFAULT '',
   notes       TEXT NOT NULL DEFAULT '',
+  recipe_text TEXT NOT NULL DEFAULT '',
   active      BOOLEAN NOT NULL DEFAULT TRUE,
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -560,6 +561,9 @@ ALTER TABLE items ADD COLUMN IF NOT EXISTS cost_source TEXT NOT NULL DEFAULT '';
 -- recipe_estimated marca receita provisória/estimada (selo na tela; nunca
 -- baixar preço nem subir sem confirmar com a cozinha).
 ALTER TABLE products ADD COLUMN IF NOT EXISTS recipe_estimated BOOLEAN NOT NULL DEFAULT FALSE;
+-- Receita completa (ingredientes + modo de preparo) da ficha técnica: conteúdo
+-- administrativo, só administradores recebem/veem (o corte é no servidor).
+ALTER TABLE products ADD COLUMN IF NOT EXISTS recipe_text TEXT NOT NULL DEFAULT '';
 ALTER TABLE products ADD COLUMN IF NOT EXISTS catalog_key TEXT;
 CREATE UNIQUE INDEX IF NOT EXISTS products_catalog_key
   ON products (company_id, catalog_key) WHERE catalog_key IS NOT NULL;

@@ -3809,7 +3809,10 @@ document.addEventListener('click', (e) => {
 });
 
 function fichaForm(f) {
-  const v = f || { name: '', yieldText: '', notes: '', ingredients: [], yieldQty: '', yieldUnit: 'litro', portionQty: '', portionUnit: 'ml', cmvTarget: 30, salePrice: '', salePriceIfood: '', kind: S.fichaGrupo || 'manipulado', marginTarget: 40 };
+  const v = f || { name: '', yieldText: '', notes: '', ingredients: [], yieldQty: '', yieldUnit: 'litro', portionQty: '', portionUnit: 'ml', cmvTarget: 30, salePrice: '', salePriceIfood: '', kind: S.fichaGrupo || 'manipulado', marginTarget: 40, recipeText: S.user && S.user.role === 'admin' ? '' : undefined };
+  // Receita completa só existe no formulário quando a ficha veio com o campo
+  // (o servidor só manda para administrador) ou numa ficha nova de admin.
+  const showRecipe = v.recipeText !== undefined;
   const kind = v.kind || 'manipulado';
   const industrializado = kind === 'industrializado';
   const rows = v.ingredients.length
@@ -3858,6 +3861,10 @@ function fichaForm(f) {
     <label>Observações (opcional)
       <input name="notes" maxlength="500" value="${esc(v.notes)}">
     </label>
+    ${showRecipe ? `
+    <label>📖 Receita completa — só administradores (ingredientes e modo de preparo)
+      <textarea name="recipeText" rows="10" maxlength="20000" placeholder="Escreva a receita completa: os ingredientes, as quantidades e o passo a passo de como fazer. Este texto só aparece para administradores.">${esc(v.recipeText || '')}</textarea>
+    </label>` : ''}
     <fieldset>
       <legend>${industrializado ? 'Item comprado pronto e embalagem de expedição — preço de compra das compras, editável' : 'Ingredientes e embalagem — preço lançado das compras, editável (embalagem/porção = pote, tampa, sacola, talher de cada pote)'}</legend>
       <div id="ingList">${rows}</div>
@@ -3879,6 +3886,9 @@ function fichaBody(fd) {
   return {
     name: fd.get('name'),
     notes: fd.get('notes') || '',
+    // Receita completa: só vai no corpo quando o campo existiu no formulário
+    // (só administrador vê o campo); sem campo, o servidor preserva o salvo.
+    ...(fd.get('recipeText') != null ? { recipeText: fd.get('recipeText') || '' } : {}),
     yieldQty: Number(fd.get('yieldQty') || 0),
     yieldUnit: fd.get('yieldUnit') || '',
     portionQty: Number(fd.get('portionQty') || 0),
@@ -3947,6 +3957,7 @@ function openFicha(id) {
       : p.yieldQty ? `<p class="muted">Rende <b>${p.yieldQty} ${esc(p.yieldUnit)}</b>${p.portionQty ? ` · porção de <b>${p.portionQty} ${esc(p.portionUnit)}</b>` : ''}</p>` : ''}
     ${p.receitaEstimada ? '<p><span class="tag estimativa">receita estimada — provisória: confirmar quantidades com a cozinha antes de mexer em preço</span></p>' : ''}
     ${p.notes ? `<p class="muted">${esc(p.notes)}</p>` : ''}
+    ${p.recipeText !== undefined ? `<div class="card pad"><div class="name">📖 Receita completa — só administradores</div>${p.recipeText ? `<div class="notice-text">${esc(p.recipeText)}</div>` : '<div class="min">⚠ Receita completa ainda não escrita</div>'}</div>` : ''}
     ${(p.faltas || []).length ? `<div class="card pad"><div class="name">⚠ ${p.industrializado ? 'Pendências' : 'Falta abastecer'}</div>${p.faltas.map((f) => `<div class="min">• ${esc(f)}</div>`).join('')}</div>` : (manager ? `<p><span class="tag green">✓ ${p.industrializado ? 'com preço de compra e de venda' : 'ficha completa'}</span></p>` : '')}
     ${economicsPanel(p)}
     <p class="muted">${p.industrializado ? 'Item comprado pronto e embalagem:' : 'Situação dos ingredientes hoje (pelo checklist):'}</p>
@@ -4104,7 +4115,7 @@ Object.assign(ACT, {
       marginTarget: p.marginTarget || 40,
       salePrice: p.salePrice,
       salePriceIfood: p.salePriceIfood,
-      recipeEstimated: !!p.receitaEstimada, ingredients: p.ingredients.map((x) => ({ itemId: x.itemId, subProductId: x.subProductId, name: x.name, cost: x.cost, qtyNum: x.qtyNum, qtyUnit: x.qtyUnit, perPortion: x.perPortion })),
+      recipeEstimated: !!p.receitaEstimada, recipeText: p.recipeText, ingredients: p.ingredients.map((x) => ({ itemId: x.itemId, subProductId: x.subProductId, name: x.name, cost: x.cost, qtyNum: x.qtyNum, qtyUnit: x.qtyUnit, perPortion: x.perPortion })),
     };
     openModal('Editar ficha técnica', fichaForm(f), async (fd) => {
       await api('PUT', `/api/admin/fichas/${f.id}`, fichaBody(fd));

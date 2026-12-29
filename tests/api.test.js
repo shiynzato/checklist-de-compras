@@ -1099,6 +1099,61 @@ test('fichas técnicas: criar, ver o estoque de hoje, mandar produzir, editar e 
   assert.ok(!(await call('GET', '/api/fichas', joao)).data.products.some((p) => p.id === fichaId));
 });
 
+test('ficha técnica: receita completa (modo de preparo) só aparece e só salva para administrador', async () => {
+  const ativos = (await call('GET', '/api/admin/items', caldinAdmin)).data.items.filter((i) => i.active);
+  const [a] = ativos;
+  const receita = 'Ferver 10 litros de água.\nJuntar os temperos e cozinhar por 2 horas.';
+  // Administrador cria a ficha já com a receita completa
+  const created = await call('POST', '/api/admin/fichas', caldinAdmin, {
+    name: 'Caldo com receita completa', ingredients: [{ itemId: a.id, quantity: '1 kg' }], recipeText: receita,
+  });
+  assert.equal(created.status, 201, JSON.stringify(created.data));
+  const fichaId = created.data.id;
+  const buscar = async (token) => (await call('GET', '/api/fichas', token)).data.products.find((p) => p.id === fichaId);
+
+  // (a) administrador recebe o campo recipeText com o texto salvo
+  const doAdmin = await buscar(caldinAdmin);
+  assert.equal(doAdmin.recipeText, receita, 'admin recebe a receita completa');
+
+  // (b) supervisor (tem permissão de preços, mas não é admin) NÃO recebe o campo
+  const doSupervisor = await buscar(supervisorToken);
+  assert.ok(doSupervisor, 'supervisor vê a ficha');
+  assert.ok(!('recipeText' in doSupervisor), 'supervisor não recebe a receita completa');
+  // funcionário também não recebe o campo
+  const doFuncionario = await buscar(joao);
+  assert.ok(doFuncionario, 'funcionário vê a ficha');
+  assert.ok(!('recipeText' in doFuncionario), 'funcionário não recebe a receita completa');
+
+  // (d) supervisor tenta salvar uma receita: pedido passa, mas o campo é ignorado
+  const putSupervisor = await call('PUT', `/api/admin/fichas/${fichaId}`, supervisorToken, {
+    name: 'Caldo com receita completa', ingredients: [{ itemId: a.id, quantity: '1 kg' }],
+    recipeText: 'receita falsa escrita pelo supervisor',
+  });
+  assert.equal(putSupervisor.status, 200, JSON.stringify(putSupervisor.data));
+  assert.equal((await buscar(caldinAdmin)).recipeText, receita, 'receita não muda quando não-admin salva');
+
+  // Edição de não-admin sem o campo também preserva a receita (abastecer guiado idem)
+  assert.equal((await call('PUT', `/api/admin/fichas/${fichaId}`, supervisorToken, {
+    name: 'Caldo com receita completa', ingredients: [{ itemId: a.id, quantity: '2 kg' }],
+  })).status, 200);
+  assert.equal((await buscar(caldinAdmin)).recipeText, receita, 'receita preservada em edição sem o campo');
+
+  // (c) administrador edita (aceita recipe_text) e o novo texto persiste
+  const novaReceita = 'Nova receita da casa.\nPasso 1: refogar.\nPasso 2: cozinhar por 3 horas.';
+  assert.equal((await call('PUT', `/api/admin/fichas/${fichaId}`, caldinAdmin, {
+    name: 'Caldo com receita completa', ingredients: [{ itemId: a.id, quantity: '1 kg' }], recipe_text: novaReceita,
+  })).status, 200);
+  assert.equal((await buscar(caldinAdmin)).recipeText, novaReceita, 'admin salva e a receita persiste');
+
+  // Administrador pode apagar a receita (texto vazio é valor válido)
+  assert.equal((await call('PUT', `/api/admin/fichas/${fichaId}`, caldinAdmin, {
+    name: 'Caldo com receita completa', ingredients: [{ itemId: a.id, quantity: '1 kg' }], recipeText: '',
+  })).status, 200);
+  assert.equal((await buscar(caldinAdmin)).recipeText, '', 'admin consegue limpar a receita');
+
+  assert.equal((await call('DELETE', `/api/admin/fichas/${fichaId}`, caldinAdmin)).status, 200);
+});
+
 test('catálogo de tarefas: mesmo nome (sem diferenciar maiúsculas) não é cadastrado de novo', async () => {
   const base = { assignedUserId: joaoUserId, startDate: todayISO(), recurrence: 'none' };
   assert.equal((await call('POST', '/api/admin/tasks', caldinAdmin, { ...base, title: 'Limpar a caixa de gordura' })).status, 201);
