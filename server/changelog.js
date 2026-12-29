@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.75.1',
+    date: '2026-12-29',
+    time: '11:57',
+    changes: [
+      'Manutenção de QUALQUER equipamento (pedido do Elvis em 29/12/2026, com print): no cadastro de nova manutenção, o campo Equipamento vinha preenchido com “Câmara fria” e a lista de sugestões filtrada por esse texto — na tela parecia travado só para a câmara fria. Agora o campo abre VAZIO e livre: aceita qualquer equipamento da loja (freezer, coifa, forno, fritadeira, máquina de gelo…), com placeholder explicando e a frase “Campo livre: vale qualquer equipamento da loja, não só a câmara fria”.',
+      'As sugestões do campo viraram atalhos de verdade: juntam os equipamentos JÁ CADASTRADOS na empresa (vindos das manutenções existentes) com uma lista maior de sugestões (Câmara fria, Freezer, Geladeira, Ventiladores, Climatizador, Ar condicionado, Coifa, Motor da coifa, Exaustor, Fogão, Forno, Fritadeira, Máquina de gelo, Compressor, Balança, Liquidificador industrial). O servidor já aceitava qualquer equipamento e a tela de Manutenção já agrupava por equipamento — nada muda nos dados já cadastrados.',
+    ],
+  },
+  {
     version: '2.75.0',
     date: '2026-12-29',
     time: '11:15',

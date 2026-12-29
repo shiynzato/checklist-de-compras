@@ -5455,7 +5455,7 @@ function viewCamProducao() {
 }
 
 // Equipamentos sugeridos no cadastro (pode digitar outro nome)
-const EQUIPMENT_SUGGESTIONS = ['Câmara fria', 'Freezer', 'Ventiladores', 'Climatizador', 'Ar condicionado', 'Coifa', 'Motor da coifa', 'Fogão'];
+const EQUIPMENT_SUGGESTIONS = ['Câmara fria', 'Freezer', 'Geladeira', 'Ventiladores', 'Climatizador', 'Ar condicionado', 'Coifa', 'Motor da coifa', 'Exaustor', 'Fogão', 'Forno', 'Fritadeira', 'Máquina de gelo', 'Compressor', 'Balança', 'Liquidificador industrial'];
 
 function viewCamManut() {
   const plans = S.camManut || [];
@@ -5552,10 +5552,13 @@ Object.assign(ACT, {
   },
 
   camNewManut: () => {
+    const jaCadastrados = [...new Set((S.camManut || []).map((p) => p.equipment).filter(Boolean))];
+    const sugestoes = [...new Set([...jaCadastrados, ...EQUIPMENT_SUGGESTIONS])];
     openModal('Nova manutenção', `
       <label>Equipamento
-        <input name="equipment" required maxlength="80" list="equipList" value="Câmara fria" placeholder="ex.: Freezer 1">
-        <datalist id="equipList">${EQUIPMENT_SUGGESTIONS.map((e) => `<option value="${esc(e)}">`).join('')}</datalist>
+        <input name="equipment" required maxlength="80" list="equipList" placeholder="Digite qualquer equipamento: ex.: Freezer 1, Coifa, Forno">
+        <datalist id="equipList">${sugestoes.map((e) => `<option value="${esc(e)}">`).join('')}</datalist>
+        <span class="min">Campo livre: vale qualquer equipamento da loja, não só a câmara fria. As sugestões são só atalhos e incluem os equipamentos já cadastrados.</span>
       </label>
       <label>O que deve ser feito
         <input name="name" required maxlength="120" placeholder="ex.: Limpeza do evaporador e borrachas">
