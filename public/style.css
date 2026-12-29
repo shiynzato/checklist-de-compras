@@ -672,6 +672,15 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .fin-total.alert { border-color: var(--danger); background: var(--danger-soft); }
 .fin-total.alert b { color: var(--danger); }
 .fin-row .fin-btns { align-items: center; }
+/* Financeiro: botões de ação menores (pedido do Elvis em 29/12/2026, com print):
+   o ✓ de baixa tinha 74px de largura e, somado ao ✎ e ao botão Detalhes, espremia
+   o título da conta a ponto de cortar o nome (ex.: "Prefeitura" virava "Pref ei...").
+   Nas linhas do Financeiro os três botões ficam compactos e o título ganha o espaço. */
+.item.compact.list-row.fin-row { column-gap: 8px; }
+.item.compact.list-row.fin-row .btns { gap: 4px; }
+.item.compact.list-row.fin-row .btns .btn { min-height: 30px; padding: 3px 8px; font-size: .78rem; }
+.item.compact.list-row.fin-row .btns .btn.square-btn,
+.item.compact.list-row.fin-row .btns .btn.ok.icon-btn { width: 32px; min-width: 32px; height: 30px; min-height: 30px; padding: 0; font-size: .92rem; }
 .fin-valor { font-weight: 700; font-size: clamp(.8rem, 3.6vw, .9rem); letter-spacing: -.02em; white-space: nowrap; margin-right: 2px; }
 .fin-valor.fin-longo { font-size: clamp(.72rem, 3.2vw, .82rem); }
 .fin-valor.fin-muito-longo { font-size: clamp(.66rem, 2.9vw, .75rem); }

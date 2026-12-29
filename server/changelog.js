@@ -5,12 +5,11 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
-    version: '2.74.0',
+    version: '2.73.1',
     date: '2026-12-29',
-    time: '10:00',
+    time: '11:14',
     changes: [
-      'Compras: botão 📷 Nota para enviar a foto da nota fiscal (reduzida no celular). A foto é guardada no Supabase Storage, em bucket privado.',
-      'Notas: o administrador vê a lista, abre a foto por um link que vale 5 minutos e pode excluir a nota.',
+      'Financeiro: botões de ação das contas menores (pedido do Elvis em 29/12/2026, com print: "não dá para ler o título"). O botão verde de baixa (✓) tinha 74px de largura e, somado ao lápis de editar (✎) e ao botão Detalhes, espremia o nome da conta a ponto de cortar o título (na foto, "Prefeitura" aparecia como "Pref ei..."). Agora, só nas linhas do Financeiro: o ✓ e o ✎ viram quadradinhos de 32×30px, o Detalhes fica com fonte e respiro menores e o espaço entre os botões cai de 8px para 4px — o título da conta ganha cerca de 80px e volta a caber inteiro. As demais listas (compras, checklist) não mudam.',
     ],
   },
   {
