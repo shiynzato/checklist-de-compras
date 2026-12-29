@@ -152,6 +152,19 @@ CREATE TABLE IF NOT EXISTS api_keys (
   revoked_at   TIMESTAMPTZ
 );
 
+-- Notas fiscais e comprovantes de compra: a foto fica no Supabase Storage; aqui, só o registro
+CREATE TABLE IF NOT EXISTS notas_compra (
+  id           TEXT PRIMARY KEY,
+  company_id   TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  storage_path TEXT NOT NULL,
+  mime         TEXT NOT NULL DEFAULT 'image/jpeg',
+  size_bytes   INTEGER NOT NULL DEFAULT 0,
+  note         TEXT NOT NULL DEFAULT '',
+  created_by   TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at   TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS notas_company ON notas_compra (company_id, created_at);
+
 CREATE TABLE IF NOT EXISTS day_messages (
   id          TEXT PRIMARY KEY,
   company_id  TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,

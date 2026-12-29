@@ -21,6 +21,7 @@ const { registerTaskRoutes, todayISO: todayBrasilia } = require('./tasks');
 const { dayNumber } = require('./versiculos');
 const { registerFormRoutes } = require('./questionarios');
 const { registerIntegrationRoutes } = require('./integracoes');
+const { registerNotaRoutes, createSupabaseStorage } = require('./notas');
 const { CHANGELOG } = require('./changelog');
 const { registerFichaRoutes } = require('./fichas');
 const { registerMercadoRoutes } = require('./mercado');
@@ -165,7 +166,7 @@ function visibility(user, params, alias = 'i') {
   return `(${alias}.assigned_user_id = $${pUser} OR (${alias}.assigned_user_id IS NULL AND ${alias}.sector = ANY($${pSectors}::text[])))`;
 }
 
-function createApp({ pool, mailer = createMailer(), whatsapp = createWhatsAppSender() }) {
+function createApp({ pool, mailer = createMailer(), whatsapp = createWhatsAppSender(), storage = createSupabaseStorage() }) {
   const app = express();
   // Foto comprimida no celular pode chegar a ~400 KB em base64; o limite precisa cobrir isso
   app.set('trust proxy', 1); // o Render fica na frente do app: o endereço real vem no cabeçalho do proxy
@@ -173,6 +174,8 @@ function createApp({ pool, mailer = createMailer(), whatsapp = createWhatsAppSen
   app.use(['/api/ocorrencias', '/api/v1/ocorrencias'], express.json({ limit: '3mb' }));
   // Anexo do Financeiro (foto comprimida ou PDF de até 3 MB em base64)
   app.use(['/api/admin/financeiro', '/api/v1/financeiro', '/api/admin/utilidades', '/api/v1/utilidades'], express.json({ limit: '5mb' }));
+  // Notas de compra: foto reduzida no celular (até ~1,5 MB em base64)
+  app.use(['/api/notas'], express.json({ limit: '3mb' }));
   app.use(express.json({ limit: '600kb' }));
   app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'] }));
 
@@ -1303,6 +1306,7 @@ function createApp({ pool, mailer = createMailer(), whatsapp = createWhatsAppSen
   registerTaskRoutes(app, { pool, auth, requireRole, requirePerm, requireCompany, audit });
   registerFormRoutes(app, { pool, auth, requireRole, requireCompany, audit });
   registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
+  registerNotaRoutes(app, { pool, auth, requireRole, requireCompany, audit, storage });
 
   // Mensagem de bom dia: versículo e incentivo do dia, lidos do banco (um diferente por dia)
   app.get('/api/bom-dia', auth, async (req, res) => {

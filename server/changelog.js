@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.74.0',
+    date: '2026-12-29',
+    time: '10:00',
+    changes: [
+      'Compras: botão 📷 Nota para enviar a foto da nota fiscal (reduzida no celular). A foto é guardada no Supabase Storage, em bucket privado.',
+      'Notas: o administrador vê a lista, abre a foto por um link que vale 5 minutos e pode excluir a nota.',
+    ],
+  },
+  {
     version: '2.73.0',
     date: '2026-12-28',
     time: '22:24',

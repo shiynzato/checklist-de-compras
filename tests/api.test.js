@@ -21,6 +21,14 @@ let server;
 let base;
 const sentEmails = [];
 const sentWhats = [];
+// Armazenamento de notas simulado (o Supabase real não é usado nos testes)
+const fakeStorage = {
+  configured: true,
+  files: new Map(),
+  async upload(path, buffer) { this.files.set(path, buffer); },
+  async signedUrl(path) { return `https://storage.teste/${path}?token=abc`; },
+  async remove(path) { this.files.delete(path); },
+};
 
 async function call(method, url, token, body) {
   const headers = {};
@@ -60,6 +68,7 @@ before(async () => {
     mailer: { configured: true, kind: 'teste', send: async (msg) => { sentEmails.push(msg); } },
     // WhatsApp de mentira: guarda o código que seria enviado (recuperação de senha)
     whatsapp: { configured: true, kind: 'teste', sendCode: async (msg) => { sentWhats.push(msg); } },
+    storage: fakeStorage,
   });
   server = http.createServer(app);
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -4717,4 +4726,26 @@ test('consumo da equipe: baixa após o pagamento zera o aberto e guarda o histó
   const elvisCaranda = (await call('POST', '/api/login', null, { company: 'caranda', username: 'elvis', password: 'elvis123' })).data.token;
   assert.ok(elvisCaranda);
   assert.equal((await call('POST', '/api/consumo-equipe/baixa', elvisCaranda, {})).status, 400, 'sem consumo em aberto, 400');
+});
+
+test('notas de compra: envio, listagem só do administrador, link temporário e exclusão', async () => {
+  const foto = 'data:image/jpeg;base64,/9j/4AAQSkZJRg==';
+  const ruim = await call('POST', '/api/notas', caldinAdmin, { photo: 'data:image/png;base64,AAAA' });
+  assert.equal(ruim.status, 400, 'só JPEG');
+  assert.equal((await call('POST', '/api/notas', liaToken, { photo: foto })).status, 403, 'sem permissão de baixa não envia nota');
+  const env = await call('POST', '/api/notas', caldinAdmin, { photo: foto, note: 'Nota do atacadista' });
+  assert.equal(env.status, 201, JSON.stringify(env.data));
+  assert.equal(fakeStorage.files.size, 1, 'foto guardada no armazenamento');
+  const lista = await call('GET', '/api/notas', caldinAdmin);
+  assert.ok(lista.data.notas.some((n) => n.id === env.data.id && n.note === 'Nota do atacadista'));
+  assert.equal((await call('GET', '/api/notas', liaToken)).status, 403, 'só administrador lista notas');
+  const link = await call('GET', `/api/notas/${env.data.id}/link`, caldinAdmin);
+  assert.equal(link.status, 200);
+  assert.ok(link.data.url.includes('token='));
+  assert.equal(link.data.segundos, 300);
+  assert.equal((await call('GET', `/api/notas/${env.data.id}/link`, liaToken)).status, 403);
+  const apaga = await call('DELETE', `/api/notas/${env.data.id}`, caldinAdmin);
+  assert.equal(apaga.status, 200);
+  assert.equal(fakeStorage.files.size, 0, 'foto apagada do armazenamento');
+  assert.equal((await call('GET', `/api/notas/${env.data.id}/link`, caldinAdmin)).status, 404);
 });

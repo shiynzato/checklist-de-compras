@@ -807,6 +807,8 @@ function viewPurchases() {
     <h2>Pedidos de compra <span class="count">${list.length}</span></h2>
     ${editBtn}
     ${list.length ? '<button class="btn small" data-act="copyList">Copiar lista</button>' : ''}
+    ${S.user.canBuy ? '<button class="btn small" data-act="notaNova">📷 Nota</button>' : ''}
+    ${S.user.role === 'admin' ? '<button class="btn small" data-act="notasLista">Notas</button>' : ''}
     ${list.length && S.user.canBuy ? '<button class="btn primary small" data-act="sendOrder">📤 Enviar WhatsApp</button>' : ''}
   </div>
   <p class="muted">Itens marcados como “Comprar” no checklist e ainda não comprados. Depois de comprar, toque em OK para tirar da lista.</p>
@@ -3976,8 +3978,81 @@ function openFicha(id) {
 
 Object.assign(VIEWS, { fichas: viewFichas });
 
+// Notas de compra: a foto é reduzida no celular (até 1280 px, JPEG) antes de ir ao servidor
+function reduzirFoto(file, maxLado = 1280, qualidade = 0.7) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, maxLado / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k);
+      c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      resolve(c.toDataURL('image/jpeg', qualidade));
+    };
+    img.onerror = () => reject(new Error('Não foi possível ler a foto'));
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+function notasHtml(notas, configurado) {
+  if (!configurado) return '<p class="muted">Armazenamento de notas não configurado. Peça ao administrador para conferir o Supabase no Render.</p>';
+  if (!notas.length) return '<p class="muted">Nenhuma nota guardada ainda.</p>';
+  return notas.map((n) => `
+    <div class="row">
+      <div>
+        <div class="name">${n.note ? esc(n.note) : 'Nota sem observação'}</div>
+        <div class="when">${fmtDateTime(n.createdAt)} · ${esc(n.byName)} · ${n.kb} KB</div>
+      </div>
+      <div class="btns">
+        <button class="btn small" data-act="notaVer" data-id="${n.id}">Ver</button>
+        <button class="btn small danger" data-act="notaExcluir" data-id="${n.id}">Excluir</button>
+      </div>
+    </div>`).join('');
+}
+
 Object.assign(ACT, {
   openFicha: (el) => openFicha(el.dataset.id),
+
+  notaNova: () => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/*';
+    input.capture = 'environment';
+    input.onchange = async () => {
+      const file = input.files[0];
+      if (!file) return;
+      try {
+        const photo = await reduzirFoto(file);
+        const note = prompt('Observação (fornecedor, data), se quiser:', '') || '';
+        await api('POST', '/api/notas', { photo, note });
+        toast('Nota guardada');
+      } catch (err) {
+        toast(err.message);
+      }
+    };
+    input.click();
+  },
+
+  notasLista: async () => {
+    const d = await api('GET', '/api/notas');
+    openModal('Notas de compra', notasHtml(d.notas, d.configured), async () => {}, 'Fechar');
+  },
+
+  notaVer: async (el) => {
+    const d = await api('GET', `/api/notas/${el.dataset.id}/link`);
+    window.open(d.url, '_blank');
+  },
+
+  notaExcluir: async (el) => {
+    if (!confirm('Excluir esta nota? A foto some do armazenamento e não dá para desfazer.')) return;
+    await api('DELETE', `/api/notas/${el.dataset.id}`);
+    toast('Nota excluída');
+    const d = await api('GET', '/api/notas');
+    closeModal();
+    openModal('Notas de compra', notasHtml(d.notas, d.configured), async () => {}, 'Fechar');
+  },
+
 
   guiadoOpen: (el) => {
     const x = (S.guiado?.principais || []).find((g) => g.ficha && g.ficha.id === el.dataset.id);
