@@ -47,6 +47,7 @@ const ACTION_LABELS = {
   comprou: 'Deu baixa em compra',
   desfez_compra: 'Desfez baixa de compra',
   pedido_incluido: 'Incluiu item na lista de compras',
+  compra_historico_criada: 'Registrou compra no histórico de compras',
   item_tipo_alterado: 'Alterou o tipo do item',
   item_criado: 'Criou item',
   item_editado: 'Editou item',
@@ -167,6 +168,12 @@ const S = {
   // aplicado no botão Filtrar — sem deslizar dia a dia (Elvis, 23/12/2026).
   comprasPeriodo: { de: todayISO(), ate: todayISO(), deAplicado: todayISO(), ateAplicado: todayISO() },
   comprasDia: null, // administrador: compras do período aplicado, agrupadas por dia
+  // Histórico de compras (v2.75.0): dentro da aba Compras, a vista
+  // "✓ Compras realizadas" (só administrador, tem valores). Abre no mês.
+  comprasVista: 'pedidos', // pedidos | realizadas
+  comprasHistorico: null, // administrador: compras realizadas do período aplicado
+  histPeriodo: { de: `${todayISO().slice(0, 8)}01`, ate: todayISO(), deAplicado: `${todayISO().slice(0, 8)}01`, ateAplicado: todayISO() },
+  histAberta: null, // compra expandida (itens visíveis) no histórico
   // Financeiro: cada aba (PJ, PF, Duvidoso) é um financeiro próprio e completo,
   // com busca/mês/data só dela — nada de uma aba aparece nem filtra a outra.
   finFilter: {
@@ -279,6 +286,13 @@ async function loadTab(tab = S.tab) {
       S.purchases = pedidos;
       S.boughtRecent = comprados.bought;
       S.feedback = await api('GET', '/api/requests/feedback?days=7');
+      // Histórico de compras (v2.75.0): só administrador (tem valores)
+      if (S.user.role === 'admin' && S.comprasVista === 'realizadas' && S.comprasHistorico == null) {
+        try {
+          const { deAplicado: de, ateAplicado: ate } = S.histPeriodo;
+          S.comprasHistorico = await api('GET', `/api/compras-historico?de=${de}&ate=${ate}`);
+        } catch { S.comprasHistorico = null; }
+      }
       break;
     }
     case 'items':
@@ -804,11 +818,22 @@ function viewPurchases() {
   const d = S.purchases;
   if (!d) return '<p class="muted pad">Carregando pedidos…</p>';
   const list = d.purchases;
+  // Histórico de compras (v2.75.0): o administrador alterna entre os pedidos
+  // em aberto e as compras JÁ realizadas (data, valor e itens de cada uma).
+  const vistaSwitch = S.user.role === 'admin' ? `
+  <div class="fin-view-switch hist-switch" role="group" aria-label="Vista de Compras">
+    <button class="fin-view-btn ${S.comprasVista === 'pedidos' ? 'on' : ''}" data-act="comprasVista" data-vista="pedidos">🛒 Pedidos</button>
+    <button class="fin-view-btn ${S.comprasVista === 'realizadas' ? 'on' : ''}" data-act="comprasVista" data-vista="realizadas">✓ Compras realizadas</button>
+  </div>` : '';
+  if (S.comprasVista === 'realizadas' && S.user.role === 'admin') {
+    return vistaSwitch + viewComprasRealizadas();
+  }
   const editBtn = S.user.canBuy
     ? `<button class="btn small ${S.purchaseEdit ? 'primary' : ''}" data-act="purchaseEditToggle">${S.purchaseEdit ? '✓ Concluir edição' : '✏️ Editar'}</button>`
     : '';
-  if (S.purchaseEdit && S.user.canBuy) return purchaseEditView(list, editBtn);
+  if (S.purchaseEdit && S.user.canBuy) return vistaSwitch + purchaseEditView(list, editBtn);
   return `
+  ${vistaSwitch}
   <div class="row-between pad-top">
     <h2>Pedidos de compra <span class="count">${list.length}</span></h2>
     ${editBtn}
@@ -823,6 +848,81 @@ function viewPurchases() {
     : '<div class="card pad center">Nenhum pedido em aberto. 🎉</div>'}
   ${boughtBlock()}
   ${feedbackBlock()}
+  `;
+}
+
+// ---------- Compras realizadas: histórico organizado (v2.75.0) ----------
+// Pedido do Elvis (29/12/2026): TODA compra realizada aparece aqui, com data,
+// valor e o que foi cada item comprado — antes as compras ficavam espalhadas
+// entre o Financeiro e as entradas de estoque. Totais do período no topo
+// (hoje, 7 dias, mês), compras agrupadas por dia (mais recente primeiro) e
+// cada compra expande para as suas linhas. Linha sem preço e compra sem
+// total aparecem como pendência nomeada ("⚠ sem preço" / "⚠ sem total"),
+// nunca como R$ 0,00. Só administrador (tem valores), como o Financeiro.
+function histTotalCard(rotulo, b) {
+  return `<div class="card fin-total hist-stat">
+    <span>${rotulo}</span>
+    <b>${money(b.valor)}</b>
+    <small>${b.qtd} compra${b.qtd === 1 ? '' : 's'}${b.semTotal ? ` · ⚠ ${b.semTotal} sem total` : ''}</small>
+  </div>`;
+}
+
+function histCompraCard(c) {
+  const aberta = S.histAberta === c.id;
+  const status = c.situacao === 'pago'
+    ? `<span class="tag green">Pago${c.pagoEm ? ` em ${fmtDate(c.pagoEm)}` : ''}</span>`
+    : `<span class="tag orange">A pagar${c.vencimento ? ` · vence ${fmtDate(c.vencimento)}` : ''}</span>`;
+  const linhas = aberta ? `
+    <div class="hist-itens">
+      ${c.itens.length ? c.itens.map((l) => `
+        <div class="hist-linha">
+          <span class="hist-linha-nome">${esc(l.item)}${l.semPreco ? ' <span class="tag orange">⚠ sem preço</span>' : ''}</span>
+          <span class="hist-linha-qtd">${l.quantidade != null ? `${fmtQty(l.quantidade)} ${esc(l.unidade)}` : '—'}</span>
+          <span class="hist-linha-unit">${l.precoUnitario != null ? `${money(l.precoUnitario)}/${esc(l.unidade)}` : '—'}</span>
+          <span class="hist-linha-total">${l.valorLinha != null ? money(l.valorLinha) : '—'}</span>
+        </div>`).join('')
+      : '<p class="muted">Sem itens lançados nesta compra.</p>'}
+      ${c.observacoes ? `<p class="muted hist-obs">${esc(c.observacoes)}</p>` : ''}
+    </div>` : '';
+  return `
+  <article class="card hist-card">
+    <button class="hist-head" data-act="histToggle" data-id="${c.id}" aria-expanded="${aberta}">
+      <span class="hist-fornecedor">${esc(c.fornecedor || 'Fornecedor não informado')}</span>
+      <span class="hist-total">${c.semTotal ? '<span class="tag orange">⚠ sem total</span>' : money(c.total)}</span>
+      <span class="hist-meta">${status}${c.formaPagamento ? ` <span class="tag">${esc(c.formaPagamento)}</span>` : ''}${c.titularidade === 'pf' ? ' <span class="tag">PF</span>' : ''}${c.titularidade === 'duvidoso' ? ' <span class="tag orange">titularidade?</span>' : ''} <span class="hist-seta">${aberta ? '▲' : '▼'}</span></span>
+    </button>
+    ${linhas}
+  </article>`;
+}
+
+function viewComprasRealizadas() {
+  const h = S.comprasHistorico;
+  const p = S.histPeriodo;
+  if (!h) return '<p class="muted pad">Carregando compras realizadas…</p>';
+  const t = h.totais;
+  return `
+  <div class="row-between pad-top">
+    <h2>Compras realizadas</h2>
+    <button class="btn small" data-act="histMes">Mês atual</button>
+  </div>
+  <p class="muted">Toda compra feita, com data, valor e os itens de cada uma. Toque numa compra para ver os itens. Compra sem total e item sem preço aparecem como pendência — nunca como R$ 0,00.</p>
+  <div class="fin-totais hist-stats">
+    ${histTotalCard('Hoje', t.hoje)}
+    ${histTotalCard('Últimos 7 dias', t.seteDias)}
+    ${histTotalCard('Mês', t.mes)}
+    ${histTotalCard('Período abaixo', t.periodo)}
+  </div>
+  <div class="form fin-periodo hist-periodo">
+    <label>De <input type="date" id="histDe" value="${esc(p.de)}"></label>
+    <label>Até <input type="date" id="histAte" value="${esc(p.ate)}"></label>
+    <button class="btn primary fin-filtrar" data-act="histFiltrar">Filtrar</button>
+  </div>
+  ${h.dias.length ? h.dias.map((dia) => `
+    <section class="group">
+      <h3>${fmtDate(dia.data)} <span>${dia.qtd} compra${dia.qtd === 1 ? '' : 's'} · ${money(dia.total)}${dia.semTotal ? ` · ⚠ ${dia.semTotal} sem total` : ''}</span></h3>
+      ${dia.compras.map(histCompraCard).join('')}
+    </section>`).join('')
+  : '<div class="card pad center">Nenhuma compra realizada neste período.</div>'}
   `;
 }
 
@@ -1313,7 +1413,7 @@ const HOWTO = {
   hoje: 'Esta é a sua tela inicial. Aqui aparece o que é seu para hoje, com as tarefas do dia primeiro. Toque no círculo ao lado da tarefa quando ela estiver feita. Pendências de dias anteriores ficam no bloco “Atrasadas”. Os recados do dia aparecem destacados no topo.',
   checklist: 'Escolha o setor no topo. Para cada item, toque em ✓ Tem se ele estiver no lugar, ou em 🛒 Comprar se precisa repor (escreva a quantidade). Para achar um produto rápido, use a busca. Quando terminar, toque em “Revisar e confirmar solicitação” para enviar o pedido de compras.',
   questionarios: 'Questionários (dentro da aba Registros, na subaba 📝 Questionários): crie um questionário (ex.: cadastro de funcionário ou freelancer), copie o link e envie. A pessoa responde pelo celular, sem login. As respostas aparecem em “Ver respostas”, só para a administração.',
-  purchases: 'Lista do que precisa ser comprado, separada em “Comprar no mercado” e “Pedir para entregar”, com categorias e itens em ordem alfabética. Toque no item para ver quem pediu e quando. Quem compra toca em OK depois de comprar: o item sai da lista e aparece em “Já comprado”, onde dá para desfazer. O botão “Enviar WhatsApp” manda a lista já organizada por categoria, também em ordem alfabética. Quem cuida das compras pode tocar em “✏️ Editar” para organizar a lista: os itens aparecem separados por tipo e em ordem alfabética; dá para trocar o tipo de cada item (a troca vale no cadastro do item), excluir da lista o que não precisa mais — sem marcar como comprado e sem apagar o item do cadastro — e incluir itens novos, buscando no catálogo da empresa ou criando um item que ainda não existe (nome, unidade e tipo), que já entra na lista na hora.',
+  purchases: 'Lista do que precisa ser comprado, separada em “Comprar no mercado” e “Pedir para entregar”, com categorias e itens em ordem alfabética. Toque no item para ver quem pediu e quando. Quem compra toca em OK depois de comprar: o item sai da lista e aparece em “Já comprado”, onde dá para desfazer. O botão “Enviar WhatsApp” manda a lista já organizada por categoria, também em ordem alfabética. Quem cuida das compras pode tocar em “✏️ Editar” para organizar a lista: os itens aparecem separados por tipo e em ordem alfabética; dá para trocar o tipo de cada item (a troca vale no cadastro do item), excluir da lista o que não precisa mais — sem marcar como comprado e sem apagar o item do cadastro — e incluir itens novos, buscando no catálogo da empresa ou criando um item que ainda não existe (nome, unidade e tipo), que já entra na lista na hora. O administrador também vê a vista “✓ Compras realizadas”: o histórico organizado de todas as compras já feitas — data, fornecedor, valor total e os itens de cada compra — com os totais de hoje, dos últimos 7 dias e do mês no topo; toque numa compra para abrir os itens dela. Compra sem total e item sem preço aparecem como pendência, nunca como R$ 0,00.',
   painel: 'Acompanhe as tarefas da equipe e os alertas. “Nova tarefa” cria uma tarefa para uma pessoa ou um setor. “Recados do dia” são avisos que aparecem para a equipe nos dias que você escolher. Para o administrador, Energia e água fica aqui dentro, na subaba ⚡ Energia e água: monitoramento mensal de consumo e custo, só para administradores — lance a fatura do mês, confira variação e gráfico, e guarde fatura/comprovante de cada mês. Supervisor e funcionário não veem essa subaba nem os valores.',
   items: 'Cadastre os produtos que aparecem no checklist, separados por setor. “Novo item” inclui um produto. Para tirar um item da lista sem apagar o histórico, desmarque “ativo”.',
   reports: 'Escolha o período (de / até) e toque em “Gerar relatório”. Em Tarefas, use o filtro Feitas ou Pendentes. Dá para compartilhar ou imprimir o relatório.',
@@ -7138,6 +7238,55 @@ Object.assign(ACT, {
     render();
   },
   // Botão Filtrar das Compras por data: só aqui o período passa a valer
+  // Histórico de compras (v2.75.0): alterna Pedidos x Compras realizadas
+  comprasVista: async (el) => {
+    const vista = el.dataset.vista === 'realizadas' ? 'realizadas' : 'pedidos';
+    if (S.comprasVista === vista) return;
+    S.comprasVista = vista;
+    S.histAberta = null;
+    render();
+    if (vista === 'realizadas' && S.comprasHistorico == null) {
+      try {
+        const { deAplicado: de, ateAplicado: ate } = S.histPeriodo;
+        S.comprasHistorico = await api('GET', `/api/compras-historico?de=${de}&ate=${ate}`);
+      } catch (err) { toast(err.message, 'error'); }
+      render();
+    }
+  },
+  // Botão Filtrar do histórico: só aqui o período escolhido passa a valer
+  histFiltrar: async () => {
+    const per = S.histPeriodo;
+    const de = document.querySelector('#histDe')?.value || per.de;
+    const ate = document.querySelector('#histAte')?.value || per.ate;
+    if (!de || !ate) { toast('Preencha a data início e a data fim.', 'error'); return; }
+    if (de > ate) { toast('A data inicial está maior que a data final. Confira as datas.', 'error'); return; }
+    per.de = de; per.ate = ate; per.deAplicado = de; per.ateAplicado = ate;
+    S.histAberta = null;
+    S.comprasHistorico = null;
+    render();
+    try {
+      S.comprasHistorico = await api('GET', `/api/compras-historico?de=${de}&ate=${ate}`);
+    } catch (err) { toast(err.message, 'error'); }
+    render();
+  },
+  // Volta o período do histórico para o mês atual, já filtrado
+  histMes: async () => {
+    const hoje = todayISO();
+    const ini = `${hoje.slice(0, 8)}01`;
+    S.histPeriodo = { de: ini, ate: hoje, deAplicado: ini, ateAplicado: hoje };
+    S.histAberta = null;
+    S.comprasHistorico = null;
+    render();
+    try {
+      S.comprasHistorico = await api('GET', `/api/compras-historico?de=${ini}&ate=${hoje}`);
+    } catch (err) { toast(err.message, 'error'); }
+    render();
+  },
+  // Expande/recolhe os itens de uma compra do histórico
+  histToggle: (el) => {
+    S.histAberta = S.histAberta === el.dataset.id ? null : el.dataset.id;
+    render();
+  },
   finComprasFiltrar: async () => {
     const per = S.comprasPeriodo;
     const de = document.querySelector('#finComprasDe')?.value || per.de;

@@ -5,14 +5,24 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.75.0',
+    date: '2026-12-29',
+    time: '11:15',
+    changes: [
+      'Financeiro › Compras por data: a linha do total da nota voltou a ficar legível (print do Elvis em 29/12/2026: título e observação apareciam em branco sobre o fundo claro). A regra da linha em lista vencia o fundo laranja da linha do total, mas as letras brancas continuavam valendo — texto branco sem fundo. Com a correção, a linha do total volta a ser o cartão laranja com letras brancas, como foi desenhado, no tema claro e no escuro.',
+      'Compras realizadas: nova vista dentro da aba Compras (pedido do Elvis em 29/12/2026: "toda vez que faço uma compra cria no item compras uma organização de todas as compras realizadas, com data, valor e o que foi cada item comprado"). O administrador alterna entre "🛒 Pedidos" e "✓ Compras realizadas": o histórico mostra TODA compra feita, com os totais de hoje, dos últimos 7 dias e do mês no topo, as compras agrupadas por dia (mais recente primeiro) e cada compra como um cartão com data, fornecedor, valor total, forma de pagamento e situação (pago ou a pagar); tocando na compra, abrem os itens dela — nome, quantidade, unidade, preço unitário e valor da linha. Compra sem total aparece como "⚠ sem total" e item sem preço como "⚠ sem preço": pendência nomeada, nunca R$ 0,00 escondido. Empresas sempre separadas, como em todo o sistema.',
+      'Compra registrada de uma vez só: lançar uma compra (pela integração, com o escopo "compras", em /api/v1/compras-historico) grava junto o histórico, a conta no Financeiro e a entrada de estoque com atualização de saldo e custo dos itens — um lançamento alimenta os três lugares, sem retrabalho e sem divergência. Relançar a mesma compra com a mesma referência não duplica nada.',
+      'Histórico retroativo: na primeira subida desta versão, as compras que já existiam viram histórico automaticamente — as contas de mercadoria do Financeiro (contas de consumo, impostos, empréstimos e pagamentos de equipe NÃO entram) e as compras pagas registradas direto no estoque, com os itens casados pelas entradas de estoque do mesmo dia e fornecedor; o que não dá para casar vira uma linha com a descrição da conta, e o que não tem preço fica marcado como pendência. Nada do Financeiro ou do estoque é apagado ou alterado por essa organização.',
+    ],
+  },
+  {
     version: '2.74.2',
     date: '2026-12-29',
     time: '11:35',
     changes: [
       'Auditoria de estoque (pedido do Elvis em 29/12/2026): nova aba “Auditoria de estoque” dentro de Itens. Ela lista TODOS os itens de estoque com a quantidade do sistema e um campo “contado” para digitar a contagem física real, item por item — é a tela para visualizar o estoque e contar de verdade, sem caçar item por item.',
       'Ao salvar, a contagem fica gravada com o estoque do sistema daquele momento e a tela faz a CONCILIAÇÃO: cada item mostra a diferença da última contagem (contado − sistema na hora da contagem), com selo vermelho quando falta e laranja quando sobra; para administradores, a diferença também aparece em reais (diferença × custo) e o topo soma o total das diferenças. Contar NÃO muda o estoque do sistema.',
-      'Com a caixa “Ajustar o estoque do sistema para a contagem” marcada (só administrador), o sistema acerta o estoque para o valor contado e registra cada ajuste como movimento de estoque nomeado (“Ajuste pela auditoria de estoque de <data>”), rastreável no histórico do item. Sem a caixa, nada muda no estoque — igual à contagem de embalagem. Por dentro: tabela nova stock_counts e endpoints GET /api/estoque/auditoria e POST /api/estoque/auditoria/contagem, com a ação registrada na auditoria do sistema.',
-    ],
+      'Com a caixa “Ajustar o estoque do sistema para a contagem” marcada (só administrador), o sistema acerta o estoque para o valor contado e registra cada ajuste como movimento de estoque nomeado (“Ajuste pela auditoria de estoque de <data>”), rastreável no histórico do item. Sem a caixa, nada muda no estoque — igual à contagem de embalagem. Por dentro: tabela nova stock_counts e endpoints GET /api/estoque/auditoria e POST /api/estoque/auditoria/contagem, com a ação registrada na auditoria do sistema.',    ],
   },
   {
     version: '2.74.1',

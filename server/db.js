@@ -1136,6 +1136,54 @@ CREATE INDEX IF NOT EXISTS staff_consumption_settlements_company_day
 CREATE INDEX IF NOT EXISTS staff_consumption_settlement
   ON staff_consumption (company_id, settlement_id);
 
+-- Histórico de compras (v2.75.0, pedido do Elvis em 29/12/2026): TODA compra
+-- realizada organizada num lugar só, dentro da área Compras — data,
+-- fornecedor, valor total e os itens linha a linha. Antes as compras viviam
+-- espalhadas entre o Financeiro (financial_entries, itens só em texto livre)
+-- e as entradas de estoque (stock_moves), e relatório de gasto perdia compra.
+-- Registrar uma compra nova grava histórico + conta no Financeiro
+-- (financial_entry_id) + estoque/preços das linhas vinculadas, numa
+-- transação só (server/compras-historico.js). Total e preços podem ser NULL:
+-- dado que falta é pendência visível ("sem total"/"sem preço"), nunca zero.
+-- source_ref único por empresa: relançar a mesma compra não duplica.
+CREATE TABLE IF NOT EXISTS purchases (
+  id                 TEXT PRIMARY KEY,
+  company_id         TEXT NOT NULL REFERENCES companies(id) ON DELETE CASCADE,
+  purchase_date      DATE NOT NULL,
+  supplier           TEXT NOT NULL DEFAULT '',
+  total              NUMERIC(12,2),
+  payment_method     TEXT NOT NULL DEFAULT '',
+  paid_at            DATE,
+  due_date           DATE,
+  source             TEXT NOT NULL DEFAULT 'manual',
+  source_ref         TEXT NOT NULL DEFAULT '',
+  notes              TEXT NOT NULL DEFAULT '',
+  owner              TEXT NOT NULL DEFAULT 'pj' CHECK (owner IN ('pj', 'pf', 'duvidoso')),
+  financial_entry_id TEXT REFERENCES financial_entries(id) ON DELETE SET NULL,
+  created_by         TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS purchases_source_ref
+  ON purchases (company_id, source_ref) WHERE source_ref <> '';
+CREATE INDEX IF NOT EXISTS purchases_company_day
+  ON purchases (company_id, purchase_date DESC, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS purchase_items (
+  id            TEXT PRIMARY KEY,
+  purchase_id   TEXT NOT NULL REFERENCES purchases(id) ON DELETE CASCADE,
+  item_id       TEXT REFERENCES items(id) ON DELETE SET NULL,
+  name          TEXT NOT NULL,
+  quantity      NUMERIC(12,3),
+  unit          TEXT NOT NULL DEFAULT 'unidade',
+  unit_price    NUMERIC(12,4),
+  line_total    NUMERIC(12,2),
+  stock_move_id TEXT REFERENCES stock_moves(id) ON DELETE SET NULL,
+  sort_order    INTEGER NOT NULL DEFAULT 0,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS purchase_items_purchase
+  ON purchase_items (purchase_id, sort_order, created_at);
+
 `;
 
 function createPool(connectionString, { max = 10 } = {}) {
@@ -1177,6 +1225,21 @@ async function migrate(pool) {
   await seedFichasIniciais(pool);
   await seedCustosElvis2412(pool);
   await seedVersiculos(pool);
+  // Histórico de compras (v2.75.0): backfill único e idempotente — transforma
+  // as compras que já existiam (contas de mercadoria do Financeiro e compras
+  // pagas registradas no estoque) em purchases/purchase_items, sem apagar nem
+  // alterar financeiro/estoque. A guarda em app_migrations faz rodar uma vez
+  // só; a função em si também é idempotente (source_ref determinístico).
+  const { rows: bfFeito } = await pool.query(
+    "SELECT 1 FROM app_migrations WHERE name = 'historico-compras-backfill-v1'"
+  );
+  if (!bfFeito.length) {
+    const { backfillPurchases } = require('./compras-historico');
+    await backfillPurchases(pool);
+    await pool.query(
+      "INSERT INTO app_migrations (name) VALUES ('historico-compras-backfill-v1') ON CONFLICT DO NOTHING"
+    );
+  }
 }
 
 module.exports = { createPool, migrate };

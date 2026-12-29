@@ -4794,3 +4794,198 @@ test('auditoria de estoque: contagem geral concilia sem mudar o estoque; ajuste 
   const restaurado = (await call('GET', `/api/estoque/auditoria?data=${hoje}`, admin)).data;
   assert.equal(restaurado.itens.find((i) => i.itemId === item.itemId).estoqueSistema, sistema);
 });
+
+// ---------- Histórico de compras (v2.75.0) ----------
+// Toda compra realizada organizada na área Compras: data, fornecedor, valor
+// e os itens de cada uma. Registrar grava histórico + financeiro + estoque
+// juntos; o backfill organiza o que já existia sem duplicar (source_ref).
+const { backfillPurchases } = require('../server/compras-historico');
+
+test('histórico de compras: registrar grava histórico, financeiro e estoque juntos, sem duplicar', async () => {
+  const hoje = todayISO();
+  const item = await call('POST', '/api/admin/items', caldinAdmin, {
+    sector: 'cozinha', kind: 'estoque', name: 'Queijo teste histórico', group: '', minimum: '', days: [], assignedUserId: null, category: 'mercado',
+  });
+  assert.equal(item.status, 201, JSON.stringify(item.data));
+  const itemId = item.data.id;
+  const antes = (await pool.query('SELECT stock_qty, cost FROM items WHERE id = $1', [itemId])).rows[0];
+
+  const corpo = {
+    data: hoje, fornecedor: 'Fornecedor Histórico Teste', formaPagamento: 'Pix', referencia: 'teste-hist-001',
+    itens: [
+      { item: 'Queijo teste histórico', quantidade: 2, unidade: 'kg', precoUnitario: 40 },
+      { nome: 'Produto avulso do histórico', quantidade: 3, precoUnitario: 10 },
+    ],
+  };
+  const criada = await call('POST', '/api/compras-historico', caldinAdmin, corpo);
+  assert.equal(criada.status, 201, JSON.stringify(criada.data));
+  const compra = criada.data.compra;
+  assert.equal(compra.total, 110, 'total = soma das linhas');
+  assert.equal(compra.situacao, 'pago', 'sem vencimento nem aPagar: à vista, pago no dia');
+  assert.equal(compra.itens.length, 2);
+  const linhaQueijo = compra.itens.find((l) => l.item === 'Queijo teste histórico');
+  assert.equal(linhaQueijo.itemId, itemId);
+  assert.equal(linhaQueijo.valorLinha, 80);
+  assert.ok(compra.contaId, 'compra com total gera a conta no Financeiro');
+
+  // Financeiro: uma conta só, origem compra-historico, paga no dia
+  const conta = (await pool.query('SELECT * FROM financial_entries WHERE id = $1', [compra.contaId])).rows[0];
+  assert.equal(conta.source, 'compra-historico');
+  assert.equal(Number(conta.amount), 110);
+  assert.equal(conta.counterpart, 'Fornecedor Histórico Teste');
+  assert.ok(conta.paid_at, 'conta já nasce paga');
+
+  // Estoque: saldo e custo do item vinculado atualizados; entrada registrada
+  const depois = (await pool.query('SELECT stock_qty, cost FROM items WHERE id = $1', [itemId])).rows[0];
+  assert.equal(Number(depois.stock_qty), Number(antes.stock_qty) + 2);
+  assert.equal(Number(depois.cost), 40);
+  const moves = (await pool.query(
+    "SELECT * FROM stock_moves WHERE item_id = $1 AND kind = 'entrada' AND note = 'Compra · Fornecedor Histórico Teste'", [itemId])).rows;
+  assert.equal(moves.length, 1);
+  assert.equal(linhaQueijo.id != null, true);
+  const linhaDb = (await pool.query('SELECT stock_move_id FROM purchase_items WHERE purchase_id = $1 AND item_id = $2', [compra.id, itemId])).rows[0];
+  assert.equal(linhaDb.stock_move_id, moves[0].id, 'linha do histórico aponta para a entrada de estoque');
+
+  // Relançar com a mesma referência não duplica nada
+  const deNovo = await call('POST', '/api/compras-historico', caldinAdmin, corpo);
+  assert.equal(deNovo.status, 200);
+  assert.equal(deNovo.data.jaExistia, true);
+  assert.equal(deNovo.data.compra.id, compra.id);
+  assert.equal((await pool.query("SELECT COUNT(*)::int AS n FROM purchases WHERE company_id = $1 AND source_ref = 'teste-hist-001'", [caldinId])).rows[0].n, 1);
+  assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM financial_entries WHERE id = $1', [compra.contaId])).rows[0].n, 1);
+
+  // Lista do dia traz a compra com os itens e os totais do topo
+  const lista = await call('GET', `/api/compras-historico?de=${hoje}&ate=${hoje}`, caldinAdmin);
+  assert.equal(lista.status, 200);
+  const doDia = lista.data.dias.find((d) => d.data === hoje);
+  assert.ok(doDia.compras.some((c) => c.id === compra.id && c.itens.length === 2));
+  assert.ok(lista.data.totais.hoje.valor >= 110);
+  assert.ok(lista.data.totais.mes.qtd >= 1);
+
+  // Funcionário não vê valores do histórico
+  assert.equal((await call('GET', '/api/compras-historico', joao)).status, 403);
+  assert.equal((await call('POST', '/api/compras-historico', joao, corpo)).status, 403);
+});
+
+test('histórico de compras: sem preço e sem total viram pendência visível, nunca zero', async () => {
+  const criada = await call('POST', '/api/compras-historico', caldinAdmin, {
+    fornecedor: 'Fornecedor Pendência Teste',
+    itens: [{ nome: 'Coisa sem preço lançado' }],
+  });
+  assert.equal(criada.status, 201, JSON.stringify(criada.data));
+  assert.equal(criada.data.compra.semTotal, true, 'sem nenhuma linha com valor, o total fica pendente');
+  assert.equal(criada.data.compra.total, null);
+  assert.equal(criada.data.compra.contaId, null, 'sem total não nasce conta no Financeiro');
+  assert.equal(criada.data.compra.itens[0].semPreco, true);
+  assert.equal(criada.data.compra.itens[0].precoUnitario, null);
+  const contas = (await pool.query(
+    "SELECT COUNT(*)::int AS n FROM financial_entries WHERE company_id = $1 AND description = 'Compra: Fornecedor Pendência Teste'", [caldinId])).rows[0];
+  assert.equal(contas.n, 0);
+});
+
+test('histórico de compras pela integração: escopo compras registra e lista; outro escopo não entra', async () => {
+  const hoje = todayISO();
+  const chave = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Histórico teste', scopes: ['compras'] })).data.token;
+  assert.ok(chave);
+  const v1 = async (method, token, url, body) => {
+    const r = await fetch(base + url, {
+      method, headers: { 'X-Api-Key': token, 'Content-Type': 'application/json' },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+  };
+  const criada = await v1('POST', chave, '/api/v1/compras-historico', {
+    data: hoje, fornecedor: 'Fornecedor Integração Histórico', referencia: 'teste-hist-v1-001',
+    itens: [{ item: 'Queijo teste histórico', quantidade: 1, unidade: 'kg', precoUnitario: 42 }],
+  });
+  assert.equal(criada.status, 201, JSON.stringify(criada.data));
+  assert.equal(criada.data.compra.total, 42);
+
+  const lista = await v1('GET', chave, `/api/v1/compras-historico?de=${hoje}&ate=${hoje}`);
+  assert.equal(lista.status, 200);
+  assert.ok(lista.data.compras.some((c) => c.id === criada.data.compra.id && c.itens.length === 1));
+
+  const chaveFin = (await call('POST', '/api/integrations', caldinAdmin, { name: 'Só financeiro teste', scopes: ['financeiro'] })).data.token;
+  const negado = await v1('POST', chaveFin, '/api/v1/compras-historico', { fornecedor: 'X', total: 10 });
+  assert.equal(negado.status, 403, 'chave sem o escopo compras não registra compra no histórico');
+});
+
+test('histórico de compras: backfill organiza o que já existia e não duplica ao rodar de novo', async () => {
+  const hoje = todayISO();
+  const criadaEmp = await call('POST', '/api/platform/companies', superToken, {
+    name: 'Histórico Backfill', slug: 'historico', adminUsername: 'hadmin', adminName: 'Admin Histórico', adminPassword: 'hadmin123', useTemplate: false,
+  });
+  assert.equal(criadaEmp.status, 201, JSON.stringify(criadaEmp.data));
+  const histId = criadaEmp.data.id;
+  const hAdmin = (await call('POST', '/api/login', null, { company: 'historico', username: 'hadmin', password: 'hadmin123' })).data.token;
+  assert.ok(hAdmin);
+  const chave = (await call('POST', '/api/integrations', hAdmin, { name: 'Backfill teste', scopes: ['compras', 'financeiro'] })).data.token;
+  const v1 = async (method, url, body) => {
+    const r = await fetch(base + url, {
+      method, headers: { 'X-Api-Key': chave, 'Content-Type': 'application/json' },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    return { status: r.status, data: await r.json().catch(() => ({})) };
+  };
+  for (const nome of ['Camarão backfill', 'Peixe backfill']) {
+    const it = await call('POST', '/api/admin/items', hAdmin, {
+      sector: 'cozinha', kind: 'estoque', name: nome, group: '', minimum: '', days: [], assignedUserId: null, category: 'mercado',
+    });
+    assert.equal(it.status, 201, JSON.stringify(it.data));
+  }
+
+  // (a) Compra a prazo registrada no estoque: conta (origem 'compra') + entrada + preço
+  const aPrazo = await v1('POST', '/api/v1/compras/registro', {
+    item: 'Camarão backfill', quantidade: 12, unidade: 'kg', precoUnitario: 68,
+    fornecedor: 'Peixaria Moura Teste', data: hoje, aPagar: true, vencimento: hoje,
+  });
+  assert.equal(aPrazo.status, 201, JSON.stringify(aPrazo.data));
+  // (b) Compra paga registrada no estoque: só entrada + histórico de preços (sem conta)
+  const aVista = await v1('POST', '/api/v1/compras/registro', {
+    item: 'Peixe backfill', quantidade: 2, unidade: 'kg', precoUnitario: 70,
+    fornecedor: 'Distribuidora Alfa', data: hoje,
+  });
+  assert.equal(aVista.status, 201, JSON.stringify(aVista.data));
+  // (c) Conta que NÃO é compra de mercadoria: boleto de energia não entra
+  const boleto = await v1('POST', '/api/v1/financeiro/contas', {
+    tipo: 'pagar', contraparte: 'Energisa Gama', descricao: 'Boleto de energia elétrica do mês', valor: 300, vencimento: hoje,
+  });
+  assert.equal(boleto.status, 201, JSON.stringify(boleto.data));
+  // (d) Compra lançada só como conta (sem entrada de estoque): vira compra com linha da descrição
+  const soConta = await v1('POST', '/api/v1/financeiro/contas', {
+    tipo: 'pagar', contraparte: 'Bebidas Beta', descricao: 'Compra de bebidas para revenda', valor: 150, pagoEm: hoje,
+  });
+  assert.equal(soConta.status, 201, JSON.stringify(soConta.data));
+
+  const r1 = await backfillPurchases(pool);
+  assert.ok(r1.comprasCriadas >= 3, JSON.stringify(r1));
+  const compras = (await pool.query('SELECT * FROM purchases WHERE company_id = $1 ORDER BY supplier', [histId])).rows;
+  assert.equal(compras.length, 3, 'boleto de energia não vira compra; as três compras viram');
+  const porFornecedor = Object.fromEntries(compras.map((c) => [c.supplier, c]));
+  assert.ok(porFornecedor['Peixaria Moura Teste'], 'compra a prazo do estoque entrou');
+  assert.ok(porFornecedor['Distribuidora Alfa'], 'compra paga do estoque entrou pelo histórico de preços');
+  assert.ok(porFornecedor['Bebidas Beta'], 'compra só na conta entrou');
+  assert.ok(!porFornecedor['Energisa Gama'], 'boleto não é compra de mercadoria');
+  assert.equal(Number(porFornecedor['Peixaria Moura Teste'].total), 816);
+  assert.equal(Number(porFornecedor['Distribuidora Alfa'].total), 140);
+  assert.equal(Number(porFornecedor['Bebidas Beta'].total), 150);
+
+  const linhasPeixaria = (await pool.query('SELECT * FROM purchase_items WHERE purchase_id = $1', [porFornecedor['Peixaria Moura Teste'].id])).rows;
+  assert.equal(linhasPeixaria.length, 1, 'a entrada de estoque do mesmo dia/fornecedor virou a linha da compra');
+  assert.equal(linhasPeixaria[0].name, 'Camarão backfill');
+  assert.equal(Number(linhasPeixaria[0].unit_price), 68);
+  assert.equal(Number(linhasPeixaria[0].line_total), 816);
+  assert.ok(linhasPeixaria[0].stock_move_id, 'linha aponta para a entrada de estoque');
+
+  const linhasBebidas = (await pool.query('SELECT * FROM purchase_items WHERE purchase_id = $1', [porFornecedor['Bebidas Beta'].id])).rows;
+  assert.equal(linhasBebidas.length, 1);
+  assert.equal(linhasBebidas[0].name, 'Compra de bebidas para revenda');
+  assert.equal(Number(linhasBebidas[0].line_total), 150);
+  assert.equal(linhasBebidas[0].unit_price, null, 'sem preço conhecido: pendência, não zero');
+
+  // Rodar de novo não cria nada (idempotente por source_ref)
+  const r2 = await backfillPurchases(pool);
+  assert.equal(r2.comprasCriadas, 0, JSON.stringify(r2));
+  assert.equal((await pool.query('SELECT COUNT(*)::int AS n FROM purchases WHERE company_id = $1', [histId])).rows[0].n, 3);
+});
+

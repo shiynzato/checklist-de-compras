@@ -34,6 +34,7 @@ const { registerFinanceiroAnexoRoutes } = require('./financeiro-anexos');
 const { registerVendasRoutes } = require('./vendas');
 const { registerFechamentoDiaRoutes } = require('./fechamento-dia');
 const { registerConsumoEquipeRoutes } = require('./consumo-equipe');
+const { registerComprasHistoricoRoutes } = require('./compras-historico');
 const { registerEmbalagemRoutes } = require('./embalagem');
 const { registerStockAuditRoutes } = require('./auditoria-estoque');
 const { createMailer } = require('./mailer');
@@ -1287,6 +1288,9 @@ function createApp({ pool, mailer = createMailer(), whatsapp = createWhatsAppSen
   registerVendasRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
   registerFechamentoDiaRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
   registerConsumoEquipeRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
+  // Histórico de compras (v2.75.0): toda compra realizada organizada na área
+  // Compras — só administradores (tem valores, igual ao Financeiro).
+  registerComprasHistoricoRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
   registerEmbalagemRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
   registerStockAuditRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
 

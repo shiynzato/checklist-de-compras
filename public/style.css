@@ -812,7 +812,16 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
    da nota em Compras por data não pode parecer linha de item. Mesmo padrão
    nos cabeçalhos de bloco/dia e nos cartões de total do Financeiro.
    Vencido continua vermelho e entrada continua verde. */
-.fin-compra-total {
+/* Correção (v2.75.0, print do Elvis em 29/12/2026): a linha do total da
+   nota renderizava o título e a observação em BRANCO sobre o fundo claro —
+   ilegível. Causa: a regra da linha em lista `.item.compact.list-row`
+   (3 classes, com `background: transparent`) vencia o fundo laranja desta
+   regra (1 classe só), mas as cores brancas de `.fin-compra-total .name` e
+   `.fin-compra-total .fin-meta` (2 classes) continuavam valendo — texto
+   branco sem o fundo laranja. O seletor reforçado abaixo (4 classes)
+   devolve o fundo laranja e o cartão arredondado à linha do total, e o
+   texto branco volta a ler sobre o laranja, no tema claro e no escuro. */
+.fin-compra-total, .item.compact.list-row.fin-compra-total {
   background: linear-gradient(135deg, #c2410c, #ea580c 60%, #f97316);
   color: #fff; border-bottom: 0; border-radius: 12px;
   padding: 10px; margin: 4px 0; box-shadow: var(--shadow);
@@ -1063,3 +1072,36 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
   position: absolute; top: -4px; bottom: -4px; width: 3px;
   background: #fbbf24; border-radius: 2px; transform: translateX(-50%);
 }
+
+/* Compras realizadas — histórico de compras (v2.75.0): alternância de vista
+   na aba Compras, cartões de totais (reusa .fin-totais/.fin-total), compra
+   expansível e linhas de itens. Simples e escaneável, como o resto do app. */
+.hist-switch { margin: 10px 0 2px; }
+.hist-periodo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) auto; gap: 8px; align-items: end; }
+.hist-periodo label { display: flex; flex-direction: column; gap: 4px; font-size: .78rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; min-width: 0; }
+.hist-periodo input[type="date"] {
+  font: inherit; font-size: .92rem; font-weight: 500; text-transform: none; letter-spacing: normal;
+  min-height: 44px; padding: 8px 10px; border-radius: 10px; border: 1px solid var(--line);
+  background: var(--card); color: var(--text); width: 100%; min-width: 0;
+}
+.hist-periodo input[type="date"]:focus { outline: none; box-shadow: var(--focus); border-color: var(--primary); }
+.hist-card { padding: 0; margin: 8px 0; overflow: hidden; }
+.hist-head {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 10px;
+  width: 100%; padding: 10px 12px; background: none; border: 0; cursor: pointer;
+  font: inherit; color: var(--text); text-align: left; align-items: center;
+}
+.hist-fornecedor { font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.hist-total { font-weight: 800; white-space: nowrap; }
+.hist-meta { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.hist-seta { margin-left: auto; color: var(--muted); font-size: .8rem; }
+.hist-itens { border-top: 1px dashed var(--line); padding: 8px 12px 10px; }
+.hist-linha {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; gap: 4px 10px;
+  padding: 5px 0; border-top: 1px dotted var(--line); font-size: .9rem; align-items: baseline;
+}
+.hist-linha:first-child { border-top: 0; }
+.hist-linha-nome { min-width: 0; overflow-wrap: anywhere; }
+.hist-linha-qtd, .hist-linha-unit { color: var(--muted); white-space: nowrap; }
+.hist-linha-total { font-weight: 700; white-space: nowrap; text-align: right; }
+.hist-obs { margin-top: 6px; }

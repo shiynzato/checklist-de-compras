@@ -18,6 +18,7 @@ const { createOccurrence, listOccurrences } = require('./ocorrencias');
 const { listReadings, upsertReading, addAnexo: addUtilidadeAnexo, listAnexos: listUtilidadeAnexos } = require('./utilidades');
 const fechamentoDia = require('./fechamento-dia');
 const consumoEquipe = require('./consumo-equipe');
+const comprasHistorico = require('./compras-historico');
 const { addAnexo, listAnexos, findEntry: findFinanceiroEntry, KIND_LABEL: ANEXO_LABEL } = require('./financeiro-anexos');
 
 // compras e checklist: lançar e dar baixa. presenca: ler e marcar presença. tarefas: criar tarefa.
@@ -316,6 +317,30 @@ function registerIntegrationRoutes(app, { pool, auth, requireRole, requireCompan
     res.json({ ok: true, item: rows[0].name });
   });
 
+
+  // ----- histórico de compras (v2.75.0): a compra inteira de uma vez -----
+  // Lista as compras realizadas da empresa no período (com os itens de cada
+  // uma e os totais de hoje/7 dias/mês), e registra uma compra completa:
+  // histórico + conta no Financeiro + estoque/preços das linhas vinculadas,
+  // numa transação só — é o lançamento estruturado que alimenta a tela
+  // "✓ Compras realizadas" da área Compras. Com "referencia", relançar a
+  // mesma compra não duplica nada (jaExistia=true).
+  app.get('/api/v1/compras-historico', apiKeyAuth, needScope('compras'), async (req, res) => {
+    const period = comprasHistorico.parsePeriod(req.query, todayISO());
+    res.json(await comprasHistorico.listPurchases(pool, req.integration.actor.companyId, { ...period, today: todayISO() }));
+  });
+
+  app.post('/api/v1/compras-historico', apiKeyAuth, needScope('compras'), async (req, res) => {
+    const actor = req.integration.actor;
+    const { purchase, jaExistia } = await comprasHistorico.createPurchase(pool, {
+      companyId: actor.companyId, actorId: actor.id, body: req.body || {}, today: todayISO(),
+    });
+    if (!jaExistia) {
+      await audit(actor, 'compra_historico_criada',
+        `${purchase.fornecedor} · ${purchase.data}${purchase.total != null ? ` · R$ ${purchase.total.toFixed(2)}` : ' · sem total'} · ${purchase.itens.length} item(ns) (via integração)`);
+    }
+    res.status(jaExistia ? 200 : 201).json({ ok: true, jaExistia, compra: purchase });
+  });
 
   // ----- compra registrada, item novo, estoque e histórico de preços -----
   // Registra a compra: cria o item se for novo, soma ao estoque, atualiza o custo,
