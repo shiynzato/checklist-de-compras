@@ -665,7 +665,7 @@ async function applyIngredientPrices(client, companyId, ingredients) {
   const alterados = [];
   for (const x of ingredients) {
     if (x.precoUnitario == null || !x.itemId) continue;
-    const preco = Math.round(x.precoUnitario * 10000) / 10000;
+    const preco = Math.round(x.precoUnitario * 100) / 100;
     const { rows } = await client.query(
       `UPDATE items SET cost = $3::numeric, cost_updated_at = now(),
               cost_source = 'ajuste manual (ficha técnica)',
@@ -867,7 +867,7 @@ async function setItemPreco(pool, companyId, itemId, custoRaw, origem = 'ajuste 
             market_cost_source = CASE WHEN $3::numeric > 0 THEN '' ELSE market_cost_source END,
             market_cost_updated_at = CASE WHEN $3::numeric > 0 THEN NULL ELSE market_cost_updated_at END
       WHERE id = $1 AND company_id = $2 AND active RETURNING id, name, unit, cost`,
-    [itemId, companyId, Math.round(custo * 10000) / 10000, origem]
+    [itemId, companyId, Math.round(custo * 100) / 100, origem]
   );
   if (!rows[0]) throw httpError(404, 'Item não encontrado');
   return { itemId: rows[0].id, nome: rows[0].name, unidade: rows[0].unit, custo: Number(rows[0].cost), preco: Number(rows[0].cost) };
@@ -949,7 +949,7 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
     requireCompany(req);
     const r = await setEmbalagemCusto(pool, req.user.companyId, req.params.itemId,
       req.body.custo ?? req.body.custoUnitario ?? req.body.cost);
-    await audit(req.user, 'embalagem_custo', `${r.nome}: custo R$ ${r.custo.toFixed(4)}/${r.unidade}`);
+    await audit(req.user, 'embalagem_custo', `${r.nome}: custo R$ ${r.custo.toFixed(2)}/${r.unidade}`);
     res.json({ ok: true, embalagem: r });
   });
 
@@ -958,7 +958,7 @@ function registerFichaRoutes(app, { pool, auth, requireRole, requirePerm, requir
     requireCompany(req);
     const r = await setItemPreco(pool, req.user.companyId, req.params.itemId,
       req.body.preco ?? req.body.precoUnitario ?? req.body.custo ?? req.body.cost);
-    await audit(req.user, 'item_preco_ficha', `${r.nome}: preço R$ ${r.preco.toFixed(4)}/${r.unidade}`);
+    await audit(req.user, 'item_preco_ficha', `${r.nome}: preço R$ ${r.preco.toFixed(2)}/${r.unidade}`);
     res.json({ ok: true, item: r });
   });
 

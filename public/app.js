@@ -3815,7 +3815,7 @@ function ingRow(itemId, qtyNum, qtyUnit, perPortion) {
     <div class="ing-price-row">
       <label class="ing-price-label">Preço R$
         <input name="ingPreco" class="ing-preco${selected?.custoEstimado ? ' estimativa' : ''}" type="number" min="0" step="0.01" inputmode="decimal"
-          value="${preco > 0 ? preco : ''}" placeholder="sem preço" data-item-unit="${esc(un)}" aria-label="Preço do ingrediente por ${esc(un)}">
+          value="${preco > 0 ? preco.toFixed(2) : ''}" placeholder="sem preço" data-item-unit="${esc(un)}" aria-label="Preço do ingrediente por ${esc(un)}">
       </label>
       <span class="ing-price-unit">/ <span class="ing-unit-name">${esc(un)}</span></span>
       <span class="ing-cost">custo na ficha: <b class="ing-cost-value">—</b></span>
@@ -3962,8 +3962,8 @@ function fichaForm(f) {
       ${industrializado
         ? `<label>Margem alvo (%)<input name="marginTarget" type="number" min="1" max="99" step="any" inputmode="decimal" value="${v.marginTarget || 40}"></label><input type="hidden" name="cmvTarget" value="${v.cmvTarget || 30}">`
         : `<label>CMV alvo (%)<input name="cmvTarget" type="number" min="1" max="100" step="any" inputmode="decimal" value="${v.cmvTarget || 30}"></label><input type="hidden" name="marginTarget" value="${v.marginTarget || 40}">`}
-      <label>Preço WhatsApp (R$)<input name="salePrice" type="number" min="0" step="0.01" inputmode="decimal" value="${v.salePrice || ''}"></label>
-      <label>Preço iFood (R$)<input name="salePriceIfood" type="number" min="0" step="0.01" inputmode="decimal" value="${v.salePriceIfood || ''}"></label>
+      <label>Preço WhatsApp (R$)<input name="salePrice" type="number" min="0" step="0.01" inputmode="decimal" value="${Number(v.salePrice) > 0 ? Number(v.salePrice).toFixed(2) : ''}"></label>
+      <label>Preço iFood (R$)<input name="salePriceIfood" type="number" min="0" step="0.01" inputmode="decimal" value="${Number(v.salePriceIfood) > 0 ? Number(v.salePriceIfood).toFixed(2) : ''}"></label>
     </div>
     <label><input type="checkbox" name="recipeEstimated" value="1" ${v.recipeEstimated ? 'checked' : ''}> Receita estimada/provisória (confirmar quantidades com a cozinha)</label>
     <label>Observações (opcional)

@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.75.2',
+    date: '2026-12-29',
+    time: '12:50',
+    changes: [
+      'Ficha técnica salvando sem erro (relato do Elvis em 29/12/2026): o campo Preço do ingrediente na ficha mostrava o custo com 4 casas decimais (ex.: 0,0625, 15,8987) num campo de 2 casas — o navegador bloqueava o salvamento da ficha. Agora o padrão é DUAS casas decimais em todo preço de ficha: o campo já abre formatado com 2 casas (ingrediente, Preço WhatsApp e Preço iFood) e o servidor arredonda para 2 casas ao gravar o preço lançado pela ficha (antes arredondava para 4).',
+      'Nada muda em quantidades e rendimentos (kg, potes e porções seguem com a precisão deles); a mudança é só no campo de preço das fichas técnicas e no preço de item/embalagem editado por dentro da ficha.',
+    ],
+  },
+  {
     version: '2.75.1',
     date: '2026-12-29',
     time: '11:57',
