@@ -1046,6 +1046,29 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
    significado e sombras suaves, aplicados SÓ ao painel do Financeiro
    (Contas), sem mudar nenhuma conta, regra ou comportamento — os cartões
    continuam clicáveis abrindo o detalhe. Aprovando, o visual se estende. */
+/* Variação de preços e CMV (v2.77.0): série de compras por item, variação
+   contra a compra anterior e o menor do período, e os produtos afetados
+   com o CMV atual por canal. Alta de preço = vermelho (custo subindo),
+   queda = verde; produto acima da meta ganha o selo de rever preço. */
+.var-item { padding: 12px 14px; margin: 0 0 10px; }
+.var-item h3 { margin: 0; }
+.var-ultima { margin: 6px 0; }
+.var-up { color: #dc2626; }
+.var-down { color: #15803d; }
+.var-pend { color: #b45309; font-weight: 700; }
+.var-alerta { color: #b91c1c; font-weight: 800; font-size: .82rem; }
+.var-compras { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; }
+.var-compra {
+  display: grid; grid-template-columns: 86px 90px 1fr; gap: 8px;
+  font-size: .88rem; padding: 3px 0; border-top: 1px dashed var(--line);
+}
+.var-prods { margin-top: 8px; border-top: 1px solid var(--line); padding-top: 8px; }
+.var-prods-titulo { font-weight: 700; font-size: .88rem; margin-bottom: 4px; }
+.var-prod {
+  display: flex; flex-direction: column; gap: 1px;
+  padding: 4px 0; border-top: 1px dashed var(--line); font-size: .9rem;
+}
+.var-prod-nome { font-weight: 700; }
 .fin-dashboard {
   background: #fffbeb; border-radius: 24px; padding: 10px; margin-top: 10px;
 }

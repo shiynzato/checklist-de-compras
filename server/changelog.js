@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.77.0',
+    date: '2026-12-30',
+    time: '01:35',
+    changes: [
+      'NOVA TELA em Compras: "📈 Variação e CMV" (só administrador), pedido do Elvis em 30/12/2026. Onde se vê cada compra feita continua sendo o "✓ Compras realizadas"; a cadeia segue a mesma — toda compra alimenta o histórico de preços do item, a última compra define o custo (CMV móvel) e as fichas técnicas recalculam com ele. A tela nova junta o que faltava enxergar: por item, as compras dos últimos meses (2, 4, 6 ou 12, à escolha) com data, fornecedor e preço, a variação da última compra contra a anterior e contra o menor preço do período, e a lista dos produtos que usam o item — direto ou via preparação — com o CMV ATUAL de cada um no direto e no iFood, o preço de venda e o preço ideal para a meta. Produto com CMV acima da meta aparece com o alerta "⚠ rever preço". Item sem compra no período não aparece; ficha sem custo aparece como pendência nomeada, nunca como zero.',
+    ],
+  },
+  {
     version: '2.76.1',
     date: '2026-12-30',
     time: '00:50',

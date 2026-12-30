@@ -4867,6 +4867,39 @@ test('histórico de compras: registrar grava histórico, financeiro e estoque ju
   assert.equal((await call('POST', '/api/compras-historico', joao, corpo)).status, 403);
 });
 
+test('variação de preços e CMV: série do item, variação contra a anterior e o menor do período', async () => {
+  const hoje = todayISO();
+  const item = await call('POST', '/api/admin/items', caldinAdmin, {
+    sector: 'cozinha', kind: 'estoque', name: 'Farinha teste variação', group: '', minimum: '', days: [], assignedUserId: null, category: 'mercado',
+  });
+  assert.equal(item.status, 201, JSON.stringify(item.data));
+  // Duas compras do mesmo item: R$ 10,00 em novembro e R$ 12,50 hoje (+25%)
+  const c1 = await call('POST', '/api/compras-historico', caldinAdmin, {
+    data: '2026-11-15', fornecedor: 'Fornecedor Variação', formaPagamento: 'Pix', referencia: 'teste-var-001',
+    itens: [{ item: 'Farinha teste variação', quantidade: 10, unidade: 'kg', precoUnitario: 10 }],
+  });
+  assert.equal(c1.status, 201, JSON.stringify(c1.data));
+  const c2 = await call('POST', '/api/compras-historico', caldinAdmin, {
+    data: hoje, fornecedor: 'Fornecedor Variação', formaPagamento: 'Pix', referencia: 'teste-var-002',
+    itens: [{ item: 'Farinha teste variação', quantidade: 10, unidade: 'kg', precoUnitario: 12.5 }],
+  });
+  assert.equal(c2.status, 201, JSON.stringify(c2.data));
+
+  const r = await call('GET', '/api/admin/variacao-precos?meses=4', caldinAdmin);
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  const it = r.data.itens.find((x) => x.item === 'Farinha teste variação');
+  assert.ok(it, 'item aparece na variação');
+  assert.equal(it.compras.length, 2);
+  assert.equal(it.ultimaCompra.preco, 12.5);
+  assert.equal(it.variacaoAnteriorPct, 25, 'última contra a anterior: +25%');
+  assert.equal(it.menorPreco, 10);
+  assert.equal(it.variacaoMenorPct, 25, 'última contra o menor do período: +25%');
+  assert.ok(Array.isArray(it.produtos), 'lista de produtos afetados presente');
+
+  // Funcionário não vê valores da variação
+  assert.equal((await call('GET', '/api/admin/variacao-precos', joao)).status, 403);
+});
+
 test('histórico de compras: sem preço e sem total viram pendência visível, nunca zero', async () => {
   const criada = await call('POST', '/api/compras-historico', caldinAdmin, {
     fornecedor: 'Fornecedor Pendência Teste',

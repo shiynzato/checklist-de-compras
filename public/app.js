@@ -170,7 +170,9 @@ const S = {
   comprasDia: null, // administrador: compras do período aplicado, agrupadas por dia
   // Histórico de compras (v2.75.0): dentro da aba Compras, a vista
   // "✓ Compras realizadas" (só administrador, tem valores). Abre no mês.
-  comprasVista: 'pedidos', // pedidos | realizadas
+  comprasVista: 'pedidos', // pedidos | realizadas | variacao
+  variacaoPrecos: null, // administrador: variação de preços e CMV (v2.77.0)
+  variacaoMeses: 4, // período da variação (últimos N meses)
   comprasHistorico: null, // administrador: compras realizadas do período aplicado
   histPeriodo: { de: `${todayISO().slice(0, 8)}01`, ate: todayISO(), deAplicado: `${todayISO().slice(0, 8)}01`, ateAplicado: todayISO() },
   histAberta: null, // compra expandida (itens visíveis) no histórico
@@ -292,6 +294,12 @@ async function loadTab(tab = S.tab) {
           const { deAplicado: de, ateAplicado: ate } = S.histPeriodo;
           S.comprasHistorico = await api('GET', `/api/compras-historico?de=${de}&ate=${ate}`);
         } catch { S.comprasHistorico = null; }
+      }
+      // Variação de preços e CMV (v2.77.0): só administrador (tem valores)
+      if (S.user.role === 'admin' && S.comprasVista === 'variacao' && S.variacaoPrecos == null) {
+        try {
+          S.variacaoPrecos = await api('GET', `/api/admin/variacao-precos?meses=${S.variacaoMeses}`);
+        } catch { S.variacaoPrecos = null; }
       }
       break;
     }
@@ -824,9 +832,13 @@ function viewPurchases() {
   <div class="fin-view-switch hist-switch" role="group" aria-label="Vista de Compras">
     <button class="fin-view-btn ${S.comprasVista === 'pedidos' ? 'on' : ''}" data-act="comprasVista" data-vista="pedidos">🛒 Pedidos</button>
     <button class="fin-view-btn ${S.comprasVista === 'realizadas' ? 'on' : ''}" data-act="comprasVista" data-vista="realizadas">✓ Compras realizadas</button>
+    <button class="fin-view-btn ${S.comprasVista === 'variacao' ? 'on' : ''}" data-act="comprasVista" data-vista="variacao">📈 Variação e CMV</button>
   </div>` : '';
   if (S.comprasVista === 'realizadas' && S.user.role === 'admin') {
     return vistaSwitch + viewComprasRealizadas();
+  }
+  if (S.comprasVista === 'variacao' && S.user.role === 'admin') {
+    return vistaSwitch + viewVariacaoPrecos();
   }
   const editBtn = S.user.canBuy
     ? `<button class="btn small ${S.purchaseEdit ? 'primary' : ''}" data-act="purchaseEditToggle">${S.purchaseEdit ? '✓ Concluir edição' : '✏️ Editar'}</button>`
@@ -930,6 +942,58 @@ function viewComprasRealizadas() {
 // Separar por tipo (group_name), excluir da lista e incluir itens — pedido do
 // Elvis: hoje o item só tinha os botões "tem" e "comprar". Grupos e itens em
 // ordem alfabética A–Z (ignorando acento e caixa).
+// ---------- Variação de preços e CMV (v2.77.0) ----------
+// Pedido do Elvis (30/12/2026): o histórico das compras dos últimos meses
+// por item, com a variação de preço — e o CMV ATUAL dos produtos que usam
+// o item (a última compra já manda no CMV, pela regra do CMV móvel), com
+// alerta quando o CMV passa da meta e o preço de venda pede revisão.
+function viewVariacaoPrecos() {
+  const v = S.variacaoPrecos;
+  if (!v) return '<p class="muted pad">Carregando variação de preços…</p>';
+  const pctTxt = (p) => (p == null ? '—' : `${p > 0 ? '+' : ''}${String(p).replace('.', ',')}%`);
+  const pctCls = (p) => (p == null ? '' : p > 0 ? 'var-up' : p < 0 ? 'var-down' : '');
+  const mesesBtn = (m, rotulo) => `<button class="btn small ${S.variacaoMeses === m ? 'primary' : ''}" data-act="variacaoMeses" data-meses="${m}">${rotulo}</button>`;
+  const prodLinha = (p) => {
+    if (p.preparacao) {
+      return `<div class="var-prod">
+        <span class="var-prod-nome">${esc(p.nome)} <span class="muted">(preparação${p.via ? ` · entra em ${esc(p.via)}` : ''})</span></span>
+        <span>${p.custo == null ? '<span class="var-pend">custo pendente</span>' : `custo ${money(p.custo)}`}</span>
+      </div>`;
+    }
+    const cmv = (valor, preco, ideal, meta) => (valor == null
+      ? '<span class="var-pend">sem CMV (ficha incompleta ou sem preço)</span>'
+      : `<b class="${valor > meta ? 'var-up' : 'var-down'}">${String(valor).replace('.', ',')}%</b> de ${money(preco)}${ideal != null ? ` · ideal ${money(ideal)}` : ''}`);
+    return `<div class="var-prod">
+      <span class="var-prod-nome">${esc(p.nome)}${p.via ? ` <span class="muted">(via ${esc(p.via)})</span>` : ''}${p.acimaDaMeta ? ' <span class="var-alerta">⚠ rever preço</span>' : ''}</span>
+      <span>${p.custo == null ? '<span class="var-pend">custo pendente</span>' : `custo ${money(p.custo)}`} · Direto: ${cmv(p.cmvDireto, p.precoDireto, p.idealDireto, p.meta)} · iFood: ${cmv(p.cmvIfood, p.precoIfood, p.idealIfood, p.meta)}</span>
+    </div>`;
+  };
+  const itemCard = (it) => {
+    const u = it.ultimaCompra;
+    const serie = it.compras.slice(0, 6).map((c) => `<div class="var-compra"><span>${fmtDate(c.data)}</span><span>${c.preco == null ? '<span class="var-pend">sem preço</span>' : money(c.preco)}</span><span class="muted">${esc(c.fornecedor || 'fornecedor não informado')}</span></div>`).join('');
+    return `<section class="card var-item">
+    <div class="row-between">
+      <h3>${esc(it.item)} <span class="count">${esc(it.unidade || '')}</span></h3>
+      ${it.alertaPreco ? '<span class="var-alerta">⚠ tem produto acima da meta de CMV</span>' : ''}
+    </div>
+    ${u ? `<p class="var-ultima">Última compra: <b>${money(u.preco)}</b> em ${fmtDate(u.data)}${u.fornecedor ? ` · ${esc(u.fornecedor)}` : ''}
+      · contra a anterior: <b class="${pctCls(it.variacaoAnteriorPct)}">${pctTxt(it.variacaoAnteriorPct)}</b>
+      · menor do período: ${it.menorPreco == null ? '—' : money(it.menorPreco)} (<b class="${pctCls(it.variacaoMenorPct)}">${pctTxt(it.variacaoMenorPct)}</b>)</p>`
+      : '<p class="var-pend">Compras do período sem preço — pendência nomeada, nunca zero.</p>'}
+    <div class="var-compras">${serie}</div>
+    ${it.produtos.length ? `<div class="var-prods"><div class="var-prods-titulo">Produtos que usam este item (CMV já é o da última compra):</div>${it.produtos.map(prodLinha).join('')}</div>`
+      : '<p class="muted">Nenhuma ficha usa este item.</p>'}
+  </section>`;
+  };
+  return `
+  <div class="row-between pad-top cabecalho-tela">
+    <h2>Variação de preços e CMV</h2>
+    <span class="row-gap">${mesesBtn(2, '2 meses')}${mesesBtn(4, '4 meses')}${mesesBtn(6, '6 meses')}${mesesBtn(12, '12 meses')}</span>
+  </div>
+  <p class="muted">Toda compra alimenta o histórico de preços do item, e a ÚLTIMA compra define o custo (CMV móvel) que abastece as fichas técnicas. Aqui você vê a variação dos últimos ${v.meses} meses e o CMV atual de cada produto — quando passa da meta, o produto pede revisão do preço de venda.</p>
+  ${v.itens.length ? v.itens.map(itemCard).join('') : '<div class="card pad center">Nenhuma compra com preço registrada no período. 🎉</div>'}`;
+}
+
 function purchaseEditView(list, editBtn) {
   return `
   <div class="row-between pad-top">
@@ -1413,7 +1477,7 @@ const HOWTO = {
   hoje: 'Esta é a sua tela inicial. Aqui aparece o que é seu para hoje, com as tarefas do dia primeiro. Toque no círculo ao lado da tarefa quando ela estiver feita. Pendências de dias anteriores ficam no bloco “Atrasadas”. Os recados do dia aparecem destacados no topo.',
   checklist: 'Escolha o setor no topo. Para cada item, toque em ✓ Tem se ele estiver no lugar, ou em 🛒 Comprar se precisa repor (escreva a quantidade). Para achar um produto rápido, use a busca. Quando terminar, toque em “Revisar e confirmar solicitação” para enviar o pedido de compras.',
   questionarios: 'Questionários (dentro da aba Registros, na subaba 📝 Questionários): crie um questionário (ex.: cadastro de funcionário ou freelancer), copie o link e envie. A pessoa responde pelo celular, sem login. As respostas aparecem em “Ver respostas”, só para a administração.',
-  purchases: 'Lista do que precisa ser comprado, separada em “Comprar no mercado” e “Pedir para entregar”, com categorias e itens em ordem alfabética. Toque no item para ver quem pediu e quando. Quem compra toca em OK depois de comprar: o item sai da lista e aparece em “Já comprado”, onde dá para desfazer. O botão “Enviar WhatsApp” manda a lista já organizada por categoria, também em ordem alfabética. Quem cuida das compras pode tocar em “✏️ Editar” para organizar a lista: os itens aparecem separados por tipo e em ordem alfabética; dá para trocar o tipo de cada item (a troca vale no cadastro do item), excluir da lista o que não precisa mais — sem marcar como comprado e sem apagar o item do cadastro — e incluir itens novos, buscando no catálogo da empresa ou criando um item que ainda não existe (nome, unidade e tipo), que já entra na lista na hora. O administrador também vê a vista “✓ Compras realizadas”: o histórico organizado de todas as compras já feitas — data, fornecedor, valor total e os itens de cada compra — com os totais de hoje, dos últimos 7 dias e do mês no topo; toque numa compra para abrir os itens dela. Compra sem total e item sem preço aparecem como pendência, nunca como R$ 0,00.',
+  purchases: 'Lista do que precisa ser comprado, separada em “Comprar no mercado” e “Pedir para entregar”, com categorias e itens em ordem alfabética. Toque no item para ver quem pediu e quando. Quem compra toca em OK depois de comprar: o item sai da lista e aparece em “Já comprado”, onde dá para desfazer. O botão “Enviar WhatsApp” manda a lista já organizada por categoria, também em ordem alfabética. Quem cuida das compras pode tocar em “✏️ Editar” para organizar a lista: os itens aparecem separados por tipo e em ordem alfabética; dá para trocar o tipo de cada item (a troca vale no cadastro do item), excluir da lista o que não precisa mais — sem marcar como comprado e sem apagar o item do cadastro — e incluir itens novos, buscando no catálogo da empresa ou criando um item que ainda não existe (nome, unidade e tipo), que já entra na lista na hora. O administrador também vê a vista “✓ Compras realizadas”: o histórico organizado de todas as compras já feitas — data, fornecedor, valor total e os itens de cada compra — com os totais de hoje, dos últimos 7 dias e do mês no topo; toque numa compra para abrir os itens dela. Compra sem total e item sem preço aparecem como pendência, nunca como R$ 0,00. E a vista “📈 Variação e CMV”: por item, as compras dos últimos meses com a variação de preço (última contra a anterior e contra o menor do período) e os produtos que usam o item com o CMV atual no direto e no iFood — a última compra é quem define o custo das fichas (CMV móvel); quando o CMV de um produto passa da meta, ele aparece com o alerta “rever preço”, junto do preço ideal para voltar à meta.',
   painel: 'Acompanhe as tarefas da equipe e os alertas. “Nova tarefa” cria uma tarefa para uma pessoa ou um setor. “Recados do dia” são avisos que aparecem para a equipe nos dias que você escolher. Para o administrador, Energia e água fica aqui dentro, na subaba ⚡ Energia e água: monitoramento mensal de consumo e custo, só para administradores — lance a fatura do mês, confira variação e gráfico, e guarde fatura/comprovante de cada mês. Supervisor e funcionário não veem essa subaba nem os valores.',
   items: 'Cadastre os produtos que aparecem no checklist, separados por setor. “Novo item” inclui um produto. Para tirar um item da lista sem apagar o histórico, desmarque “ativo”.',
   reports: 'Escolha o período (de / até) e toque em “Gerar relatório”. Em Tarefas, use o filtro Feitas ou Pendentes. Dá para compartilhar ou imprimir o relatório.',
@@ -7275,8 +7339,9 @@ Object.assign(ACT, {
   },
   // Botão Filtrar das Compras por data: só aqui o período passa a valer
   // Histórico de compras (v2.75.0): alterna Pedidos x Compras realizadas
+  // Variação e CMV (v2.77.0): terceira vista da área Compras
   comprasVista: async (el) => {
-    const vista = el.dataset.vista === 'realizadas' ? 'realizadas' : 'pedidos';
+    const vista = ['realizadas', 'variacao'].includes(el.dataset.vista) ? el.dataset.vista : 'pedidos';
     if (S.comprasVista === vista) return;
     S.comprasVista = vista;
     S.histAberta = null;
@@ -7288,6 +7353,24 @@ Object.assign(ACT, {
       } catch (err) { toast(err.message, 'error'); }
       render();
     }
+    if (vista === 'variacao' && S.variacaoPrecos == null) {
+      try {
+        S.variacaoPrecos = await api('GET', `/api/admin/variacao-precos?meses=${S.variacaoMeses}`);
+      } catch (err) { toast(err.message, 'error'); }
+      render();
+    }
+  },
+  // Período da variação de preços (últimos N meses)
+  variacaoMeses: async (el) => {
+    const m = Number(el.dataset.meses) || 4;
+    if (S.variacaoMeses === m && S.variacaoPrecos) return;
+    S.variacaoMeses = m;
+    S.variacaoPrecos = null;
+    render();
+    try {
+      S.variacaoPrecos = await api('GET', `/api/admin/variacao-precos?meses=${m}`);
+    } catch (err) { toast(err.message, 'error'); }
+    render();
   },
   // Botão Filtrar do histórico: só aqui o período escolhido passa a valer
   histFiltrar: async () => {

@@ -35,6 +35,7 @@ const { registerVendasRoutes } = require('./vendas');
 const { registerFechamentoDiaRoutes } = require('./fechamento-dia');
 const { registerConsumoEquipeRoutes } = require('./consumo-equipe');
 const { registerComprasHistoricoRoutes } = require('./compras-historico');
+const { registerVariacaoPrecosRoutes } = require('./variacao-precos');
 const { registerEmbalagemRoutes } = require('./embalagem');
 const { registerStockAuditRoutes } = require('./auditoria-estoque');
 const { createMailer } = require('./mailer');
@@ -1291,6 +1292,9 @@ function createApp({ pool, mailer = createMailer(), whatsapp = createWhatsAppSen
   // Histórico de compras (v2.75.0): toda compra realizada organizada na área
   // Compras — só administradores (tem valores, igual ao Financeiro).
   registerComprasHistoricoRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
+  // Variação de preços e CMV (v2.77.0): série de compras por item + CMV
+  // atual dos produtos afetados — só administradores (tem valores).
+  registerVariacaoPrecosRoutes(app, { pool, auth, requireRole, requireCompany });
   registerEmbalagemRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
   registerStockAuditRoutes(app, { pool, auth, requireRole, requireCompany, audit, todayISO });
 
