@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.76.0',
+    date: '2026-12-29',
+    time: '22:15',
+    changes: [
+      'As faixas de destaque do sistema agora são em VINHO, não mais em preto (direção do Elvis em 29/12/2026): é o mesmo degradê do banner "Saldo previsto" do Financeiro — começa num preto avermelhado, passa pelo vinho e clareia até o vermelho-vinho. Entraram no vinho: os cabeçalhos de todas as telas (Relatórios, Impressos e os títulos das demais), o cartão de saudação do Meu dia, os botões e o campo da navegação de data e o painel inteiro das Mini Metas (que era todo preto, com os cartões internos em vinho escuro). Pela regra que o Elvis definiu, o PRETO fica reservado só para o que precisa chamar MUITA atenção.',
+    ],
+  },
+  {
     version: '2.75.9',
     date: '2026-12-29',
     time: '22:05',
