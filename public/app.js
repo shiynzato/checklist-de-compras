@@ -5889,8 +5889,7 @@ function viewVendas() {
   const nav = `
   <div class="fin-compras-nav${data !== hoje ? ' com-hoje' : ''}" aria-label="Escolher o dia das vendas">
     <button class="btn fin-dia-btn" data-act="vendasDay" data-delta="-1" aria-label="Dia anterior">‹ Anterior</button>
-    <label class="fin-dia-campo">Data
-      <input id="vendasData" type="date" value="${esc(data)}" aria-label="Data das vendas">
+    <label class="fin-dia-campo"><input id="vendasData" type="date" value="${esc(data)}" aria-label="Data das vendas">
     </label>
     <button class="btn fin-dia-btn" data-act="vendasDay" data-delta="1" aria-label="Dia seguinte">Seguinte ›</button>
     ${data !== hoje ? '<button class="btn small fin-compras-hoje" data-act="vendasToday">Voltar para hoje</button>' : ''}
@@ -6106,8 +6105,7 @@ function viewFechamentoDia() {
   const nav = `
   <div class="fin-compras-nav${data !== hoje ? ' com-hoje' : ''}" aria-label="Escolher o dia do fechamento">
     <button class="btn fin-dia-btn" data-act="fechDay" data-delta="-1" aria-label="Dia anterior">‹ Anterior</button>
-    <label class="fin-dia-campo">Data
-      <input id="fechData" type="date" value="${esc(data)}" aria-label="Data do fechamento">
+    <label class="fin-dia-campo"><input id="fechData" type="date" value="${esc(data)}" aria-label="Data do fechamento">
     </label>
     <button class="btn fin-dia-btn" data-act="fechDay" data-delta="1" aria-label="Dia seguinte">Seguinte ›</button>
     ${data !== hoje ? '<button class="btn small fin-compras-hoje" data-act="fechToday">Voltar para hoje</button>' : ''}
@@ -6323,8 +6321,7 @@ function viewMiniMetas() {
   const nav = `
   <div class="fin-compras-nav mm-nav${data !== hoje ? ' com-hoje' : ''}" aria-label="Escolher o dia das mini metas">
     <button class="btn fin-dia-btn" data-act="fechDay" data-delta="-1" aria-label="Dia anterior">‹ Anterior</button>
-    <label class="fin-dia-campo">Data
-      <input id="mmData" type="date" value="${esc(data)}" aria-label="Data das mini metas">
+    <label class="fin-dia-campo"><input id="mmData" type="date" value="${esc(data)}" aria-label="Data das mini metas">
     </label>
     <button class="btn fin-dia-btn" data-act="fechDay" data-delta="1" aria-label="Dia seguinte">Seguinte ›</button>
     ${data !== hoje ? '<button class="btn small fin-compras-hoje" data-act="fechToday">Voltar para hoje</button>' : ''}

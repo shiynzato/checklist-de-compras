@@ -864,6 +864,21 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 }
 .fin-dia-campo input[type="date"]:focus { outline: none; box-shadow: var(--focus); border-color: var(--primary); }
 .fin-compras-hoje { min-height: 38px; margin: 0; width: 100%; padding: 6px 4px; font-size: .85rem; }
+/* Navegação de data ESCURA (v2.75.8, pedido do Elvis em 29/12/2026, com
+   print): sem o nome "Data" sobre o campo (é óbvio que é data — o rótulo
+   saiu do HTML) e botões/campo em preto combinando com a faixa escura da
+   tela; o "Voltar para hoje" fica no laranja da marca para destacar. */
+.fin-compras-nav .fin-dia-btn {
+  background: linear-gradient(135deg, #1f2937, #030712 70%);
+  border-color: #030712; color: #fff; font-weight: 700;
+}
+.fin-compras-nav .fin-dia-campo input[type="date"] {
+  background: #1f2937; border-color: #030712; color: #fff; color-scheme: dark;
+}
+.fin-compras-nav .fin-compras-hoje {
+  background: linear-gradient(135deg, #c2410c, #ea580c 60%, #f97316);
+  border-color: #c2410c; color: #fff; font-weight: 700;
+}
 .fin-compras-totais { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 640px) { .fin-compras-totais { grid-template-columns: minmax(0, 1fr); } }
 .fin-compra-row .name { overflow-wrap: anywhere; }

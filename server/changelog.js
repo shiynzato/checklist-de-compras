@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.75.8',
+    date: '2026-12-29',
+    time: '21:55',
+    changes: [
+      'Navegação de data (Vendas e repasse, Fechamento do dia e Mini Metas) sem o nome "Data" sobre o campo — pedido do Elvis em 29/12/2026: é óbvio que o campo é uma data, o nome só ocupava altura e quebrava a linha. A linha ficou mais baixa e limpa. E a cor mudou para combinar com a faixa escura das telas: botões Anterior/Seguinte e o campo da data agora são pretos (degradê cinza-escuro/preto) com letras brancas, e o botão "Voltar para hoje" ficou no laranja da marca para se destacar. A navegação do Consumo da equipe (De/Até e botões) ganhou o mesmo esquema escuro.',
+    ],
+  },
+  {
     version: '2.75.7',
     date: '2026-12-29',
     time: '21:50',
