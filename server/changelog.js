@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.75.9',
+    date: '2026-12-29',
+    time: '22:05',
+    changes: [
+      'Relatórios: o "De" e o "Até" agora ficam NA MESMA LINHA do campo da data (pedido do Elvis em 29/12/2026) — o nome ao lado do campo, não mais em cima dele, e o campo encolhe para caber os dois lados na tela. Vale para o relatório principal, o de Tarefas do período, o período dos Impressos e o Relatório de presença.',
+      'Relatórios: a seção "Mais pedidos" SAIU da tela (decisão do Elvis em 29/12/2026: não precisamos dela). A seção "Produtos pedidos para comprar" FICA, como ele confirmou, e as demais (Itens comprados e Tarefas) seguem como estavam.',
+    ],
+  },
+  {
     version: '2.75.8',
     date: '2026-12-29',
     time: '21:55',

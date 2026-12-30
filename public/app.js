@@ -2933,9 +2933,6 @@ function viewReports() {
   const list = (rows, fn, empty) =>
     rows.length ? `<div class="card list">${rows.map(fn).join('')}</div>` : `<div class="card pad muted">${empty}</div>`;
   return `${form}
-  <section class="group"><h3>Mais pedidos <span>${r.topItems.length}</span></h3>
-    ${list(r.topItems, (t, i) => `<div class="log rank-row"><span class="rank">${i + 1}.</span><span class="rank-main"><b>${esc(t.name)}</b><span class="when">${esc(sectorLabel(t.sector))}</span></span><span class="rank-times">${t.times}×</span></div>`, 'Nenhum pedido no período.')}
-  </section>
   <section class="group"><h3>Produtos pedidos para comprar <span>${r.requested.length}</span></h3>
     ${list(r.requested, (x) => `<div class="log"><b>${esc(x.name)}</b>
       ${x.bought ? '<span class="tag green">comprado</span>' : x.sentAt ? '<span class="tag orange">enviado</span>' : '<span class="tag">aguardando</span>'}

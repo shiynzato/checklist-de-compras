@@ -822,6 +822,13 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 }
 .rel-datas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .rel-datas label { margin: 0; }
+/* De/Até NA MESMA LINHA do campo (v2.75.9, pedido do Elvis em 29/12/2026:
+   o nome ao lado do campo, não em cima — e o campo encolhe para caber). */
+.rel-datas label {
+  display: flex; align-items: center; gap: 6px;
+  font-size: .86rem; font-weight: 700; white-space: nowrap;
+}
+.rel-datas label input { flex: 1 1 auto; min-width: 0; width: auto; }
 
 /* Faixa escura PADRÃO dos cabeçalhos de tela (v2.75.6, pedido do Elvis:
    estender a faixa dos Relatórios às outras telas). Vale para a barra de
