@@ -2571,11 +2571,13 @@ function taskItem(o) {
   </article>`;
 }
 
-// Saudação pelo horário de Brasília
+// Saudação pelo horário LOCAL de quem está usando (pedido do Elvis em
+// 30/12/2026: "tem que mudar para boa tarde, boa noite, depende do horário
+// que a pessoa está") — usa a hora do aparelho da pessoa, não um fuso fixo.
 function saudacao() {
-  const h = Number(new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Sao_Paulo', hour: '2-digit', hour12: false }).format(new Date()));
-  if (h < 12) return 'Bom dia';
-  if (h < 18) return 'Boa tarde';
+  const h = new Date().getHours();
+  if (h >= 6 && h < 12) return 'Bom dia';
+  if (h >= 12 && h < 18) return 'Boa tarde';
   return 'Boa noite';
 }
 
@@ -2631,13 +2633,17 @@ function lateCard(g) {
   </div>`;
 }
 
-// Mensagem de bom dia do dia: incentivo e a passagem bíblica de apoio (livro, capítulo e versículo)
+// Mensagem do dia: incentivo e a passagem bíblica de apoio (livro, capítulo
+// e versículo). O TÍTULO acompanha o horário de quem está usando (v2.76.1):
+// de manhã "☀️ Bom dia", à tarde "🌤️ Boa tarde", à noite "🌙 Boa noite".
 function bomDiaCard() {
   const b = S.bomDia;
   if (!b || !b.ref) return '';
+  const s = saudacao();
+  const emoji = s === 'Bom dia' ? '☀️' : s === 'Boa tarde' ? '🌤️' : '🌙';
   return `
   <section class="bom-dia">
-    <div class="bom-dia-title">☀️ Bom dia</div>
+    <div class="bom-dia-title">${emoji} ${s}</div>
     <p class="bom-dia-msg">${esc(b.mensagem)}</p>
     <blockquote class="bom-dia-verse">“${esc(b.texto)}”</blockquote>
     <div class="bom-dia-ref">📖 ${esc(b.ref)}</div>

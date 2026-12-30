@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.76.1',
+    date: '2026-12-30',
+    time: '00:50',
+    changes: [
+      'A saudação do "Meu dia" agora acompanha o horário de quem está usando (pedido do Elvis em 30/12/2026): o cartão da mensagem do dia, que ficava sempre "☀️ Bom dia", agora mostra "☀️ Bom dia" de manhã (6h–12h), "🌤️ Boa tarde" à tarde (12h–18h) e "🌙 Boa noite" à noite e de madrugada (18h–6h). A saudação do cartão de abertura ("Bom dia, fulano!") já mudava, mas usava o horário fixo de Brasília; agora as duas usam o horário LOCAL do aparelho da pessoa.',
+    ],
+  },
+  {
     version: '2.76.0',
     date: '2026-12-29',
     time: '22:15',
