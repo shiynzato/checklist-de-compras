@@ -5,6 +5,14 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.75.7',
+    date: '2026-12-29',
+    time: '21:50',
+    changes: [
+      'PILOTO VISUAL no painel do Financeiro (Contas), do modelo de tela que o Elvis aprovou em 29/12/2026 ("a ideia é sempre pegar coisas boas e melhorar o nosso"): fundo creme suave no painel, banner do saldo previsto com o degradê laranja mais profundo do modelo, cartões de resumo (Vencidos, Vence hoje, Vence amanhã, Próximos 7 dias, Entradas em 7 dias, Sem vencimento) maiores e bem arredondados, cada um com a sua cor — fundo rosé e borda rosa nos vencidos, âmbar no vence hoje, amarelo claro no amanhã, laranja claro nos próximos 7 dias, verde nas entradas e cinza no sem vencimento — números mais fortes e sombras suaves. Os cartões de "Próximos 14 dias" e "O que aconteceu" ganharam o mesmo arredondamento, e o dia de hoje na linha do tempo ganhou destaque laranja. NENHUMA conta, regra ou comportamento mudou: os cartões continuam clicáveis abrindo o detalhe, e as abas PJ / PF / Duvidoso seguem iguais. Se o Elvis aprovar o piloto, o mesmo visual vai para as outras telas.',
+    ],
+  },
+  {
     version: '2.75.6',
     date: '2026-12-29',
     time: '21:40',

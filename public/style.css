@@ -1018,6 +1018,34 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .fin-kpi.entradas { border-left-color: #16a34a; }
 .fin-kpi.entradas b { color: #16a34a; }
 .fin-kpi.semdata { border-left-color: var(--muted); }
+/* PILOTO do estilo do modelo aprovado pelo Elvis (v2.75.7, 29/12/2026 —
+   "a ideia é sempre pegar coisas boas e melhorar o nosso"): fundo creme,
+   cartões grandes bem arredondados com tintura e borda colorida por
+   significado e sombras suaves, aplicados SÓ ao painel do Financeiro
+   (Contas), sem mudar nenhuma conta, regra ou comportamento — os cartões
+   continuam clicáveis abrindo o detalhe. Aprovando, o visual se estende. */
+.fin-dashboard {
+  background: #fffbeb; border-radius: 24px; padding: 10px; margin-top: 10px;
+}
+.fin-dashboard .fin-hero { border-radius: 20px; background: linear-gradient(135deg, #9a3412, #c2410c 55%, #ea580c); }
+.fin-dashboard .fin-hero.negativo { background: linear-gradient(135deg, #450a0a, #991b1b 55%, #b91c1c); }
+.fin-dashboard .fin-kpis { gap: 8px; }
+.fin-dashboard .fin-kpi {
+  border: 1.5px solid #e7e5e4; border-radius: 18px; padding: 12px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .05);
+}
+.fin-dashboard .fin-kpi.vencido { background: #fff1f2; border-color: #fda4af; }
+.fin-dashboard .fin-kpi.hoje { background: #fffbeb; border-color: #f59e0b; }
+.fin-dashboard .fin-kpi.amanha { background: #fefce8; border-color: #fde047; }
+.fin-dashboard .fin-kpi.proximos { background: #fff7ed; border-color: #fdba74; }
+.fin-dashboard .fin-kpi.entradas { background: #ecfdf5; border-color: #6ee7b7; }
+.fin-dashboard .fin-kpi.semdata { background: #f8fafc; border-color: #cbd5e1; }
+.fin-dashboard .fin-kpi b { font-weight: 900; }
+.fin-dashboard .fin-kpi.aberto { outline: 2px solid #ea580c; outline-offset: -2px; }
+.fin-dashboard .fin-kpi-detalhe { border-radius: 18px; }
+.fin-dashboard .fin-cartao { border-radius: 20px; border-color: #fde68a; padding: 12px 14px; }
+.fin-dashboard .fin-dia { border-radius: 12px; }
+.fin-dashboard .fin-dia.hoje { background: #fff7ed; box-shadow: inset 0 0 0 2px #fdba74; border-top: 0; }
 .fin-colunas { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; }
 @media (min-width: 640px) { .fin-colunas { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; } }
 .fin-cartao { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius-sm); box-shadow: var(--shadow); padding: 10px 12px; min-width: 0; }
