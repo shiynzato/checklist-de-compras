@@ -780,11 +780,13 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .fin-tag-vencido { background: #dc2626; color: #fff; font-weight: 800; }
 .fin-atraso { color: #dc2626; font-weight: 800; text-transform: uppercase; font-size: .92em; }
 /* Financeiro: Contas x Compras por data (só administradores, dentro do Financeiro) */
-.fin-view-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; margin: 10px 0 2px; }
+/* Botões menores, três por linha: as 5 vistas cabem em no máximo 2 linhas
+   (pedido do Elvis em 29/12/2026, com print). */
+.fin-view-switch { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 10px 0 2px; }
 .fin-view-btn {
-  min-height: 46px; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-sm);
+  min-height: 36px; min-width: 0; border: 1px solid var(--line); border-radius: var(--radius-sm);
   background: var(--card); color: var(--muted); font: inherit; font-weight: 700;
-  font-size: clamp(.78rem, 3.4vw, .92rem); cursor: pointer; padding: 8px 6px;
+  font-size: clamp(.72rem, 3vw, .85rem); cursor: pointer; padding: 6px 4px;
   overflow-wrap: anywhere;
 }
 .fin-view-btn.on { background: var(--primary); border-color: var(--primary); color: #fff; box-shadow: var(--shadow); }
@@ -912,7 +914,22 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
   background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--line);
   border-radius: var(--radius-sm); padding: 10px; display: flex; flex-direction: column; gap: 1px;
   box-shadow: var(--shadow); min-width: 0; overflow: hidden;
+  /* O cartão é um botão: tocar abre o detalhe dele logo abaixo dos cartões. */
+  font: inherit; color: inherit; text-align: left; cursor: pointer; width: 100%;
 }
+.fin-kpi.aberto { outline: 2px solid var(--primary); outline-offset: -2px; }
+.fin-kpi:active { transform: scale(.99); }
+.fin-kpi-detalhe {
+  background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--line);
+  border-radius: var(--radius-sm); box-shadow: var(--shadow); padding: 10px; margin-top: 6px;
+}
+.fin-kpi-detalhe.vencido { border-left-color: #dc2626; }
+.fin-kpi-detalhe.vencido h3 { color: var(--danger); }
+.fin-kpi-detalhe.hoje { border-left-color: #eab308; }
+.fin-kpi-detalhe.amanha { border-left-color: #f59e0b; }
+.fin-kpi-detalhe.proximos { border-left-color: var(--primary); }
+.fin-kpi-detalhe.entradas { border-left-color: #16a34a; }
+.fin-kpi-detalhe.entradas h3 { color: #16a34a; }
 .fin-kpi span { font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .fin-kpi b { font-size: clamp(.86rem, 4vw, 1.05rem); letter-spacing: -.02em; white-space: nowrap; }
 .fin-kpi b.fin-longo { font-size: clamp(.76rem, 3.4vw, .92rem); }

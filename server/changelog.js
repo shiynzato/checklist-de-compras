@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.75.3',
+    date: '2026-12-29',
+    time: '20:55',
+    changes: [
+      'Financeiro: os cartões do painel (Vencidos, Vence hoje, Vence amanhã, Próximos 7 dias, Entradas em 7 dias e Sem vencimento) agora ABREM o detalhe (pedido do Elvis em 29/12/2026, com print: ao tocar no cartão, ele não abria nada). Tocando num cartão, aparece logo abaixo dele a lista organizada das contas daquele cartão, item por item — fornecedor/cliente, descrição, valor, vencimento (com os dias de atraso nos vencidos) e os mesmos botões de baixa ✓, edição ✎ e Detalhes com os comprovantes. Tocando de novo no mesmo cartão, fecha; tocando em outro cartão, troca o detalhe. O total do detalhe é exatamente o total do cartão, e trocar de aba (PJ/PF/Duvidoso) fecha o detalhe aberto.',
+      'Financeiro: botões das vistas (Contas, Compras por data, Vendas e repasse, Fechamento do dia e Mini Metas) menores (pedido do Elvis em 29/12/2026, com print): agora são três por linha, com altura e letra reduzidas — as cinco vistas cabem em no máximo DUAS linhas.',
+    ],
+  },
+  {
     version: '2.75.2',
     date: '2026-12-29',
     time: '12:50',

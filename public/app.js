@@ -1424,7 +1424,7 @@ const HOWTO = {
   fechamentocaixa: 'Fechamento de caixa do dia, em item próprio do menu (o mesmo Fechamento do dia que também aparece como atalho dentro do Financeiro PJ). Os recepcionistas fecham o caixa pelo Saipos, que é a referência oficial: o comparador bate o Saipos contra o Anota Aí e as duas contas iFood, sempre com Caldin e Ôyakisoba separadas, e nomeia a pendência quando algo não bate. O Anota Aí nunca soma no total (o robô copia as vendas dele para o Saipos). O veredito do dia fica sempre visível no topo; a lista de pendências e os detalhes de cada fonte (formas de pagamento, diferenças, componentes do líquido) ficam recolhidos atrás do botão “+ Detalhes” — toque nele para ver tudo, e em “− Detalhes” para recolher; ao trocar de dia, os detalhes voltam recolhidos, para as caixas de verificação aparecerem logo. No fim, marque as caixas de verificação de cada loja — dinheiro conferido, maquininha, iFood, Anota Aí/robô e pagamentos identificados — ou registre a justificativa: o dia só aparece como fechado com tudo marcado ou justificado. Só administradores veem esta tela.',
   metas: 'Mini Metas do dia (dentro do Financeiro, só na Pessoa Jurídica): a aba de fundo preto que mostra, em destaque, quanto FALTA para bater a meta do dia — pedidos e vendas brutas — com os números do fechamento do Saipos, que é a referência. Embaixo aparece quanto passou fora do iFood (total do Saipos menos a parte do iFood; o Anota Aí já está dentro do Saipos pelo robô e nunca soma de novo) e o gasto com entregas do dia (o do fechamento iFood mais o gasto direto lançado na tela, como motoboy próprio). A tela mostra também o MIX de canais: quantos % das vendas vieram do iFood e quantos % dos outros canais, por valor em destaque e por pedidos embaixo, com uma barra de proporção. O mix também é meta: o iFood pode ser no máximo 65% das vendas (teto editável por dia na própria tela) — passou do teto, a tela avisa em destaque “iFood acima do teto”; dentro do teto, mostra “Mix dentro da meta 🎉”. As metas são editáveis por dia: dia sem registro usa o padrão de 90 pedidos, R$ 6.000,00 de vendas brutas e teto do iFood de 65%. A tela se atualiza sozinha a cada minuto enquanto está aberta e mostra a hora da última atualização; sem fechamento lançado no dia, ela mostra a pendência nomeada em vez de número inventado. Só administradores veem esta aba.',
   consumoequipe: 'Aqui a equipe lança, na hora, o que cada funcionário pegou para consumo (uma bebida da geladeira, um caldo da janta...). É rapidinho: escolha quem consumiu (o seu nome já vem escolhido), digite o começo do nome do produto e toque na sugestão, informe a quantidade e toque em “Lançar consumo”. Só entra a quantidade — nenhum valor. Errou? Toque na lixeira do lançamento na lista (só quem lançou ou um administrador consegue excluir) e lance de novo. Embaixo aparecem os lançamentos do período. Só administradores veem o bloco “Totais por funcionário”, com a soma das quantidades por produto e o total de cada pessoa no período — é a conta que o Elvis confere no pagamento dos freelancers. Feito o pagamento, o administrador toca em “💰 Dar baixa (pagamento feito)”: tudo que está em aberto (de qualquer data) é encerrado de uma vez, as listas e os totais voltam a zero — senão o funcionário fica sempre devendo o que já pagou — e a baixa fica guardada no “Histórico de baixas”, com os totais por funcionário daquele momento e os lançamentos dela, para consultar quando precisar. Lançamento já baixado não aparece mais nas listas atuais nem pode ser excluído.',
-  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe a data início e a data fim (hoje já vem nas duas) e toca em Filtrar: vê tudo que foi comprado no período só da aba aberta (PJ ou PF), item por item, agrupado por dia, com fornecedor, quantidade, valor, total de cada dia e total do período daquela aba, sem misturar com a outra. A linha do total da nota tem fundo laranja e selo “total da nota”, para não confundir com as linhas dos itens; os cabeçalhos e cartões de total do Financeiro seguem o mesmo padrão laranja. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia. No botão 🎯 Mini Metas, também só na Pessoa Jurídica, a aba de fundo preto mostra quanto falta para bater a meta do dia (pedidos e vendas brutas), quanto passou fora do iFood e o gasto com entregas, atualizando sozinha a cada minuto.',
+  financeiro: 'Abas de formulário: Pessoa Jurídica (PJ Caldos Caldin, a primeira, que abre) mostra somente as coisas da loja; mudando para a aba Pessoa Física (PF Elvis), muda tudo, com o mesmo estilo, só com as coisas pessoais; o que ainda não foi classificado fica na aba Duvidoso, sem misturar nas duas. A data inicial e a data final já vêm preenchidas com hoje: toque em Filtrar para listar os pagamentos efetuados e os recebimentos do período, com o total gasto e o total recebido — assim dá para ver o que já foi pago hoje e quanto foi. No topo, o painel visual mostra o saldo previsto das contas em aberto, vencidos, o que vence hoje, amanhã e nos próximos 7 dias, as entradas previstas, a linha do tempo dos próximos 14 dias e o que aconteceu (últimas baixas). Tocando num cartão do painel (Vencidos, Vence hoje, Vence amanhã, Próximos 7 dias, Entradas em 7 dias ou Sem vencimento), abre logo abaixo dele a lista detalhada das contas daquele cartão, item por item, com valor, vencimento e os botões de baixa, edição e Detalhes — tocando de novo no mesmo cartão, fecha. Vencidos e atrasados (em vermelho) vêm primeiro, depois boletos a pagar e entradas previstas a receber, mostrando as contas em aberto da aba, com filtro por mês e busca. Só administradores veem esta tela. Toque em ✓ para dar baixa quando pagar ou receber, e em ✎ para editar ou reclassificar. No botão Detalhes de cada conta ficam todos os dados e os documentos guardados dela — comprovante de Pix, notinha, boleto, guia, foto ou PDF; o clipe 📎 mostra quando já há documento. Só administradores veem e mexem nos anexos. No botão Compras por data, dentro do Financeiro, você escolhe a data início e a data fim (hoje já vem nas duas) e toca em Filtrar: vê tudo que foi comprado no período só da aba aberta (PJ ou PF), item por item, agrupado por dia, com fornecedor, quantidade, valor, total de cada dia e total do período daquela aba, sem misturar com a outra. A linha do total da nota tem fundo laranja e selo “total da nota”, para não confundir com as linhas dos itens; os cabeçalhos e cartões de total do Financeiro seguem o mesmo padrão laranja. No botão Vendas e repasse, só na aba Pessoa Jurídica, registre a venda do dia por canal (iFood, Anota Aí, WhatsApp, balcão) e turno (almoço/janta): venda bruta separada do repasse líquido. Repasse real do iFood informado vira conta a receber PJ sem duplicar; sem informar, o líquido aparece como estimativa pela hipótese de desconto, marcada. Ao conferir o dia, toque em Fechar o dia. No botão 🎯 Mini Metas, também só na Pessoa Jurídica, a aba de fundo preto mostra quanto falta para bater a meta do dia (pedidos e vendas brutas), quanto passou fora do iFood e o gasto com entregas, atualizando sozinha a cada minuto.',
   account: 'Aqui você troca a sua senha, cadastra o CNPJ próprio da empresa (administrador) e o e-mail de recuperação: se esquecer a senha, na tela de entrada toque em "Esqueci minha senha" e o link para criar uma nova chega nesse e-mail. Se a recuperação por WhatsApp estiver ativada no servidor, dá também para receber um código de 6 dígitos no celular cadastrado no seu usuário — quem confere e corrige o celular é a administração, na aba Usuários.',
   utilidades: 'Energia e água (dentro da aba Gestão, na subaba ⚡ Energia e água): monitoramento mensal de consumo e custo, só para administradores. Lance a fatura do mês em + Lançar energia ou + Lançar água. Na água, informe a leitura anterior e a atual do hidrômetro: o consumo em m³ é calculado automaticamente (atual − anterior) e aparece em destaque no histórico e no gráfico; leitura atual menor que a anterior é recusada para conferência, e se a fatura informar m³ direto diferente da diferença, o sistema avisa a divergência sem apagar nenhum número. Na energia, lance consumo kWh, injeção própria, injeção solar/de terceiro, saldo acumulado, fatura, Pix ao fornecedor solar e tarifa do acordo. O painel mostra o mês mais recente, custo energia + água, variação contra o mês anterior, média dos meses anteriores e gráfico mensal; subida maior que 20% acende alerta. Campo sem dado fica vazio, nunca zero inventado; estimativa é marcada. A fatura e o comprovante ficam guardados no botão Fatura/comprovante de cada mês.',
   ocorrencias: 'Livro de Ocorrências (administrador: dentro da aba Registros, na subaba Ocorrências): toda reclamação ou problema fica registrado, com fotos, para futuras reuniões. Funcionário e supervisor só relatam: preenchem o formulário, anexam foto se tiver, e enviam — depois do envio não leem o livro. Somente administradores leem as ocorrências, veem as fotos, editam, mudam o status e registram a providência tomada.',
@@ -6727,12 +6727,40 @@ function finPainelVisual(daAba, rotuloAba) {
   const maior = Math.max(finSoma(pagar), finSoma(receber), 1);
   const pctPagar = Math.round((finSoma(pagar) / maior) * 100);
   const pctReceber = Math.round((finSoma(receber) / maior) * 100);
-  const kpi = (rotulo, lista, classe, nota) => `
-    <div class="fin-kpi ${classe}">
-      <span>${rotulo}</span>
-      <b class="${finValorClass(finMoney(finSoma(lista))).trim()}">${finMoney(finSoma(lista))}</b>
-      <small>${lista.length} conta(s)${nota ? ` · ${nota}` : ''}</small>
-    </div>`;
+  // Cartões do painel: tocar num cartão abre logo abaixo a lista detalhada
+  // das contas dele (pedido do Elvis em 29/12/2026, com print: "qdo clico em
+  // cima para ver mais detalhes ele nao explode... deveria vir embaixo
+  // organizado"). As listas são as MESMAS dos cartões — total do detalhe é
+  // sempre o total do cartão, sem filtro de mês/busca no meio.
+  const ordenaVencimento = (a, b) => {
+    const va = a.vencimento || '9999-12-31';
+    const vb = b.vencimento || '9999-12-31';
+    if (va !== vb) return va < vb ? -1 : 1;
+    return (b.valor || 0) - (a.valor || 0);
+  };
+  const categorias = [
+    { key: 'vencidos', rotulo: '⚠ Vencidos', lista: vencidos, classe: 'vencido', nota: 'pagar primeiro', titulo: '⚠ Vencidos e atrasados' },
+    { key: 'hoje', rotulo: 'Vence hoje', lista: vencemHoje, classe: 'hoje', titulo: 'Vence hoje' },
+    { key: 'amanha', rotulo: 'Vence amanhã', lista: vencemAmanha, classe: 'amanha', titulo: 'Vence amanhã' },
+    { key: 'prox7', rotulo: 'Próximos 7 dias', lista: proximos7, classe: 'proximos', titulo: 'Próximos 7 dias' },
+    { key: 'entradas7', rotulo: 'Entradas em 7 dias', lista: entradas7, classe: 'entradas', nota: 'repasse e recebíveis', titulo: 'Entradas em 7 dias' },
+    { key: 'semdata', rotulo: 'Sem vencimento', lista: semData, classe: 'semdata', nota: 'confirmar a data', titulo: 'Sem vencimento', ordenar: (a, b) => normText(a.contraparte || a.descricao).localeCompare(normText(b.contraparte || b.descricao)) },
+  ];
+  const kpi = (cat) => {
+    const aberto = S.finKpiAberto === cat.key;
+    return `
+    <button type="button" class="fin-kpi ${cat.classe} ${aberto ? 'aberto' : ''}" data-act="finKpi" data-key="${cat.key}" aria-expanded="${aberto}" title="Toque para ${aberto ? 'fechar' : 'ver'} os itens deste cartão">
+      <span>${cat.rotulo} ${aberto ? '▾' : '▸'}</span>
+      <b class="${finValorClass(finMoney(finSoma(cat.lista))).trim()}">${finMoney(finSoma(cat.lista))}</b>
+      <small>${cat.lista.length} conta(s)${cat.nota ? ` · ${cat.nota}` : ''} · ${aberto ? 'toque p/ fechar' : 'toque p/ ver'}</small>
+    </button>`;
+  };
+  const catAberta = categorias.find((c) => c.key === S.finKpiAberto);
+  const detalhe = catAberta ? `
+    <section class="fin-kpi-detalhe ${catAberta.classe}" aria-label="Detalhe do cartão ${catAberta.titulo}">
+      <h3 class="fin-bloco-titulo"><span>${catAberta.titulo} <span class="fin-bloco-qtd">${catAberta.lista.length} conta(s)</span></span><b class="${finValorClass(finMoney(finSoma(catAberta.lista))).trim()}">${finMoney(finSoma(catAberta.lista))}</b></h3>
+      ${catAberta.lista.length ? [...catAberta.lista].sort(catAberta.ordenar || ordenaVencimento).map(finRow).join('') : '<div class="card pad center">Nenhuma conta neste cartão.</div>'}
+    </section>` : '';
   // Linha do tempo: próximos 14 dias, dia a dia, saída vermelha e
   // entrada verde (repasse iFood e outras contas a receber lançadas).
   const dias = [];
@@ -6773,13 +6801,9 @@ function finPainelVisual(daAba, rotuloAba) {
       <div class="fin-legenda"><span><i class="sai"></i>A pagar ${finMoney(finSoma(pagar))}</span><span><i class="entra"></i>A receber ${finMoney(finSoma(receber))}</span></div>
     </div>
     <div class="fin-kpis">
-      ${kpi('⚠ Vencidos', vencidos, 'vencido', 'pagar primeiro')}
-      ${kpi('Vence hoje', vencemHoje, 'hoje')}
-      ${kpi('Vence amanhã', vencemAmanha, 'amanha')}
-      ${kpi('Próximos 7 dias', proximos7, 'proximos')}
-      ${kpi('Entradas em 7 dias', entradas7, 'entradas', 'repasse e recebíveis')}
-      ${kpi('Sem vencimento', semData, 'semdata', 'confirmar a data')}
+      ${categorias.map(kpi).join('')}
     </div>
+    ${detalhe}
     <div class="fin-colunas">
       <section class="fin-cartao">
         <h3>📅 Próximos 14 dias</h3>
@@ -7313,9 +7337,19 @@ Object.assign(ACT, {
   },
   finFilter: (el) => {
     S.finFilter[el.dataset.group] = el.dataset.key;
+    if (el.dataset.group === 'titularidade') S.finKpiAberto = null;
     if (S.finFilter.titularidade !== 'pj' && (S.finView === 'vendas' || S.finView === 'metas')) S.finView = 'contas';
     render();
     miniMetasAutoRefresh();
+  },
+  // Cartão do painel visual: abre/fecha o detalhe daquele cartão logo
+  // abaixo dos cartões (vencidos, vence hoje, amanhã, próximos 7 dias,
+  // entradas em 7 dias, sem vencimento).
+  finKpi: (el) => {
+    const key = el.dataset.key;
+    S.finKpiAberto = S.finKpiAberto === key ? null : key;
+    render();
+    if (S.finKpiAberto) document.querySelector('.fin-kpi-detalhe')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   },
   // Botão Filtrar: só aqui o período escolhido nas datas passa a valer
   finFiltrar: () => {
