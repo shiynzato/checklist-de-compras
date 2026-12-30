@@ -2919,10 +2919,11 @@ function viewReports() {
   const range = S.reportRange;
   const form = `
   <form id="reportForm" class="card pad form pad-top">
-    <h2>Relatórios</h2>
-    <p class="muted">${esc(S.user.companyName || '')} · ${esc(companyCnpjText(S.user))}</p>
-    <label>De <input name="from" type="date" required value="${esc(range.from)}"></label>
-    <label>Até <input name="to" type="date" required value="${esc(range.to)}"></label>
+    <div class="rel-cabecalho bleed"><h2>Relatórios</h2><span class="rel-empresa">${esc(S.user.companyName || '')} · ${esc(companyCnpjText(S.user))}</span></div>
+    <div class="rel-datas">
+      <label>De <input name="from" type="date" required value="${esc(range.from)}"></label>
+      <label>Até <input name="to" type="date" required value="${esc(range.to)}"></label>
+    </div>
     <button class="btn primary block" type="submit">Gerar relatório</button>
   </form>`;
   const r = S.reports;
@@ -2947,8 +2948,10 @@ function viewReports() {
   </section>
   <form id="taskReportForm" class="card pad form">
     <h3>Tarefas do período</h3>
-    <label>De <input name="from" type="date" required value="${esc(tr.from)}"></label>
-    <label>Até <input name="to" type="date" required value="${esc(tr.to)}"></label>
+    <div class="rel-datas">
+      <label>De <input name="from" type="date" required value="${esc(tr.from)}"></label>
+      <label>Até <input name="to" type="date" required value="${esc(tr.to)}"></label>
+    </div>
     <label>Mostrar
       <select name="filter">
         <option value="todas" ${tr.filter === 'todas' ? 'selected' : ''}>Todas</option>
@@ -5086,7 +5089,7 @@ function viewImpressos() {
   const cur = tpls.find((t) => t.key === S.impTpl) || tpls[0];
   return `
   <div class="pad-top no-print">
-    <h2>Impressos</h2>
+    <div class="rel-cabecalho"><h2>Impressos</h2><span class="rel-empresa">${esc(S.user.companyName || '')} · ${esc(companyCnpjText(S.user))}</span></div>
     <p class="muted">Escolha o modelo, gere a folha e imprima em A4 ou exporte para o Excel (CSV).</p>
   </div>
   <div class="card pad no-print">
@@ -5095,8 +5098,10 @@ function viewImpressos() {
     ${cur.kind === 'days' ? `<label class="pad-top">Últimos dias <input type="number" id="impDays" min="1" max="60" value="${S.impDays}"></label>` : ''}
     ${cur.kind === 'range' ? `
       <form id="impRangeForm" class="form pad-top">
-        <label>De <input name="from" type="date" required value="${S.impRange.from}"></label>
-        <label>Até <input name="to" type="date" required value="${S.impRange.to}"></label>
+        <div class="rel-datas">
+          <label>De <input name="from" type="date" required value="${S.impRange.from}"></label>
+          <label>Até <input name="to" type="date" required value="${S.impRange.to}"></label>
+        </div>
         <button class="btn" type="submit">Atualizar período</button>
       </form>` : ''}
     <div class="btns pad-top">

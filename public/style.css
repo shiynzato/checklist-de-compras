@@ -804,6 +804,25 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .fin-row.fin-vencido .fin-meta { color: var(--danger); }
 .fin-tag-vencido { background: #dc2626; color: #fff; font-weight: 800; }
 .fin-atraso { color: #dc2626; font-weight: 800; text-transform: uppercase; font-size: .92em; }
+/* Relatórios e Impressos (v2.75.5, pedidos do Elvis em 29/12/2026):
+   cabeçalho em UMA linha sobre faixa ESCURA (fundo preto realça o sistema)
+   — título + empresa · CNPJ lado a lado — e a busca De/Até lado a lado,
+   numa linha só. */
+.rel-cabecalho {
+  display: flex; align-items: baseline; gap: 10px; flex-wrap: nowrap;
+  background: linear-gradient(135deg, #1f2937, #030712 70%);
+  color: #fff; border-radius: 14px; padding: 10px 14px; margin-bottom: 12px;
+  box-shadow: var(--shadow);
+}
+.rel-cabecalho.bleed { margin: -16px -16px 12px; border-radius: 20px 20px 0 0; padding: 12px 16px; }
+.rel-cabecalho h2 { color: #fff; margin: 0; white-space: nowrap; }
+.rel-empresa {
+  color: #fdba74; font-weight: 600; font-size: .86rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.rel-datas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.rel-datas label { margin: 0; }
+
 /* Financeiro: Contas x Compras por data (só administradores, dentro do Financeiro) */
 /* Botões menores, três por linha: as 5 vistas cabem em no máximo 2 linhas
    (pedido do Elvis em 29/12/2026, com print). */

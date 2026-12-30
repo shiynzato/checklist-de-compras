@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.75.5',
+    date: '2026-12-29',
+    time: '21:24',
+    changes: [
+      'Relatórios com cabeçalho NOVO (pedidos do Elvis em 29/12/2026): título, empresa e CNPJ agora ficam em UMA LINHA SÓ, sobre uma faixa ESCURA (preto/cinza bem escuro) que realça a tela — "Relatórios — Caldos Caldin - Brilhante · CNPJ ..." — e a busca do período (De / Até) ficou lado a lado, numa linha só, em vez de um campo embaixo do outro. O formulário de Tarefas do período ganhou a mesma busca em uma linha.',
+      'A aba Impressos ganhou o mesmo cabeçalho escuro em uma linha (título + empresa · CNPJ) e o período dela (De / Até) também ficou em uma linha só.',
+    ],
+  },
+  {
     version: '2.75.4',
     date: '2026-12-29',
     time: '21:00',
