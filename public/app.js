@@ -834,7 +834,7 @@ function viewPurchases() {
   if (S.purchaseEdit && S.user.canBuy) return vistaSwitch + purchaseEditView(list, editBtn);
   return `
   ${vistaSwitch}
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>Pedidos de compra <span class="count">${list.length}</span></h2>
     ${editBtn}
     ${list.length ? '<button class="btn small" data-act="copyList">Copiar lista</button>' : ''}
@@ -901,7 +901,7 @@ function viewComprasRealizadas() {
   if (!h) return '<p class="muted pad">Carregando compras realizadas…</p>';
   const t = h.totais;
   return `
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>Compras realizadas</h2>
     <button class="btn small" data-act="histMes">Mês atual</button>
   </div>
@@ -1080,7 +1080,7 @@ function viewItems() {
   const f = S.itemFilter;
   const list = d.items.filter((i) => f === 'all' || i.sector === f);
   return `
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>Itens do checklist</h2>
     <button class="btn primary small" data-act="newItem">+ Novo</button>
   </div>
@@ -1122,7 +1122,7 @@ function viewUsers() {
     ? `<div class="card pad"><b>Recuperação de senha ainda não ativada no servidor.</b><div class="muted">Quem esquecer a senha não recebe link nem código por enquanto. Você, administrador logado, redefine a senha de qualquer pessoa desta empresa no botão <b>Redefinir senha</b> de cada usuário, sem precisar da senha antiga dela nem da sua. A senha que você definir é provisória: a pessoa entra com ela e o sistema obriga a criar a senha dela.</div></div>`
     : `<div class="card pad"><b>Recuperação de senha ativada${emailOn ? ' por e-mail' : ''}${whatsOn ? ' por WhatsApp (código de 6 dígitos)' : ''}.</b><div class="muted">Quem tiver e-mail ou celular cadastrado pode usar “Esqueci minha senha” na tela de entrada. Você também pode redefinir a senha de qualquer pessoa desta empresa no botão <b>Redefinir senha</b>, sem precisar da senha antiga dela nem da sua; a senha definida é provisória e a pessoa cria a dela no próximo acesso.</div></div>`;
   return `
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>Usuários</h2>
     <button class="btn primary small" data-act="newUser">+ Novo</button>
   </div>
@@ -1205,7 +1205,7 @@ function viewLogs() {
   const list = S.logs;
   if (!list) return '<p class="muted pad">Carregando registros…</p>';
   return `
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>Registros</h2>
     <button class="btn small" data-act="refreshLogs">Atualizar</button>
   </div>
@@ -1224,7 +1224,7 @@ function viewPlatform() {
   const list = S.companies;
   if (!list) return '<p class="muted pad">Carregando empresas…</p>';
   return `
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>Empresas</h2>
     <button class="btn primary small" data-act="newCompany">+ Nova</button>
   </div>
@@ -1248,7 +1248,7 @@ function viewAccount() {
   const u = S.user;
   return `
   <div class="pad-top">
-    <h2>Minha conta</h2>
+    <div class="cabecalho-tela"><h2>Minha conta</h2></div>
     <div class="card pad">
       <div><b>${esc(u.name)}</b></div>
       <div class="muted">@${esc(u.username)}${u.companyName ? ` · ${esc(u.companyName)}` : ''}</div>
@@ -1376,7 +1376,7 @@ function viewForms() {
   if (!d) return '<p class="muted pad">Carregando questionários…</p>';
   const list = d.forms || [];
   return `
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>Questionários <span class="count">${list.length}</span></h2>
     <button class="btn primary small" data-act="formNew">+ Novo questionário</button>
   </div>
@@ -2760,7 +2760,7 @@ function viewPainel() {
   const canNotify = 'Notification' in window && Notification.permission === 'default';
   const isAdmin = S.user.role === 'admin';
   return `
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>Gestão</h2>
     ${canNotify ? '<button class="btn small" data-act="enableNotify">🔔 Avisos urgentes</button>' : ''}
   </div>
@@ -2983,7 +2983,7 @@ function viewSobre() {
   if (!a) return '<p class="muted pad">Carregando…</p>';
   return `
   <div class="pad-top">
-    <h2>Sobre</h2>
+    <div class="cabecalho-tela"><h2>Sobre</h2></div>
     <div class="card pad">
       <div><b>Checklist de Compras</b></div>
       <div class="muted">Versão <b>${esc(a.version)}</b></div>
@@ -3498,7 +3498,7 @@ function viewPainelCmv() {
   const manipulados = d.products.filter((x) => !x.industrializado && !x.preparacao);
   const industrializados = d.products.filter((x) => x.industrializado);
   return `
-  <div class="row-between pad-top"><h2>Resultado e preços</h2></div>
+  <div class="row-between pad-top cabecalho-tela"><h2>Resultado e preços</h2></div>
   <p class="muted">Visualização final em lista, separada por canal. <b>Valor Ideal</b> é proposta para o CMV bater a meta — fase de relatórios, nenhum preço muda sem você mandar. <b>Margem comparativa do Mercado</b> compara o valor atual com a média do mesmo produto em 15 restaurantes da região com ótima reputação e estabelecidos (nada de restaurante que começou neste ano); produto ainda sem busca mostra “aguardando busca”, sem número inventado. Toque num produto para abrir a ficha.</p>
   <div class="card ifood-desconto">
     <div class="ifood-desconto-linha">
@@ -3541,7 +3541,7 @@ function viewGuiado() {
   if (!d) return '<p class="muted pad">Carregando os 5 pratos principais…</p>';
   const r = d.resumo;
   return `
-  <div class="row-between pad-top"><h2>Abastecer os 5 pratos principais</h2></div>
+  <div class="row-between pad-top cabecalho-tela"><h2>Abastecer os 5 pratos principais</h2></div>
   <p class="muted">Yakisoba Tradicional, Sobá Tradicional, caldo 500 ml, caldo 1 L e dobradinha. Preencha quantidade de cada ingrediente, rendimento, porção e preço WhatsApp; o custo das embalagens entra logo abaixo. Sem número inventado: o que falta fica marcado, e CMV acima da meta de 30% vira alerta aqui e em Resultado e preços.</p>
   <div class="card pad">
     <div class="name">${r.principaisCompletos} de 5 prato(s) completo(s)${r.alertasCmv ? ` · <span class="tag red">⚠ ${r.alertasCmv} alerta(s) de CMV acima da meta</span>` : ''}</div>
@@ -3653,7 +3653,7 @@ function viewFichas() {
   };
   return `
   ${fichaSeg()}
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>${grupo === 'industrializado' ? 'Industrializados' : grupo === 'preparacao' ? 'Preparações' : 'Fichas técnicas — Manipulados'}</h2>
     ${manager ? '<button class="btn primary small" data-act="newFicha">+ Nova</button>' : ''}
   </div>
@@ -3707,7 +3707,7 @@ function viewProducao() {
 
   if (!d.plan) {
     return `
-    <div class="row-between pad-top"><h2>Produção de ${dateLabel}</h2></div>
+    <div class="row-between pad-top cabecalho-tela"><h2>Produção de ${dateLabel}</h2></div>
     ${form}
     <div class="card pad center">Nenhuma produção montada para ${fmtDate(d.date)} ainda.${manager ? ' Informe as quantidades acima e toque em Salvar.' : ''}</div>`;
   }
@@ -3743,7 +3743,7 @@ function viewProducao() {
     </div>` : '';
 
   return `
-  <div class="row-between pad-top"><h2>Produção de ${dateLabel}</h2></div>
+  <div class="row-between pad-top cabecalho-tela"><h2>Produção de ${dateLabel}</h2></div>
   ${form}
   <p class="muted">${d.plan.items.map((i) => `${fmtQty(i.quantity)}× ${esc(i.name)}`).join(' · ')}</p>
   <p class="muted">Lista total de ingredientes × estoque:
@@ -4444,7 +4444,7 @@ function viewPresenca() {
   const totalDia = presentesF.reduce((s, f) => s + (f.amount || 0), 0);
   return `
   <div class="pad-top">
-    <h2>Presença</h2>
+    <div class="cabecalho-tela"><h2>Presença</h2></div>
     <p class="muted">Uso interno do administrador. Este registro não é ponto eletrônico.</p>
   </div>
   ${presSeg()}
@@ -4504,7 +4504,7 @@ function viewFreelas() {
   const list = S.freelancersAdmin;
   if (!list) return '<p class="muted pad">Carregando…</p>';
   return `
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>Freelancers</h2>
     <button class="btn primary small" data-act="newFreela">+ Novo</button>
   </div>
@@ -4603,9 +4603,11 @@ function viewPresRelatorio() {
   const range = S.presencaRange;
   const form = `
   <form id="presReportForm" class="card pad form pad-top">
-    <h2>Relatório de presença</h2>
-    <label>De <input name="from" type="date" required value="${esc(range.from)}"></label>
-    <label>Até <input name="to" type="date" required value="${esc(range.to)}"></label>
+    <div class="rel-cabecalho bleed"><h2>Relatório de presença</h2><span class="rel-empresa">${esc(S.user.companyName || '')} · ${esc(companyCnpjText(S.user))}</span></div>
+    <div class="rel-datas">
+      <label>De <input name="from" type="date" required value="${esc(range.from)}"></label>
+      <label>Até <input name="to" type="date" required value="${esc(range.to)}"></label>
+    </div>
     <button class="btn primary block" type="submit">Gerar relatório</button>
   </form>`;
   if (!r) return `${form}<p class="muted pad">Escolha o período e gere o relatório.</p>`;
@@ -5237,7 +5239,7 @@ function viewAuditoriaEstoque() {
   const difTag = (i) => (i.diferenca != null && i.diferenca !== 0
     ? `<span class="tag ${i.diferenca < 0 ? 'red' : 'orange'}">diferença ${i.diferenca > 0 ? '+' : ''}${fmtQty(i.diferenca)}${i.impacto != null ? ` · ${money(i.impacto)}` : ''}</span>` : '');
   return `
-  <div class="row-between pad-top"><h2>Auditoria de estoque</h2></div>
+  <div class="row-between pad-top cabecalho-tela"><h2>Auditoria de estoque</h2></div>
   <p class="muted">Conte o estoque de verdade, item por item, e digite a quantidade no campo "contado". Contar não muda o estoque do sistema — a diferença fica registrada na conciliação.${admin ? ' Se a contagem estiver certa, marque ajustar o estoque ao salvar: o sistema acerta o estoque e o ajuste fica registrado como movimento de auditoria.' : ''}</p>
   <div class="card pad">
     <label>Data da contagem
@@ -5279,7 +5281,7 @@ function viewEmbalagem() {
     </div>
   </div>` : '';
   return `
-  <div class="row-between pad-top"><h2>Embalagem</h2></div>
+  <div class="row-between pad-top cabecalho-tela"><h2>Embalagem</h2></div>
   <p class="muted">Contagem física separada do estoque do sistema: conte o que tem na prateleira e informe aqui. Contar não muda o estoque — a diferença fica registrada para conferir consumo, perda ou lançamento.${admin ? ' Se a contagem estiver certa, marque ajustar o estoque ao salvar.' : ''}</p>
   ${tetoCard}
   <div class="card pad">
@@ -5411,7 +5413,7 @@ function viewCamara() {
   const hoje = h.date === h.today;
   return `${camaraSeg()}
   <div class="pad-top">
-    <h2>Câmara fria · ${fmtDate(h.date)}</h2>
+    <div class="cabecalho-tela"><h2>Câmara fria · ${fmtDate(h.date)}</h2></div>
     <p class="muted">Faixa aceita: <b>${h.range.min} °C a ${h.range.max} °C</b>. Verifique no almoço e à noite.</p>
   </div>
   ${camDayBar(h)}
@@ -5439,7 +5441,7 @@ function viewCamProducao() {
   const lotes = S.camLotes || [];
   const groups = groupBy(lotes, (b) => b.product);
   return `
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>Produção (potes)</h2>
     <button class="btn primary small" data-act="camNewLote">+ Registrar produção</button>
   </div>
@@ -5467,7 +5469,7 @@ function viewCamManut() {
   const manager = hasPerm('camara');
   const groups = groupBy(plans, (p) => p.equipment || 'Câmara fria');
   return `
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>Manutenção dos equipamentos</h2>
     ${manager ? '<button class="btn primary small" data-act="camNewManut">+ Nova</button>' : ''}
   </div>
@@ -6114,7 +6116,7 @@ function viewFechamentoDia() {
   const contasFaltando = ['caldin', 'oyakisoba'].filter((c) => !d.ifood.some((f) => f.conta === c));
   return `
   ${nav}
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h3>Fechamento do dia — ${fmtDate(data)}</h3>
   </div>
   <p class="muted fin-filtro-nota">Quatro fontes separadas, sem somar duplicado: caixa do Saipos (norte do faturamento), iFood Caldin, iFood Ôyakisoba e balcão do Anota Aí. Relatório diário da rotina: <b>23h20</b>. Contrato iFood full service: a entrega é por conta do iFood e não entra no nosso líquido.</p>
@@ -6865,7 +6867,7 @@ function viewFinanceiro() {
   const datasPendentes = f.de !== f.deAplicado || f.ate !== f.ateAplicado;
   const temFiltro = !!(f.busca || f.mes || f.deAplicado !== todayISO() || f.ateAplicado !== todayISO());
   return `
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>Financeiro</h2>
     <button class="btn primary small" data-act="finNew">+ Nova conta</button>
   </div>
@@ -7764,7 +7766,7 @@ function viewOcorrencias() {
   const r = d.resumo || {};
   const statusTag = (s) => s === 'aberta' ? 'red' : s === 'em_apuracao' ? 'orange' : s === 'resolvida' ? 'green' : '';
   return `
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>📕 Livro de Ocorrências <span class="count">${r.total || 0}</span></h2>
     <button class="btn primary small" data-act="occNew">+ Nova ocorrência</button>
   </div>
@@ -8066,7 +8068,7 @@ function viewUtilidades() {
   const r = d.resumo || {};
   const list = d.lancamentos || [];
   return `
-  <div class="row-between pad-top">
+  <div class="row-between pad-top cabecalho-tela">
     <h2>⚡💧 Energia e água</h2>
   </div>
   <p class="muted">Monitoramento mensal de consumo e custo, só para administradores.

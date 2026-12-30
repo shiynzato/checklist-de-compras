@@ -5,6 +5,15 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.75.6',
+    date: '2026-12-29',
+    time: '21:40',
+    changes: [
+      'A faixa ESCURA de cabeçalho dos Relatórios agora é o padrão de TODAS as telas (escolha do Elvis em 29/12/2026): Gestão, Financeiro, Fechamento do dia, Pedidos de compra, Compras realizadas, Itens do checklist, Fichas técnicas, Resultado e preços, Auditoria de estoque, Embalagem, Câmara fria, Produção, Manutenção, Presença, Freelancers, Usuários, Registros, Empresas, Questionários, Ocorrências, Energia e água, Minha conta e Sobre ganharam a faixa preta/cinza-escuro com o título em branco (e o contador em laranja claro). O cartão de saudação do Meu dia também trocou o fundo laranja pelo mesmo escuro. A barra laranja do topo do sistema (com o nome da empresa) não mudou.',
+      'Relatório de presença no mesmo padrão dos Relatórios: faixa escura com título, empresa e CNPJ em uma linha e a busca De / Até lado a lado, em uma linha só.',
+    ],
+  },
+  {
     version: '2.75.5',
     date: '2026-12-29',
     time: '21:24',
