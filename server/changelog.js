@@ -5,6 +5,17 @@
 // a data (AAAA-MM-DD), a hora (HH:MM) e o que foi feito. Esse histórico aparece na aba "Sobre".
 const CHANGELOG = [
   {
+    version: '2.75.4',
+    date: '2026-12-29',
+    time: '21:00',
+    changes: [
+      'Fechamento do dia, Vendas e Mini Metas: a navegação de data agora cabe em UMA linha só (pedido do Elvis em 29/12/2026, com print): Anterior, Data, Seguinte e o botão "Voltar para hoje" ficam lado a lado na mesma linha, com botões e campo de data um pouco menores. Antes o "Voltar para hoje" caía sozinho na linha de baixo.',
+      'Fechamento do dia: o aviso do veredito ("Dia em aberto: ver as pendências abaixo") e o botão "+ Detalhes" agora ficam na MESMA linha — o aviso à esquerda e o botão à direita; as pendências continuam abrindo embaixo ao tocar no botão.',
+      'Fechamento do dia com CORES VIVAS (pedido do Elvis em 29/12/2026: a tela estava "muito opaca"): o cartão do veredito virou gradiente forte com letras brancas — laranja/âmbar quando o dia está em aberto e verde quando está fechado — e os 4 cartões de total ganharam cores próprias, também com letras brancas: Faturamento do dia (Saipos) em laranja da marca, Faturamento consolidado em índigo, Nosso líquido iFood no vermelho do iFood e Diferenças de caixa em ardósia. Só a tela do Fechamento mudou; as demais telas do Financeiro seguem como estavam.',
+      'Compras por data: corrigida a linha do "total da nota" que aparecia com LETRAS BRANCAS SEM FUNDO, ilegível (print do Elvis em 29/12/2026), e o cartão do total do período saiu do tom opaco: o fundo laranja da linha do total foi blindado (cor e gradiente separados, com prioridade sobre as regras de linha em lista) e o cartão "Total comprado no período" ganhou o mesmo gradiente laranja forte com letras brancas do Fechamento.',
+    ],
+  },
+  {
     version: '2.75.3',
     date: '2026-12-29',
     time: '20:55',

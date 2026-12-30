@@ -761,7 +761,32 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
 .item.compact.list-row .fech-check-row { grid-column: 1 / -1; }
 /* "+ Detalhes" do fechamento do dia (v2.71.0): pendências e notas das fontes
    recolhidas por padrão, para as caixas de verificação aparecerem logo */
-.fech-detalhes-btn { margin-top: 8px; }
+/* Veredito do fechamento: aviso e botão "+ Detalhes" na MESMA linha
+   (pedido do Elvis em 29/12/2026, com print); as pendências abrem embaixo. */
+.fech-veredito-linha { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fech-veredito-linha .name { flex: 1; min-width: 0; }
+.fech-detalhes-btn { margin-top: 0; flex: 0 0 auto; }
+/* Cores VIVAS do Fechamento do dia (pedido do Elvis em 29/12/2026, com
+   print: a tela estava "muito opaca"). Só nesta tela: veredito e os 4
+   cartões de total ganham gradientes fortes com letras brancas — dia em
+   aberto em laranja/âmbar, dia fechado em verde; Saipos laranja da marca,
+   consolidado índigo, nosso líquido iFood no vermelho do iFood e
+   diferenças de caixa em ardósia. */
+.fech-veredito { color: #fff; border: 0; }
+.fech-veredito-aberto { background: linear-gradient(135deg, #b45309, #f59e0b 55%, #f97316); }
+.fech-veredito-fechado { background: linear-gradient(135deg, #15803d, #22c55e); }
+.fech-veredito .name { color: #fff; font-weight: 800; }
+.fech-veredito .min { color: rgba(255,255,255,.94); }
+.fech-veredito .fech-detalhes-btn { background: #fff; border-color: #fff; color: #b45309; font-weight: 800; }
+.fech-veredito-fechado .fech-detalhes-btn { color: #15803d; }
+.fech-totais .fin-total { color: #fff; border: 0; }
+.fech-totais .fin-total span { color: rgba(255,255,255,.88); }
+.fech-totais .fin-total b { color: #fff; font-size: clamp(.92rem, 4vw, 1.08rem); }
+.fech-totais .fin-total small { color: rgba(255,255,255,.88); }
+.fech-totais .fin-total:nth-child(1) { background: linear-gradient(135deg, #c2410c, #ea580c 60%, #f97316); }
+.fech-totais .fin-total:nth-child(2) { background: linear-gradient(135deg, #4338ca, #6366f1 60%, #818cf8); }
+.fech-totais .fin-total:nth-child(3) { background: linear-gradient(135deg, #b91c1c, #dc2626 55%, #ea1d2c); }
+.fech-totais .fin-total:nth-child(4) { background: linear-gradient(135deg, #334155, #475569 60%, #64748b); }
 .fin-bloco-titulo { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
 .fin-bloco-titulo b { font-size: clamp(.8rem, 3.6vw, .95rem); letter-spacing: -.02em; white-space: nowrap; }
 .fin-bloco-titulo b.fin-longo { font-size: clamp(.72rem, 3.2vw, .85rem); }
@@ -794,19 +819,22 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
   display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.2fr) minmax(0, .9fr);
   gap: 6px; align-items: end; margin: 12px 0 4px;
 }
-.fin-dia-btn { min-height: 46px; width: 100%; min-width: 0; padding-left: 4px; padding-right: 4px; white-space: nowrap; }
+/* Com o botão "Voltar para hoje" DENTRO da navegação, são 4 colunas e
+   tudo cabe em UMA linha só (pedido do Elvis em 29/12/2026, com print). */
+.fin-compras-nav.com-hoje { grid-template-columns: minmax(0, .78fr) minmax(0, 1.05fr) minmax(0, .78fr) minmax(0, .92fr); }
+.fin-dia-btn { min-height: 38px; width: 100%; min-width: 0; padding: 6px 4px; white-space: nowrap; font-size: .85rem; }
 .fin-dia-campo {
   display: flex; flex-direction: column; gap: 4px; min-width: 0;
   font-size: .78rem; font-weight: 700; color: var(--muted);
   text-transform: uppercase; letter-spacing: .04em;
 }
 .fin-dia-campo input[type="date"] {
-  font: inherit; font-size: .92rem; font-weight: 600; text-transform: none; letter-spacing: normal;
-  min-height: 46px; padding: 8px 6px; border-radius: 10px; border: 1px solid var(--line);
+  font: inherit; font-size: .88rem; font-weight: 600; text-transform: none; letter-spacing: normal;
+  min-height: 38px; padding: 6px; border-radius: 10px; border: 1px solid var(--line);
   background: var(--card); color: var(--text); width: 100%; min-width: 0;
 }
 .fin-dia-campo input[type="date"]:focus { outline: none; box-shadow: var(--focus); border-color: var(--primary); }
-.fin-compras-hoje { min-height: 40px; margin: 4px 0 2px; }
+.fin-compras-hoje { min-height: 38px; margin: 0; width: 100%; padding: 6px 4px; font-size: .85rem; }
 .fin-compras-totais { grid-template-columns: minmax(0, 1fr); }
 @media (min-width: 640px) { .fin-compras-totais { grid-template-columns: minmax(0, 1fr); } }
 .fin-compra-row .name { overflow-wrap: anywhere; }
@@ -828,6 +856,24 @@ button, .btn, .seg button, .bottom button, .todo-check { touch-action: manipulat
   color: #fff; border-bottom: 0; border-radius: 12px;
   padding: 10px; margin: 4px 0; box-shadow: var(--shadow);
 }
+/* Reforço (v2.75.4, print do Elvis em 29/12/2026: linha do total da nota
+   com letras brancas sem o fundo laranja, ilegível): o fundo da linha do
+   total também como background-color + background-image separados, com o
+   contexto do bloco na frente — especificidade maior que qualquer regra
+   de linha em lista, para o fundo NUNCA sumir debaixo do texto branco. */
+.fin-bloco .item.compact.list-row.fin-compra-total {
+  background-color: #ea580c;
+  background-image: linear-gradient(135deg, #c2410c, #ea580c 60%, #f97316);
+}
+/* Compras por data sem o tom opaco (mesmo pedido): o cartão do total do
+   período ganha o gradiente laranja forte com letras brancas. */
+.fin-compras-totais .fin-total {
+  background: linear-gradient(135deg, #c2410c, #ea580c 60%, #f97316);
+  border: 0; color: #fff;
+}
+.fin-compras-totais .fin-total span { color: rgba(255,255,255,.88); }
+.fin-compras-totais .fin-total b { color: #fff; font-size: clamp(.92rem, 4vw, 1.08rem); }
+.fin-compras-totais .fin-total small { color: rgba(255,255,255,.88); }
 .fin-compra-total .name { color: #fff; font-weight: 700; }
 .fin-compra-total .fin-meta { color: rgba(255,255,255,.92); }
 .fin-compra-total .fin-valor { color: #fff; font-size: clamp(.9rem, 4vw, 1.02rem); }

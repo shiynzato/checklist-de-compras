@@ -5880,14 +5880,14 @@ function viewVendas() {
   const data = S.vendasDate;
   const hoje = todayISO();
   const nav = `
-  <div class="fin-compras-nav" aria-label="Escolher o dia das vendas">
+  <div class="fin-compras-nav${data !== hoje ? ' com-hoje' : ''}" aria-label="Escolher o dia das vendas">
     <button class="btn fin-dia-btn" data-act="vendasDay" data-delta="-1" aria-label="Dia anterior">‹ Anterior</button>
     <label class="fin-dia-campo">Data
       <input id="vendasData" type="date" value="${esc(data)}" aria-label="Data das vendas">
     </label>
     <button class="btn fin-dia-btn" data-act="vendasDay" data-delta="1" aria-label="Dia seguinte">Seguinte ›</button>
-  </div>
-  ${data !== hoje ? '<button class="btn small fin-compras-hoje" data-act="vendasToday">Voltar para hoje</button>' : ''}`;
+    ${data !== hoje ? '<button class="btn small fin-compras-hoje" data-act="vendasToday">Voltar para hoje</button>' : ''}
+  </div>`;
   if (!d || d.data !== data) return `${nav}<p class="muted pad">Carregando vendas de ${fmtDate(data)}…</p>`;
   const t = d.totais;
   const grupoRows = (grupo) => Object.values(grupo).map((g) => `
@@ -6097,14 +6097,14 @@ function viewFechamentoDia() {
   const data = S.vendasDate;
   const hoje = todayISO();
   const nav = `
-  <div class="fin-compras-nav" aria-label="Escolher o dia do fechamento">
+  <div class="fin-compras-nav${data !== hoje ? ' com-hoje' : ''}" aria-label="Escolher o dia do fechamento">
     <button class="btn fin-dia-btn" data-act="fechDay" data-delta="-1" aria-label="Dia anterior">‹ Anterior</button>
     <label class="fin-dia-campo">Data
       <input id="fechData" type="date" value="${esc(data)}" aria-label="Data do fechamento">
     </label>
     <button class="btn fin-dia-btn" data-act="fechDay" data-delta="1" aria-label="Dia seguinte">Seguinte ›</button>
-  </div>
-  ${data !== hoje ? '<button class="btn small fin-compras-hoje" data-act="fechToday">Voltar para hoje</button>' : ''}`;
+    ${data !== hoje ? '<button class="btn small fin-compras-hoje" data-act="fechToday">Voltar para hoje</button>' : ''}
+  </div>`;
   if (!d || d.data !== data) return `${nav}<p class="muted pad">Carregando o fechamento de ${fmtDate(data)}…</p>`;
   const contasFaltando = ['caldin', 'oyakisoba'].filter((c) => !d.ifood.some((f) => f.conta === c));
   return `
@@ -6113,14 +6113,16 @@ function viewFechamentoDia() {
     <h3>Fechamento do dia — ${fmtDate(data)}</h3>
   </div>
   <p class="muted fin-filtro-nota">Quatro fontes separadas, sem somar duplicado: caixa do Saipos (norte do faturamento), iFood Caldin, iFood Ôyakisoba e balcão do Anota Aí. Relatório diário da rotina: <b>23h20</b>. Contrato iFood full service: a entrega é por conta do iFood e não entra no nosso líquido.</p>
-  <div class="card pad ${d.veredito === 'fechado' ? '' : 'fin-alerta'}">
-    <div class="name">${d.veredito === 'fechado' ? '✓' : '⚠'} ${esc(d.vereditoRotulo)}</div>
-    <button class="btn small fech-detalhes-btn" data-act="fechDetalhesToggle" aria-expanded="${S.fechDetalhes}">${S.fechDetalhes ? '− Detalhes' : '+ Detalhes'}</button>
+  <div class="card pad fech-veredito ${d.veredito === 'fechado' ? 'fech-veredito-fechado' : 'fin-alerta fech-veredito-aberto'}">
+    <div class="fech-veredito-linha">
+      <div class="name">${d.veredito === 'fechado' ? '✓' : '⚠'} ${esc(d.vereditoRotulo)}</div>
+      <button class="btn small fech-detalhes-btn" data-act="fechDetalhesToggle" aria-expanded="${S.fechDetalhes}">${S.fechDetalhes ? '− Detalhes' : '+ Detalhes'}</button>
+    </div>
     ${d.pendencias.length
       ? (S.fechDetalhes ? `<div class="min">${d.pendencias.map((p) => `• ${esc(p)}`).join('<br>')}</div>` : '')
       : '<div class="min">Nenhuma pendência neste dia.</div>'}
   </div>
-  <div class="fin-totais">
+  <div class="fin-totais fech-totais">
     ${finTotal('Faturamento do dia (Saipos)', d.faturamentoSaipos == null ? 0 : d.faturamentoSaipos, 'norte do faturamento diário').replace(finMoney(d.faturamentoSaipos == null ? 0 : d.faturamentoSaipos), fechMoneyOr(d.faturamentoSaipos))}
     ${finTotal('Faturamento consolidado', d.faturamentoConsolidado == null ? 0 : d.faturamentoConsolidado, d.consolidadoCompleto ? 'só o Saipos (Anota Aí nunca soma)' : (d.consolidadoRessalva || 'conferir pendências')).replace(finMoney(d.faturamentoConsolidado == null ? 0 : d.faturamentoConsolidado), fechMoneyOr(d.faturamentoConsolidado))}
     ${finTotal('Nosso líquido iFood do dia', d.nossoLiquidoIfood == null ? 0 : d.nossoLiquidoIfood, d.nossoLiquidoIfoodCompleto ? 'Caldin + Ôyakisoba (fecha domingo, paga quarta)' : 'falta ler as duas contas').replace(finMoney(d.nossoLiquidoIfood == null ? 0 : d.nossoLiquidoIfood), fechMoneyOr(d.nossoLiquidoIfood))}
@@ -6312,14 +6314,14 @@ function viewMiniMetas() {
   const data = S.vendasDate;
   const hoje = todayISO();
   const nav = `
-  <div class="fin-compras-nav mm-nav" aria-label="Escolher o dia das mini metas">
+  <div class="fin-compras-nav mm-nav${data !== hoje ? ' com-hoje' : ''}" aria-label="Escolher o dia das mini metas">
     <button class="btn fin-dia-btn" data-act="fechDay" data-delta="-1" aria-label="Dia anterior">‹ Anterior</button>
     <label class="fin-dia-campo">Data
       <input id="mmData" type="date" value="${esc(data)}" aria-label="Data das mini metas">
     </label>
     <button class="btn fin-dia-btn" data-act="fechDay" data-delta="1" aria-label="Dia seguinte">Seguinte ›</button>
-  </div>
-  ${data !== hoje ? '<button class="btn small fin-compras-hoje" data-act="fechToday">Voltar para hoje</button>' : ''}`;
+    ${data !== hoje ? '<button class="btn small fin-compras-hoje" data-act="fechToday">Voltar para hoje</button>' : ''}
+  </div>`;
   const wrap = (inner) => `<div class="mini-metas">${nav}<h3 class="mm-titulo">🎯 Mini Metas — ${fmtDate(data)}</h3>${inner}</div>`;
   if (!d || d.data !== data) return wrap(`<p class="mm-sub pad">Carregando as mini metas de ${fmtDate(data)}…</p>`);
   const m = d.miniMetas || {};
